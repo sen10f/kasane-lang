@@ -95,7 +95,7 @@ An array `[T; N]` is a Copy value: `let`, assignment, `capture [move x]`, `for v
 
 ## spawn failure
 
-When `std.thread.spawn` fails because a thread cannot be created, native and the VM do not return `Err(SpawnError)`; they stop the program with a `spawn failed: ...` panic (exit code 101). Only the tree walker (`--engine=tree`) can return the closure.
+When `std.thread.spawn` fails because a thread cannot be created, the program stops with a `spawn failed: ...` panic (exit code 101). `spawn` returns the `JoinHandle` directly; there is no `Err(SpawnError)` form (same on every engine).
 
 ## Limit on panic and entry Err messages
 

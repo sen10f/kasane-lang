@@ -428,12 +428,9 @@ fn cancel_discards_a_command_and_threads_spawn_concurrently() {
 end t.job
 
 fn t.spawn_job() -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, process.spawn, thread] panics may
-    match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
+    std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
         t.job(20u32)
-    }) {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    })
 end t.spawn_job
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, process.spawn, state, thread] panics may

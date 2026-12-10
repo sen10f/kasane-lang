@@ -77,7 +77,7 @@ FZB_MSG=1 ...   # 診断コードにメッセージ (90 字) を付ける
 ## fuzz3 (木走査・VM・ネイティブの差分)
 
 `fuzz3.py` は分野ごとの生成器 `gen3/<area>.py` が出す断片を 1〜3 個まとめて `t.main` にし、
-`ksn fix` → `ksn fmt` → `ksn check` を通ったものを 3 つの実行系で走らせて比べる。基準は木走査。
+`ksn fix` → `ksn fmt` → `ksn check` を通ったものを 3 つ (以上) の実行系で走らせて比べる。基準は参照実行器 kir_exec (信頼の変換 5.6。木走査ではない)。
 
 ```sh
 # WSL で
@@ -87,11 +87,11 @@ python3 -I tools/fuzz/fuzz3.py ... --seed 1 --start 17 --count 1  # (seed, 番�
 python3 -I tools/fuzz/fuzz3.py --self-test                       # 判定の自己確認
 ```
 
-- 実行系: `ksn run --engine=tree`・`ksn run --engine=vm`・`ksn build --release` で作った `target/release/t`。
+- 実行系: `ref` = `KSN_REF_ENGINE=kir_exec ksn run --engine=vm` (feature `test-hooks` の ksn。`--ref-ksn`、既定は `--ksn`)・`vm` = `ksn run --engine=vm`・`native` = `ksn build --release` で作った `target/release/t`。`--legs build,noattr` で `ksn build` (デバッグ) と属性なし (`KSN_LLVM_NO_ATTRS=1` の release) も比べる。
 - 比べるもの: 終了コード・stdout・stderr の `panic:` / `Error:` で始まる行。走った実行系どうしの違いはすべて食い違い。
   ネイティブのビルドが E9040 以外で失敗したものも食い違い (`build_error`) に数える。
 - 断りは食い違いではない: VM は stderr に `vm engine skipped` (終了コード 1)、ネイティブはビルド出力に E9040。
-- 木走査だけが時間切れ (`--timeout`、既定 30 秒) で VM とネイティブが終わったものは `tree_timeout` (既知の木走査の停止) として別に数える。
+- kir_exec が下ろせない・Rust の panic で落ちたものは断り (基準なし)。kir_exec だけが時間切れ (`--timeout`、既定 30 秒) で他が終わったものは `ref_timeout` として別に数える。
 - `ksn check` に通らないものは分野ごとの `check_fail` (生成器の質) で、最初の診断コードを数える。
 - 食い違いは `--out` (既定 `tools/fuzz/found3/`、gitignore) の `<seed>-<番号>/` に `program.ksn`・`kasane.toml`・`result.json`
   (各実行系の rc・stdout・stderr の末尾、断片そのもの) を書き、縮小した `min.ksn` と `min.json` を足す。

@@ -158,7 +158,7 @@ pub(super) fn path_call(lw: &mut Lw, segs: &[String], args: &[V], line: usize) -
 
 /// 閉包の引数を調べる: 本体の鍵・取り込みの値・取り込みの型・戻り値の型 (引数のない閉包だけ)。
 fn closure_of(lw: &mut Lw, arg: &V, line: usize, spawn: bool) -> LR<(String, Vec<VId>, Ty)> {
-    lw.coll.spawn_arg = spawn;
+    lw.coll.spawn_arg = true; // 根の閉包も一度だけ走り、本体が取り込みを所有して落とす (spawn と同じ)
     let kind = coll::closure_arg_kind(lw, arg);
     lw.coll.spawn_arg = false;
     match kind? {

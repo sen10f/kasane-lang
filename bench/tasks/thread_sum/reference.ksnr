@@ -11,8 +11,5 @@ fn sum_in_thread(n: u64) -> u64 {
             total
         },
     );
-    match spawned {
-        Ok(handle) => handle.join(),
-        Err(_) => 0u64,
-    }
+    spawned.join()
 }

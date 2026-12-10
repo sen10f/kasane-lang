@@ -401,6 +401,7 @@ impl<'a> Lw<'a> {
                 self.emit(Ty::Unit, Op::Store { ptr, val: sv });
                 self.mark_mem(ptr);
                 self.slots[s] = (ptr, stt);
+                self.dbg_slot_changed(s);
                 return Ok(Some((self.ref_value(ptr, p, !want_mut), None, false)));
             }
             let ptr = self.alloca(p);

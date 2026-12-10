@@ -409,19 +409,14 @@ end t.main
 fn thread_join_with_live_borrow_is_not_a_suspension_point() {
     let codes = check_codes(
         "suspend_thread_join_ok",
-        "fn t.main() -> () uses [alloc, thread] panics never
+        "fn t.main() -> () uses [alloc, thread] panics may
     let x = 1u32
     let r = &x
     let h = std.thread.spawn(std.alloc.SYSTEM, fn() -> u32 capture [] {
         7u32
     })
-    match h {
-        Ok(hh) => {
-            let v = hh.join()
-            core.mem.drop(v)
-        }
-        Err(_e) => ()
-    }
+    let v = h.join()
+    core.mem.drop(v)
     let y = *r
     core.mem.drop(y)
 end t.main

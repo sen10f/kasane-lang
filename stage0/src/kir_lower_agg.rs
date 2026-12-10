@@ -35,7 +35,7 @@ pub(super) fn field_segs(v: &V) -> Option<Vec<String>> {
 
 /// Kasane の定義 (`spec/stdlib` の `type` / `enum`) を持ち、利用者の型と同じ集成体として型表に入れる標準ライブラリの型 (設計_KIR.md 12.1)。
 /// 利用者のエラー型 (`shortener.error.Error` / `http.Error` など) がペイロードや変種に持つ標準型もここに入れる (段階 2)。
-pub const STD_TYPES: [&str; 71] = ["alloc.alloc.Layout", "core.fmt.Error", "core.slice.LengthError", "std.io.Stdin", "std.io.Stdout", "std.io.Stderr", "core.fmt.Formatter", "core.hash.Fnv64", "std.http.Decoder", "std.http.Error", "std.http.Framing", "std.http.Head", "std.http.Header", "std.http.Request", "std.http.Response", "std.http.ResponseDecoder", "std.tls.TlsAcceptor", "std.tls.Error", "std.tls.TlsStream", "std.process.Command", "std.process.Child", "std.process.ExitStatus", "std.sync.RecvError", "std.rand.Rng", "std.io.Error", "std.io.ErrorKind", "std.fs.File", "alloc.alloc.AllocError", "std.net.Error", "core.str.Utf8Error", "core.num.ParseIntError", "core.num.TryFromIntError", "std.alloc.System", "std.thread.SpawnError", "alloc.string.PushBytesError", "alloc.fmt.Spec", "std.fs.DirEntry", "std.fs.FileKind", "std.fs.Metadata", "std.fs.ScopeHit", "core.cmp.Ordering", "std.time.SystemTime", "std.time.Instant", "std.time.Duration", "std.datetime.DateTime", "std.datetime.Error", "std.log.Level", "std.net.Shutdown", "std.net.TcpListener", "std.net.TcpStream", "std.net.UdpSocket", "core.slice.IndexError", "std.json.Doc", "std.json.Error", "std.json.Kind", "std.json.Node", "std.json.Value", "core.sync.AtomicBool", "core.sync.AtomicU64", "core.sync.AtomicUsize", "core.sync.Ordering", "std.fs.Dir", "std.fs.WriteDir", "std.display.Error", "std.display.Event", "std.display.GlyphBitmap", "std.display.GlyphQuad", "std.display.Gpu", "std.display.Rect", "std.display.ShapedGlyph", "std.display.Window"];
+pub const STD_TYPES: [&str; 70] = ["alloc.alloc.Layout", "core.fmt.Error", "core.slice.LengthError", "std.io.Stdin", "std.io.Stdout", "std.io.Stderr", "core.fmt.Formatter", "core.hash.Fnv64", "std.http.Decoder", "std.http.Error", "std.http.Framing", "std.http.Head", "std.http.Header", "std.http.Request", "std.http.Response", "std.http.ResponseDecoder", "std.tls.TlsAcceptor", "std.tls.Error", "std.tls.TlsStream", "std.process.Command", "std.process.Child", "std.process.ExitStatus", "std.sync.RecvError", "std.rand.Rng", "std.io.Error", "std.io.ErrorKind", "std.fs.File", "alloc.alloc.AllocError", "std.net.Error", "core.str.Utf8Error", "core.num.ParseIntError", "core.num.TryFromIntError", "std.alloc.System", "alloc.string.PushBytesError", "alloc.fmt.Spec", "std.fs.DirEntry", "std.fs.FileKind", "std.fs.Metadata", "std.fs.ScopeHit", "core.cmp.Ordering", "std.time.SystemTime", "std.time.Instant", "std.time.Duration", "std.datetime.DateTime", "std.datetime.Error", "std.log.Level", "std.net.Shutdown", "std.net.TcpListener", "std.net.TcpStream", "std.net.UdpSocket", "core.slice.IndexError", "std.json.Doc", "std.json.Error", "std.json.Kind", "std.json.Node", "std.json.Value", "core.sync.AtomicBool", "core.sync.AtomicU64", "core.sync.AtomicUsize", "core.sync.Ordering", "std.fs.Dir", "std.fs.WriteDir", "std.display.Error", "std.display.Event", "std.display.GlyphBitmap", "std.display.GlyphQuad", "std.display.Gpu", "std.display.Rect", "std.display.ShapedGlyph", "std.display.Window"];
 
 /// Kasane で書いた標準ライブラリの総称型 (`spec/stdlib/alloc/collections.ksn`)。利用者の型と同じ集成体として下ろす。
 pub fn is_kasane_std_generic(name: &str) -> bool {
@@ -331,8 +331,6 @@ impl AggTab {
                 }
                 Ok(if name == "std.sync.SendError" { self.send_err(elem) } else { self.chan_end(name == "std.sync.Sender", elem) })
             }
-            // `SpawnError<F>` = `{ code: i32, closure: () }` (KIR ではクロージャの値は `()`。失敗は組み込みの試験用の旗でだけ作られる)。
-            Src::Named(name, args, _) if name == "std.thread.SpawnError" && args.len() == 1 => Ok(self.spawn_err()),
             Src::Named(name, args, _) => {
                 match p.lookup_fqn(name) {
                     // ソケットの型 (`std.net.TcpListener` / `TcpStream`) は `&` の形でも現れるので、型表に入れる (設計_KIR.md 12 章)。
@@ -727,16 +725,6 @@ impl AggTab {
             self.chan_elem.insert(i, elem);
         }
         t
-    }
-
-    /// `std.thread.SpawnError<F>` = `{ code: i32, closure: () }`。
-    pub fn spawn_err(&mut self) -> Ty {
-        let name = "std.thread.SpawnError<fn>".to_string();
-        if let Some(&i) = self.by_name.get(&name) {
-            return Ty::Agg(i);
-        }
-        let (size, align, fields) = layout_fields(&self.defs, &[("code".to_string(), Ty::I32), ("closure".to_string(), Ty::U8)]);
-        self.push(name, size, align, AggKind::Struct(fields))
     }
 
     /// `std.sync.SendError<T>` = `{ value: T }`。

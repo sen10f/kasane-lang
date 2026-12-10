@@ -1258,12 +1258,11 @@ pub struct Block {
     pub term: Term,
 }
 
-/// 定数・static の初期化式を下ろした関数の鍵の接頭辞 (`ksn.const.<名前>`)。初期化式は検査で評価済み
-/// (panic なら E4024) なので、panics never の関数からの呼び出しを検証で免除する。状態を読みうる初期化式
-/// (呼び出しを含み、スカラー・&str 以外の static がある) は `const_val` が下ろさないので、検査の評価は実行時と同じ。
+/// 定数・static の初期化式を評価のために下ろした関数の鍵の接頭辞 (`ksn.const.<名前>`。const_eval.rs が kir_exec で評価するだけで、
+/// 出力の KIR には残らない。スカラーの const は評価した値の `Const` 命令になり、`ksn.const.*` の呼び出しも検証の免除も無い)。
 pub const CONST_FN: &str = "ksn.const.";
 /// static の場所を初期化して番地を返す関数の鍵の接頭辞 (`ksn.static.<名前>`。kir_lower_static.rs)。初期化式は検査で評価済みなので、
-/// `ksn.const.` と同じく panic と効果の包含の検証を免除する。
+/// panic と効果の包含の検証を免除する (名前による免除。static の場所の初期化を Const の値に替えるまで残す)。
 pub const STATIC_FN: &str = "ksn.static.";
 
 /// 関数の出どころ (信頼の変換 2.2 の 2)。信頼の印を名前の接頭辞ではなくこの属性で持つための土台 (F3a。検証は `rt` を公理の表・生成の補助の表と組で引く、F3d)。

@@ -739,7 +739,7 @@ fn a.gen[T](value: T) -> i32 uses [alloc, process.spawn] panics never pub\n    c
 
 fn a.loud() -> i32 uses [alloc, process.spawn] panics never\n    a.apply(fn() -> i32 capture [] {\n        a.run(\"true\")\n    })\nend a.loud
 
-fn a.main() -> () uses [alloc, process.spawn, state, thread] panics never\n    core.mem.drop(a.loud())\n    core.mem.drop(a.quiet())\n    a.start()\n    a.waiter()\nend a.main
+fn a.main() -> () uses [alloc, process.spawn, state, thread] panics may\n    core.mem.drop(a.loud())\n    core.mem.drop(a.quiet())\n    a.start()\n    a.waiter()\nend a.main
 
 fn a.quiet() -> i32 uses [] panics never\n    a.apply(fn() -> i32 capture [] {\n        3i32\n    })\nend a.quiet
 
@@ -747,9 +747,9 @@ fn a.run(program: &str) -> i32 uses [alloc, process.spawn] panics never\n    let
 
 fn a.run_true() -> i32 uses [alloc, process.spawn] panics never\n    a.run(\"true\")\nend a.run_true
 
-fn a.start() -> () uses [alloc, process.spawn, state, thread] panics never\n    let h = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> i32 capture [] {\n            a.run(\"true\")\n        },\n    )\n    match h {\n        Ok(j) => core.mem.drop(j.join())\n        Err(failed) => {\n            let std.thread.SpawnError {\n                code: _code\n                closure: task\n            } = failed\n            core.mem.drop(task())\n        }\n    }\nend a.start
+fn a.start() -> () uses [alloc, process.spawn, state, thread] panics may\n    let h = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> i32 capture [] {\n            a.run(\"true\")\n        },\n    )\n    core.mem.drop(h.join())\nend a.start
 
-fn a.waiter() -> () uses [alloc, state, thread] panics never\n    let h = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> i32 capture [] {\n            3i32\n        },\n    )\n    match h {\n        Ok(j) => core.mem.drop(j.join())\n        Err(failed) => {\n            let std.thread.SpawnError {\n                code: _code\n                closure: task\n            } = failed\n            core.mem.drop(task())\n        }\n    }\nend a.waiter
+fn a.waiter() -> () uses [alloc, state, thread] panics may\n    let h = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> i32 capture [] {\n            3i32\n        },\n    )\n    core.mem.drop(h.join())\nend a.waiter
 ";
 
 /// EF11 (レビューの直し): 節点は単相インスタンスの鍵のまま推移させるので、無害な閉包で総称の関数を呼ぶ a.quiet に印は付かない。

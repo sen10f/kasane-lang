@@ -7,8 +7,5 @@ fn t.start() -> std.thread.JoinHandle<usize, std.alloc.System> uses [alloc, thre
     let c = fn() -> usize capture [&s] {
         s.len()
     }
-    match std.thread.spawn(std.alloc.SYSTEM, c) {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    std.thread.spawn(std.alloc.SYSTEM, c)
 end t.start

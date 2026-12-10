@@ -15,7 +15,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::kir::{size_of as ty_size, Aop, Cc, Mode, Func, Op, Pay, Pointee, Term, Ty, VId};
+use crate::kir::{size_of as ty_size, Aop, Cc, Mode, Func, Op, Pointee, Term, Ty, VId};
 use crate::parser::V;
 use crate::types::Ty as Src;
 
@@ -173,7 +173,6 @@ pub(super) fn spawn_call(lw: &mut Lw, _e: &V, segs: &[String], args: &[V], line:
     lw.coll.extra.push(site);
 
     let hty = lw.aggs.borrow_mut().join_handle(ret, alloc_ty);
-    let spawnerr_ty = lw.aggs.borrow_mut().spawn_err();
     let idx = rt_call(lw, TNEW, vec![], Ty::Usize);
     let tag = lw.emit(Ty::U64, Op::Const(tag_of(&key) as i128));
     let ent = entry_at(lw, idx, 0);
@@ -200,16 +199,15 @@ pub(super) fn spawn_call(lw: &mut Lw, _e: &V, segs: &[String], args: &[V], line:
     let mut uses = lw.def.uses.clone();
     uses.sort();
     lw.emit(Ty::Unit, Op::EffNote { uses, may: lw.def.panics.as_deref() != Some("never") });
-    // 作れなかったとき、ネイティブの `ksn.thr.start` が `spawn failed: <errno の文面>` を出して 101 で終わる (クロージャを返せないため)。
+    // 作れなかったとき、ネイティブの `ksn.thr.start` が `spawn failed: <errno の文面>` を出して 101 で終わる (`spawn` は失敗を値で返さず panic する。設計_意味の基準.md の T2)。
     rt_call(lw, TSTART, vec![idx], Ty::U8);
 
     // アロケータの値は KIR では使わない。`std.alloc.System` は `{ id: u8 }` のゼロ埋めを代用する。
-    let result_ty = Ty::Res(Pay::of(hty).expect("JoinHandle がペイロードになれない"), Pay::of(spawnerr_ty).expect("SpawnError がペイロードになれない"));
     let zero = lw.emit(Ty::U8, Op::Const(0));
     let alloc = lw.emit(alloc_ty, Op::Make { variant: None, fields: vec![zero] });
     let null = lw.emit(Ty::Ptr(0), Op::Const(0));
     let h = lw.emit(hty, Op::Make { variant: None, fields: vec![alloc, idx, null] });
-    Some(Ok(Some(lw.emit(result_ty, Op::Ok(h)))))
+    Some(Ok(Some(h)))
 }
 
 /// クロージャ `key` の入口 `ksn.thr.site.<key>(ent: ptr)`。

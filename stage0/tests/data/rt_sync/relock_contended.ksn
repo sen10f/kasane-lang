@@ -8,10 +8,7 @@ fn t.waiter() -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, state,
             core.check.eq(*g.get(), 0u64)
         },
     )
-    match spawned {
-        Ok(handle) => handle
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    spawned
 end t.waiter
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread, time.mono] panics may

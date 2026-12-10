@@ -94,8 +94,5 @@ fn t.producer(tx: std.sync.Sender<u64>, id: u64) -> std.thread.JoinHandle<(), st
             }
         },
     )
-    match spawned {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    spawned
 end t.producer

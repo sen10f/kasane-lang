@@ -138,6 +138,10 @@ pub struct FnLines {
     pub lines: Vec<u32>,
     /// デバッガ用: 局所変数の束縛・再束縛・スコープの終わりの記録 (`set_debug_vars(true)` のときだけ)。
     pub evs: Vec<DbgEv>,
+    /// デバッガ用: 文が始まる行 → 桁 (1 始まり。構文木の位置から。`DAP` の `column` を字下げの近似にしないため)。
+    pub cols: Vec<(u32, u32)>,
+    /// suspend の変換で足した値 → 元の値 (中断点の呼び出し)。足した命令の行と、履歴の時刻を元の呼び出しに合わせる。
+    pub alias: HashMap<VId, VId>,
 }
 
 /// 局所変数の履歴の 1 件。`at` は記録した時点の値の数 (命令の値番号がこれ以上なら、この記録が効いている)。
@@ -151,6 +155,64 @@ pub struct DbgEv {
     pub mem: bool,
     pub kill: bool,
     pub at: u32,
+    /// 下ろし側のスロット番号 (関数の終わりに `elem` を引く)。
+    pub slot: usize,
+    /// `Vec<T>` の局所なら要素の型 `T` (ヘッダの `ptr` は型を持たないので、デバッガが中身を読むために残す)。
+    pub elem: Option<Ty>,
+    /// 状態機械の `poll` のブロック番号 (その中でだけ効く。`vid` はそのブロック内の値)。通常の関数は `None`。
+    pub blk: Option<u32>,
+}
+
+/// 関数 `key` の行の対応と局所変数の履歴を、終わりに `Lowered::lines` へ移す表へ置く (クロージャの本体の関数も同じ)。
+pub(super) fn record_lines(key: &str, file: &str, lines: Vec<u32>, mut evs: Vec<DbgEv>, cols: Vec<(u32, u32)>, kinds: &BTreeMap<usize, coll::Kind>) {
+    for e in evs.iter_mut().filter(|e| !e.kill) {
+        if let Some(coll::Kind::Vec(Some(t))) = kinds.get(&e.slot) {
+            e.elem = Some(*t);
+        }
+    }
+    LINES.with(|l| {
+        l.borrow_mut().insert(key.to_string(), FnLines { file: file.to_string(), lines, evs, cols, alias: HashMap::new() });
+    });
+}
+
+/// suspend の変換 (`kir_suspend`) が作った `poll` へ、元の関数 `orig` の行と局所変数の表を引き継ぐ。
+/// 元の値番号はそのまま残る (足した命令だけ `alias` で中断点の呼び出しの行へ寄せる) ので、行表は写すだけでよい。
+/// 局所変数は、ブロックごとに値が改名される (辺の引数) ので、各ブロックで見える名前を、そのブロックでの値へ写して `blk` を付ける
+/// (そのブロックで作られた値か、受け取った値だけ。受け取らない = 以後使わない変数は出さない)。
+/// 中断する関数は元の鍵が包みになるが、包みは値番号が重ならず行も持たないので、元の表はそのまま残す (変換は再試行で繰り返される)。
+pub(crate) fn carry_lines(orig: &str, poll: &Func, rn: &[HashMap<VId, VId>], alias: &[(VId, VId)], norig: VId) {
+    LINES.with(|l| {
+        let mut l = l.borrow_mut();
+        let Some(o) = l.get(orig).cloned() else { return };
+        let mut p = o.clone();
+        p.alias = alias.iter().copied().collect();
+        p.evs = vec![];
+        let line_of = |v: VId| -> u32 {
+            let v = p.alias.get(&v).copied().unwrap_or(v);
+            if v < norig { o.lines.get(v as usize).copied().unwrap_or(0) } else { 0 }
+        };
+        for (k, b) in poll.blocks.iter().enumerate() {
+            if !b.insts.iter().any(|i| line_of(i.dst) != 0) {
+                continue;
+            }
+            let defined: HashSet<VId> = b.params.iter().map(|x| x.0).chain(b.insts.iter().map(|i| i.dst)).collect();
+            for e in &o.evs {
+                let mut e = e.clone();
+                if !e.kill {
+                    if defined.contains(&e.vid) && e.vid < norig {
+                        // このブロックで作られた値 (改名されない)
+                    } else if let Some(&nv) = rn.get(k).and_then(|m| m.get(&e.vid)) {
+                        e.vid = nv;
+                    } else {
+                        continue;
+                    }
+                }
+                e.blk = Some(k as u32);
+                p.evs.push(e);
+            }
+        }
+        l.insert(format!("{}.poll", orig), p);
+    });
 }
 
 thread_local! {
@@ -570,6 +632,7 @@ struct Lw<'a> {
     line_of: Vec<u32>,
     dbg_on: bool,
     dbg_evs: Vec<DbgEv>,
+    dbg_cols: Vec<(u32, u32)>,
     dbg_bid: HashMap<usize, u32>,
     dbg_next: u32,
     /// 参照の下ろしの状態 (kir_lower_refs.rs)。
@@ -610,6 +673,7 @@ impl<'a> Lw<'a> {
             line_of: vec![],
             dbg_on: DBG_VARS.with(|c| c.get()),
             dbg_evs: vec![],
+            dbg_cols: vec![],
             dbg_bid: HashMap::new(),
             dbg_next: 0,
             rf: RefCx::default(),
@@ -712,7 +776,7 @@ impl<'a> Lw<'a> {
         let (vid, ty) = self.slots[s];
         let mem = self.rf.is_mem(vid);
         let at = self.vty.len() as u32;
-        self.dbg_evs.push(DbgEv { bid, name: name.to_string(), vid, ty, mem, kill: false, at });
+        self.dbg_evs.push(DbgEv { bid, name: name.to_string(), vid, ty, mem, kill: false, at, slot: s, elem: None, blk: None });
     }
 
     pub(super) fn dbg_slot_changed(&mut self, s: usize) {
@@ -729,7 +793,7 @@ impl<'a> Lw<'a> {
                 let at = self.vty.len() as u32;
                 for (name, s) in sc {
                     if let Some(bid) = self.dbg_bid.remove(&s) {
-                        self.dbg_evs.push(DbgEv { bid, name, vid: 0, ty: Ty::Unit, mem: false, kill: true, at });
+                        self.dbg_evs.push(DbgEv { bid, name, vid: 0, ty: Ty::Unit, mem: false, kill: true, at, slot: s, elem: None, blk: None });
                     }
                 }
             }
@@ -1002,9 +1066,7 @@ impl<'a> Lw<'a> {
             origin: origin_of(&d.file),
             blocks,
         };
-        LINES.with(|l| {
-            l.borrow_mut().insert(f.key.clone(), FnLines { file: d.file.clone(), lines: std::mem::take(&mut self.line_of), evs: std::mem::take(&mut self.dbg_evs) });
-        });
+        record_lines(&f.key, &d.file, std::mem::take(&mut self.line_of), std::mem::take(&mut self.dbg_evs), std::mem::take(&mut self.dbg_cols), &self.coll.kinds);
         let mut out = std::mem::take(&mut self.coll.extra);
         // 関数ポインタ (`FnPtr`) の指す先も呼び先に数える (遅延の下ろしが引き込むため)。
         let mut callees = self.callees;
@@ -1379,24 +1441,13 @@ impl<'a> Lw<'a> {
             // 定数はコンパイル時の値なので、式を複製しても意味は変わらない (`const` は値の置き換え)。
             // static は 1 つの場所 (意味の基準 V2): 大域の場所を最初に使うとき 1 度だけ初期化し、そこから読む。
             Some(_) if static_lower::is_place_static(self, ci) => static_lower::read(self, ci, ty, nline(e)),
+            // 検査の後に kir_exec で評価したスカラーの値 (const_eval.rs。信頼の変換 5.5 の 2): `Const` 命令にする。
+            Some(_) if c.kw == "const" && (ty.is_int() || ty.is_float() || ty == Ty::Bool) && self.p.const_vals.contains_key(&ci) => {
+                Ok(self.emit(ty, Op::Const(self.p.const_vals[&ci])))
+            }
             Some(init) => {
-                // 初期化式は純粋 (意味の基準 V5、状態を持つ static に触れれば検査が E4026 で拒む) なので、使う場所ごとに評価しても木走査の 1 度だけの評価と同じ値になる。
+                // 初期化式は純粋 (意味の基準 V5、状態を持つ static に触れれば検査が E4026 で拒む) なので、使う場所ごとに評価しても 1 度だけの評価と同じ値になる。
                 self.tys.ensure(self.p, c);
-                // panics never の関数では、初期化式を関数 `ksn.const.<名前>` (panics may) に下ろして呼ぶ。
-                // 初期化式は検査で評価済み (panic なら E4024) なので、KIR の検証はこの呼び出しを免除する。
-                // 値はスカラーだけ (ptr・配列の {ptr, len} は呼び先のフレームを指しうる)。それ以外は従来どおり使う場所に式を下ろす。
-                if !self.def.panics.as_deref().map_or(true, |p| p == "may") && (ty.is_int() || ty.is_float() || ty == Ty::Bool) {
-                    let key = format!("{}{}", kir::CONST_FN, c.name);
-                    let mut lw = Lw::new(self.p, self.tys, self.aggs, c);
-                    lw.inst_key = Some(key.clone());
-                    if let Ok(fs) = lw.lower() {
-                        if fs[0].0.ret == ty {
-                            self.coll.extra.extend(fs);
-                            self.callees.insert(key.clone());
-                            return Ok(self.emit(ty, Op::Call { callee: key, args: vec![] }));
-                        }
-                    }
-                }
                 let saved = self.const_scope.replace(c.name.clone());
                 let r = self.expr(&init.clone());
                 self.const_scope = saved;
@@ -1953,15 +2004,9 @@ impl<'a> Lw<'a> {
                 return self.optres_on(e, recv, false, "unwrap_or", &args[1..]);
             }
         }
-        // `SpawnError<F>` から取り出したクロージャの呼び出し。KIR の `spawn` は失敗しない (クロージャの値は KIR に無い) ので、ここには来ない。
         if target.is_none() && segs.len() == 1 {
-            if let Some(s) = self.lookup(&segs[0]) {
-                // `SpawnError<F>` の `closure` の欄は KIR では `u8` の置き場 (spawn_err。失敗しないので来ない)。それ以外 (パターンで得た関数値など) は
-                // `unreachable` にすると誤った機械語になる (Mythos6 FV1)。下ろせないとして退避させる。
-                if matches!(self.slots[s].1, Ty::U8 | Ty::Unit) {
-                    self.terminate(Term::Unreachable);
-                    return Ok(None);
-                }
+            if let Some(_s) = self.lookup(&segs[0]) {
+                // パターンで得た関数値などは `unreachable` にすると誤った機械語になる (Mythos6 FV1)。下ろせないとして退避させる。
                 return self.err(line, format!("局所 {} の関数値の呼び出しは段階 1 の対象外", segs[0]));
             }
         }
@@ -2346,6 +2391,10 @@ impl<'a> Lw<'a> {
             // デバッガ: 文ごとに、その行の印になる何もしない命令を置く (命令を作らない文 (`s` だけの式など) にも止まれるように)。
             if self.dbg_on && self.cur.is_some() {
                 let l = nline(s);
+                let (_, col) = crate::parser::unpack_pos(crate::check::nline(s));
+                if l != 0 && col != 0 && !self.dbg_cols.iter().any(|c| c.0 == l as u32) {
+                    self.dbg_cols.push((l as u32, col as u32));
+                }
                 if l != 0 {
                     let saved = std::mem::replace(&mut self.cur_line, l as u32);
                     self.unit();
@@ -2885,7 +2934,7 @@ pub fn lower_tests_lazy(p: &Program, user: &[usize], tests: &[usize]) -> Lowered
 }
 
 /// const・static の初期化式 `consts` (定義の添字) をそれぞれ関数 `ksn.const.<名前>` に下ろし、そこから呼ばれる先だけを下ろす
-/// (段 3 の const の評価の照合、const_xcheck.rs)。下ろせなかった初期化式は `unsupported` に鍵で載る。
+/// (const の評価、const_eval.rs)。下ろせなかった初期化式は `unsupported` に鍵で載る。
 pub fn lower_consts_lazy(p: &Program, user: &[usize], consts: &[usize]) -> Lowered {
     CONST_SET.with(|t| *t.borrow_mut() = consts.to_vec());
     let r = lower_defs_with(p, user, None, None, true);
@@ -3104,6 +3153,16 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         (true, None, Some(e)) => p.funcs.get(e).copied().into_iter().collect(),
         _ => vec![],
     };
+    // `ksn debug` (VM): 式から呼ばれうる利用者の関数は、プログラムが呼ばなくても下ろす (遅延下ろしで VM に無い、をなくす)。
+    let mut entry_only = entry_only;
+    if lazy && !entry_only.is_empty() && DBG_VARS.with(|c| c.get()) {
+        for &i in user {
+            let d = &p.defs[i];
+            if is_candidate(d) && crate::debug::debug_callable_def(d) && !entry_only.contains(&i) {
+                entry_only.push(i);
+            }
+        }
+    }
     let consts: Vec<usize> = CONST_SET.with(|s| s.borrow().clone());
     let initial: &[usize] = if !consts.is_empty() {
         &consts

@@ -1,0 +1,3 @@
+# T2: spawn の閉包が取り込んだ線形値は閉包の中で消費する。失敗の腕で閉包を取り戻す形 (SpawnError) はもう無い
+stdout = "closed\n"
+exit = 0

@@ -1,4 +1,4 @@
-fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics never
+fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics may
     let g = t.mkf()
     let other = t.mk("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
     let spawned = std.thread.spawn(
@@ -7,10 +7,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics never
             g().len()
         },
     )
-    match spawned {
-        Ok(handle) => core.mem.drop(handle.join())
-        Err(_e) => ()
-    }
+    core.mem.drop(spawned.join())
     core.mem.drop(other)
     Ok(())
 end t.main

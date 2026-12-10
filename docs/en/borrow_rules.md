@@ -561,10 +561,7 @@ E3002: use of moved value `s.n` (moved `s` at line 7)
 ```
 fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
     let spawned = std.thread.spawn(std.alloc.SYSTEM, t.worker)
-    let handle = match spawned {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let handle = spawned
     let answer = handle.join()
     core.check.eq(answer, 42u32)
     Ok(())
@@ -580,7 +577,7 @@ No closure is made: the `'static` function value `t.worker`, which captures no o
 **Rejected program** (`docs/borrow_rules/K10_ng.ksn`):
 
 ```ksn fragment
-fn t.go[F: core.marker.Send + core.ops.FnOnce<(), usize, E, P> + 'static, E: uses, P: panics](f: F) -> Result<std.thread.JoinHandle<usize, std.alloc.System>, std.thread.SpawnError<F>> uses [alloc, thread, E] panics P
+fn t.go[F: core.marker.Send + core.ops.FnOnce<(), usize, E, P> + 'static, E: uses, P: panics](f: F) -> std.thread.JoinHandle<usize, std.alloc.System> uses [alloc, thread, E] panics may
     std.thread.spawn(std.alloc.SYSTEM, f)
 end t.go
 
@@ -592,21 +589,12 @@ fn t.mk() -> std.string.String uses [] panics never
     std.string.String.new()
 end t.mk
 
-fn t.start() -> usize uses [alloc, state, thread] panics never
+fn t.start() -> usize uses [alloc, state, thread] panics may
     let s = t.mk()
     let started = t.go(fn() -> usize capture [&s] {
         s.len()
     })
-    match started {
-        Ok(h) => h.join()
-        Err(failed) => {
-            let std.thread.SpawnError {
-                code: _code
-                closure: task
-            } = failed
-            task()
-        }
-    }
+    started.join()
 end t.start
 ```
 

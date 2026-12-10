@@ -18,10 +18,7 @@ fn t.go[T: core.marker.Send + t.Show](x: T) -> std.thread.JoinHandle<usize, std.
             x.show()
         },
     )
-    match spawned {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    spawned
 end t.go
 
 fn t.mk() -> alloc.string.String uses [] panics never

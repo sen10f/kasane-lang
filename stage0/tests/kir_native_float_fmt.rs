@@ -140,10 +140,7 @@ fn native_print_line_threads_do_not_tear() {
             }
         },
     )
-    match spawned {
-        Ok(handle) => handle
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    spawned
 end t.worker
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may

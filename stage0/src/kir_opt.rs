@@ -1079,23 +1079,13 @@ mod tests {
         assert!(verify_module(&out).is_empty(), "{:?}", verify_module(&out));
     }
 
-    /// panics may の呼び先は panics never の呼び元に展開しない (std.net の async の poll で検査が落ちていた)。
+    /// dyn の振り分けの補助は呼び元に展開しない。(panics may の呼び先を panics never が呼ぶ形は検証が先に落とすので作らない。
+    /// ksn.const.* は評価専用で出力の KIR に残らないため、以前ここにあった CONST_FN の例の前半は消した。)
     #[test]
     fn inline_keeps_may_panic_callee_out_of_never_caller() {
         let blk = |op: Op| vec![Block { params: vec![(0, Ty::I64)], insts: vec![Inst { dst: 1, ty: Ty::I64, op }], term: Term::Ret(1) }];
         let f = |key: &str, may_panic: bool, op: Op| Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic, stack: None, link: None, origin: crate::kir::Origin::User, ret: Ty::I64, blocks: blk(op) };
-        let m = Module {
-            // const の初期化の関数は panics never から呼べる (検査の例外) が、本体の panic は呼び元に開けない。
-            funcs: vec![
-                f("ksn.const.t.K", true, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: 0, b: 0 }),
-                f("t.never", false, Op::Call { callee: "ksn.const.t.K".into(), args: vec![0] }),
-            ],
-            ..Default::default()
-        };
-        let out = inline_small(&m).unwrap();
-        let g = out.funcs.iter().find(|f| f.key == "t.never").unwrap();
-        assert!(g.blocks.iter().any(|b| b.insts.iter().any(|i| matches!(i.op, Op::Call { .. }))));
-        // dyn の振り分けの補助も展開しない (停止の判定が呼び出しの名前で間接と数える)。
+        // dyn の振り分けの補助は展開しない (停止の判定が呼び出しの名前で間接と数える)。
         let m = Module {
             funcs: vec![f("dyn.call.t.R.go", false, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: 0, b: 0 }), f("t.user", false, Op::Call { callee: "dyn.call.t.R.go".into(), args: vec![0] })],
             ..Default::default()

@@ -15,27 +15,21 @@ fn t.job(data: &str) -> u64 uses [alloc, io.fs.write] panics may
 end t.job
 
 fn t.spawn_a() -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, io.fs.write, thread] panics may
-    match std.thread.spawn(
+    std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> u64 capture [] {
             t.job("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
         },
-    ) {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    )
 end t.spawn_a
 
 fn t.spawn_b() -> std.thread.JoinHandle<u64, std.alloc.System> uses [alloc, io.fs.write, thread] panics may
-    match std.thread.spawn(
+    std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> u64 capture [] {
             t.job("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
         },
-    ) {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    )
 end t.spawn_b
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.write, state, thread] panics may

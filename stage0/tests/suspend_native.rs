@@ -644,12 +644,9 @@ fn native_block_on_in_two_threads_does_not_share_the_executor() {
 end t.run
 
 fn t.main() -> () uses [alloc, io.console.out, suspend, thread] panics may
-    let a = match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
+    let a = std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
         t.run(2000u32)
-    }) {
-        Ok(h) => h
-        Err(_e) => return ()
-    }
+    })
     let y = t.run(2000u32)
     let x = a.join()
     if x == y {
