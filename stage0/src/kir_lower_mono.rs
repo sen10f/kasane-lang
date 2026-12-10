@@ -18,6 +18,28 @@ pub(super) fn tnames(d: &Def) -> HashSet<String> {
     d.generics.iter().filter(|g| g.0 == "type").map(|g| g.1.clone()).collect()
 }
 
+/// 定数パラメータの束縛は、値の 10 進表記を名前にした `Src::Named` (`t.fill::<2>` の `M` は `Named("2")`) で持つ。
+pub(super) fn const_val(t: &Src) -> Option<u128> {
+    match t {
+        Src::Named(n, a, _) if a.is_empty() => n.parse().ok(),
+        _ => None,
+    }
+}
+
+/// 型の構文木の中の定数パラメータの名前 (`[u8; M]` の `M`) を、束縛された値の整数リテラルに置き換える。
+pub(super) fn subst_consts(v: &V, bind: &HashMap<String, Src>) -> V {
+    if bind.is_empty() {
+        return v.clone();
+    }
+    match v {
+        V::L(xs) if xs.len() == 2 && crate::check::st(&xs[0]) == "cname" => {
+            bind.get(&crate::check::st(&xs[1])).and_then(const_val).map_or_else(|| v.clone(), |n| V::N(n.to_string()))
+        }
+        V::L(xs) => V::L(xs.iter().map(|x| subst_consts(x, bind)).collect()),
+        _ => v.clone(),
+    }
+}
+
 /// 型パラメータを `bind` で置き換える。`bind` に無い名前はそのまま。
 pub(super) fn subst_ty(t: &Src, bind: &HashMap<String, Src>) -> Src {
     if bind.is_empty() {
@@ -90,7 +112,7 @@ pub(super) fn unify(pat: &Src, act: &Src, bind: &mut HashMap<String, Src>) {
 impl<'a> Lw<'a> {
     /// 宣言された型 (型パラメータは、いま下ろしているインスタンスの具体的な型に置き換える)。
     pub(super) fn decl_ty(&self, v: &V) -> Src {
-        subst_ty(&from_v(v, &tnames(self.def)), &self.subst)
+        subst_ty(&from_v(&subst_consts(v, &self.subst), &tnames(self.def)), &self.subst)
     }
 
     /// 呼び先 `di` の型引数 (名前 → 具体的な型)。`targs` は `::<..>` の明示 (なければ `Nil`)、
@@ -99,10 +121,6 @@ impl<'a> Lw<'a> {
         let line = nline(e);
         let cd = &self.p.defs[di];
         // 効果 (`uses` / `panics`) は値の形を変えないので、明示されていても消す (インスタンスの鍵にも入れない)。
-        // shortcut: 定数のパラメータは対象外のまま。木走査が `[x; M]` の M を解決できない (unresolved name) ので、VM だけ通すと食い違う。
-        if let Some(g) = cd.generics.iter().find(|g| !matches!(g.0.as_str(), "life" | "type" | "uses" | "panics")) {
-            return self.err(line, format!("{} は {} のパラメータ ({}) を持つので、単相化は対象外", cd.name, g.0, g.1));
-        }
         let names: Vec<String> = cd.generics.iter().filter(|g| g.0 == "type").map(|g| g.1.clone()).collect();
         let tn = tnames(cd);
         let mut bind: HashMap<String, Src> = HashMap::new();
@@ -114,8 +132,22 @@ impl<'a> Lw<'a> {
             let Some(pairs) = crate::check::align_targs(&cd.generics, explicit).filter(|_| want == got) else {
                 return self.err(line, format!("{} の型引数の個数が違う (宣言 {} 個、明示 {} 個)", cd.name, want, got));
             };
-            for (n, _, t) in pairs.into_iter().filter(|p| p.1 == "type") {
-                bind.insert(n.to_string(), subst_ty(&from_v(t, &tnames(self.def)), &self.subst));
+            for (n, k, t) in pairs.into_iter().filter(|p| matches!(p.1, "type" | "const")) {
+                if k == "const" {
+                    // 定数の実引数は整数リテラルだけ (`::<2>`)。
+                    match t {
+                        V::L(xs) if xs.len() == 2 => match &xs[1] {
+                            V::N(d) => match crate::types::array_len(&V::N(d.clone())) {
+                                Some(v) => bind.insert(n.to_string(), Src::Named(v.to_string(), vec![], Default::default())),
+                                None => return self.err(line, format!("{} の定数パラメータ {} は整数リテラルだけ", cd.name, n)),
+                            },
+                            _ => return self.err(line, format!("{} の定数パラメータ {} は整数リテラルだけ", cd.name, n)),
+                        },
+                        _ => return self.err(line, format!("{} の定数パラメータ {} は整数リテラルだけ", cd.name, n)),
+                    };
+                } else {
+                    bind.insert(n.to_string(), subst_ty(&from_v(t, &tnames(self.def)), &self.subst));
+                }
             }
         }
         // メソッドの受け手の型 (`self: &Kvec<T, A>` に対する `Kvec<u32, System>`)。参照の段数は両側から剥がして突き合わせる。
@@ -145,6 +177,11 @@ impl<'a> Lw<'a> {
                 None => return self.err(line, format!("{} の型引数 {} が決まらない (推論できない。`::<..>` で明示する)", cd.name, n)),
             }
         }
+        for g in cd.generics.iter().filter(|g| g.0 == "const") {
+            if !bind.contains_key(&g.1) {
+                return self.err(line, format!("{} の定数パラメータ {} が決まらない (`::<..>` で明示する)", cd.name, g.1));
+            }
+        }
         Ok(bind)
     }
 
@@ -153,7 +190,7 @@ impl<'a> Lw<'a> {
         let p = self.p;
         let cd = &p.defs[di];
         // 名前に空白を入れない (KIR のテキストの関数のヘッダは空白で区切る)。
-        let shown: Vec<String> = cd.generics.iter().filter(|g| g.0 == "type").map(|g| tm[&g.1].show().replace(", ", ",")).collect();
+        let shown: Vec<String> = cd.generics.iter().filter(|g| matches!(g.0.as_str(), "type" | "const")).map(|g| tm[&g.1].show().replace(", ", ",")).collect();
         let key = format!("{}<{}>", cd.name, shown.join(","));
         self.callees.insert(key.clone());
         if self.mono_shared.borrow().contains(&key) || !self.mono_done.borrow_mut().insert(key.clone()) {

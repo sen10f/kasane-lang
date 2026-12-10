@@ -993,6 +993,11 @@ impl<'a> Lw<'a> {
                     let fat = self.emit(Ty::Agg(ai), Op::Load(v));
                     self.emit(Ty::Ptr, Op::Field { a: fat, off: 0 })
                 }
+                // 局所の配列 (`{ptr, len}`) を `[T; N]` で返す (`[x; M]`・`[a, b]`): 要素を値として読み出す。
+                Ty::Agg(_) if self.vty(v) == self.fat_ty() && matches!(ret, Ty::Agg(ai) if matches!(self.agg_def(ai).kind, kir::AggKind::Array(..))) => {
+                    let p = self.emit(Ty::Ptr, Op::Field { a: v, off: 0 });
+                    coll::load_elem(&mut self, p, ret)
+                }
                 _ => self.coerce_fn(v, ret),
             };
             if self.vty(v) != ret {
@@ -2117,17 +2122,17 @@ impl<'a> Lw<'a> {
         let gn = mono::tnames(cd);
         let mut pts = vec![];
         for (_, t) in &cd.params {
-            match coll::sig_ty(self, &mono::subst_ty(&from_v(t, &gn), &tmap)) {
+            match coll::sig_ty(self, &mono::subst_ty(&from_v(&mono::subst_consts(t, &tmap), &gn), &tmap)) {
                 Some(x) => pts.push(x),
                 None => return self.err(line, format!("呼び先 {} の引数の型は段階 1 の対象外", cd.name)),
             }
         }
         // `-> !` の呼び先は戻らない: 結果は持たず、呼び出しの後ろは到達しない (`panic` と同じ扱い)。
-        let diverges = !is_nil(&cd.ret) && matches!(mono::subst_ty(&from_v(&cd.ret, &gn), &tmap), Src::Never);
+        let diverges = !is_nil(&cd.ret) && matches!(mono::subst_ty(&from_v(&mono::subst_consts(&cd.ret, &tmap), &gn), &tmap), Src::Never);
         let rt = if is_nil(&cd.ret) || diverges {
             Ty::Unit
         } else {
-            match coll::sig_ty(self, &mono::subst_ty(&from_v(&cd.ret, &gn), &tmap)) {
+            match coll::sig_ty(self, &mono::subst_ty(&from_v(&mono::subst_consts(&cd.ret, &tmap), &gn), &tmap)) {
                 Some(x) => x,
                 None => return self.err(line, format!("呼び先 {} の戻り値の型は段階 1 の対象外", cd.name)),
             }
@@ -2166,7 +2171,8 @@ impl<'a> Lw<'a> {
             self.terminate(Term::Unreachable);
             return Ok(None);
         }
-        Ok(Some(res))
+        // `[T; N]` を返す呼び先の結果は、局所の配列の形 (`{ptr, len}`) にして使う。
+        Ok(Some(self.agg_array_to_fat(res)))
     }
 
     /// 契約: `panics never` の呼び先の `pre` は、`panics may` の呼ぶ側が呼ぶ直前に実行時に確かめる (違反は決まった形の panic)。

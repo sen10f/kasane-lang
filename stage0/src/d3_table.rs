@@ -176,7 +176,6 @@ pub const ROWS: &[Row] = &[
     Row { pat: "受け手の型は段階 1 の対象外", class: Class::Lower, row: 187, to: "" },
     Row { pat: "clone の対象のペイロードに集成体がある (段階 1 の対象外)", class: Class::Lower, row: 188, to: "" },
     Row { pat: "clone の対象の欄に入れ子の集成体がある (段階 1 の対象外)", class: Class::Lower, row: 189, to: "" },
-    Row { pat: "{} は {} のパラメータ ({}) を持つので、単相化は対象外", class: Class::Lower, row: 190, to: "" },
     Row { pat: "net の受け手の型 {} は段階 1 の対象外", class: Class::Lower, row: 191, to: "" },
     Row { pat: "pop の要素の型 {} は段階 1 の対象外", class: Class::Lower, row: 192, to: "" },
     Row { pat: "remove の要素の型 {} は段階 1 の対象外", class: Class::Lower, row: 193, to: "" },

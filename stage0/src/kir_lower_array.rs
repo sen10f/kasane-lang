@@ -157,10 +157,15 @@ impl<'a> Lw<'a> {
     /// 並べるのに添字の読みが `[T; M]` の値として読むので、ここで包むと番地を値として読んでしまう (従来どおり下ろしの検査で断る)。
     pub(super) fn array_to_fat(&mut self, e: &V, v: VId) -> VId {
         let field = nname(e) == "Field" || (nname(e) == "Path" && crate::check::strs(&nf(e)[0]).len() > 1);
-        let Ty::Agg(ai) = self.vty(v) else { return v };
         if !field {
             return v;
         }
+        self.agg_array_to_fat(v)
+    }
+
+    /// `array_to_fat` の本体 (式の形を問わない)。呼び出しの結果の `[T; N]` にも使う。
+    pub(super) fn agg_array_to_fat(&mut self, v: VId) -> VId {
+        let Ty::Agg(ai) = self.vty(v) else { return v };
         let d = self.agg_def(ai);
         let AggKind::Array(et, n) = d.kind else { return v };
         // 欄の配列の配列 (`s.grid`) は要素を詰めて持つので、要素を `{ptr, len}` で並べる局所の形にはできない (下ろしの検査で断る)。
@@ -184,6 +189,10 @@ impl<'a> Lw<'a> {
             // 整数リテラルで書かれた定数 (`[x; t.N]`)
             crate::parser::V::L(xs) if xs.len() == 2 && crate::check::st(&xs[0]) == "cname" => {
                 let name = crate::check::st(&xs[1]);
+                // 定数パラメータ (`fn t.fill[const M: usize]` の `M`): 単相化が束縛した値。
+                if let Some(n) = self.subst.get(&name).and_then(super::mono::const_val) {
+                    u64::try_from(n).ok()
+                } else {
                 match self.p.defs.iter().find(|d| d.kw == "const" && d.name == name) {
                     Some(d) => match d.init.as_ref() {
                         Some(init) if crate::check::nname(init) == "Lit" && crate::check::st(&nf(init)[0]) == "int" => {
@@ -192,6 +201,7 @@ impl<'a> Lw<'a> {
                         _ => None,
                     },
                     _ => None,
+                }
                 }
             }
             _ => None,
