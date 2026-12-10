@@ -856,7 +856,8 @@ impl AggTab {
         if (d.kw != "type" && d.kw != "enum") || d.generics.iter().any(|g| g.0 != "life" && g.0 != "type") || names.len() != args.len() {
             return Err(format!("型 {} は段階 1 の対象外 (型パラメータ以外のジェネリクス、または型引数の個数が違う)", d.name));
         }
-        let key = format!("{}<{}>", d.name, args.iter().map(show).collect::<Vec<_>>().join(","));
+        // 名前に空白を入れない (KIR のテキストの集成体の行は空白で区切る。入れ子の型引数の `show` は ", " で区切る)。
+        let key = format!("{}<{}>", d.name, args.iter().map(show).collect::<Vec<_>>().join(",")).replace(' ', "");
         if let Some(&i) = self.by_name.get(&key) {
             return Ok(Ty::Agg(i));
         }

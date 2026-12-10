@@ -65,6 +65,12 @@ impl<'a> Lw<'a> {
             }
         }
         let file = self.def.file.clone();
+        // 総称の戻り値の欄 (`p.swap().first` の `A`) は型表に型パラメータのまま残る。値の型 `ta` から戻す。
+        if !super::mono::concrete(&sa) {
+            if let Some(t) = super::ext::elem_src(self, ta) {
+                sa = t;
+            }
+        }
         // 参照越しのスカラー (&T / &mut T) は参照先を読んでスカラーどうしにする。
         // `&u8` だけでなく整数・bool・char・浮動小数への参照も同様。
         let (a, b, sa, ta) = if matches!(ta, Ty::Ref(_, p) if !matches!(p, Pointee::Agg(_))) {

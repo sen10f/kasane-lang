@@ -386,7 +386,7 @@ fn arr_elem_ty(lw: &Lw, e: &Src) -> Option<Ty> {
 
 
 /// クロージャの鍵。式 ID は関数 (または単相インスタンス) の中で一意なので、同じ中の別のクロージャと衝突しない。
-fn closure_key(lw: &Lw, id: u32) -> String {
+pub(crate) fn closure_key(lw: &Lw, id: u32) -> String {
     let base = if lw.coll.prefix.is_empty() { lw.def.name.as_str() } else { lw.coll.prefix.as_str() };
     format!("{}#c{}", base, id)
 }
@@ -3223,8 +3223,9 @@ fn vec_place(lw: &mut Lw, e: &V, line: usize) -> LR<(Seq, Ty)> {
         }
     }
     // 構造体のフィールドの Vec (`self.handlers[i]`): フィールドのヘッダの番地を置き場にする (読みと要素の書き込みだけ。ヘッダは変えない)。
-    if nname(e) == "Field" {
-        if let Some((s, names)) = super::own::chain_of(lw, e) {
+    // (`bag.items[i]` のように、局所から始まる 2 段以上の名前は `Path` で来る)
+    if matches!(nname(e), "Field" | "Path") {
+        if let Some((s, names)) = super::own::chain_of(lw, e).filter(|(_, n)| !n.is_empty()) {
             if let Some(src) = super::own::field_src(lw, s, &names) {
                 if !matches!(src, Src::Ref(..)) {
                     if let Some(Kind::Vec(Some(elem))) = kind_of(lw, &src) {
@@ -4098,6 +4099,26 @@ fn elem_addr_from_base(lw: &mut Lw, base: VId, i: VId, elem: Ty) -> LR<VId> {
     Ok(lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off }))
 }
 
+/// 本体の中で `&mut x` と借用されている名前 (`x` の経路の先頭) を集める。
+fn scan_mut_borrows(v: &V, out: &mut Vec<String>) {
+    match v {
+        V::Node(n, fs, _, _) => {
+            if *n == "Unary" && fs.first().map_or(false, |o| st(o) == "&mut") {
+                if let Some(V::Node("Path", pf, _, _)) = fs.get(1) {
+                    if let Some(name) = strs(&pf[0]).first() {
+                        out.push(name.clone());
+                    }
+                }
+            }
+            for f in fs {
+                scan_mut_borrows(f, out);
+            }
+        }
+        V::L(xs) => xs.iter().for_each(|x| scan_mut_borrows(x, out)),
+        _ => {}
+    }
+}
+
 /// 捕獲のないクロージャ。本体は別の関数 (鍵 `closure_key`) として下ろし、式の値は `unit` の印にする。
 pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     let f = nf(e);
@@ -4140,8 +4161,13 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     // 取り込みは呼び出しごとに値で渡すので、その形は未対応にする。
     let mut assigned = vec![];
     super::scan_assigns(&f[3], &mut assigned);
-    for n in &moved {
-        if assigned.contains(n) || child.rf.is_addr_name(n) {
+    // 1 回しか呼ばれない (`FnOnce`) なら、取り込みの値は呼び出しごとの写しで足りる。スカラーを値で取り込み、本体が代入も
+    // `&mut` の借用もしないなら、値は変わらないので写しで足りる (`&id` で番地を読むだけの `spawn` の本体など)。
+    let mut mut_borrowed = vec![];
+    scan_mut_borrows(&f[3], &mut mut_borrowed);
+    for n in moved.iter().filter(|_| !fn_once) {
+        let frozen_scalar = !assigned.contains(n) && !mut_borrowed.contains(n) && lw.lookup(n).is_some_and(|s| lw.slots[s].1.is_scalar());
+        if !frozen_scalar && (assigned.contains(n) || child.rf.is_addr_name(n)) {
             return lw.err(line, format!("move で取り込んだ {} を本体が変更する形は段階 1 の対象外 (呼び出しをまたぐ状態が要る)", n));
         }
     }

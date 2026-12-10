@@ -113,12 +113,7 @@ fn the_llvm_backend_compiles_option_and_result() {
 fn the_llvm_backend_compiles_vec_and_str() {
     for release in [false, true] {
         let (_t, exe_path, out) = build_native_strict(&format!("clif_vec_{}", release), &clif_vec_program("    core.check.eq(1u8, 1u8)"), release);
-        let Some(p) = exe_path else {
-            // LLVM に下ろせない形は、退避せず理由つきの E9040 で止まる (下ろせるようになれば、下の出力の比較が働く)。
-            assert!(out.contains("E9040"), "{}", out);
-            assert_native_or_reasoned_skip(&out);
-            continue;
-        };
+        let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
         let o = Command::new(&p).output().unwrap();
         assert_eq!(o.status.code(), Some(0), "{} {}", text(&o.stdout), text(&o.stderr));
         assert_eq!(text(&o.stdout).trim(), "hello\nvec ok");
@@ -513,12 +508,7 @@ fn the_llvm_backend_compiles_hashmap_and_btreemap() {
 fn the_llvm_backend_monomorphizes_generic_types_and_functions() {
     for release in [false, true] {
         let (_t, exe_path, out) = build_native_strict(&format!("clif_gen_{}", release), &clif_generic_program("    core.check.eq(1u8, 1u8)"), release);
-        let Some(p) = exe_path else {
-            // LLVM に下ろせない形は、退避せず理由つきの E9040 で止まる (下ろせるようになれば、下の出力の比較が働く)。
-            assert!(out.contains("E9040"), "{}", out);
-            assert_native_or_reasoned_skip(&out);
-            continue;
-        };
+        let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
         let o = Command::new(&p).output().unwrap();
         assert_eq!(o.status.code(), Some(0), "{} {}", text(&o.stdout), text(&o.stderr));
         assert_eq!(text(&o.stdout).trim(), "generic ok");
@@ -944,7 +934,8 @@ fn ffi_both_ok(name: &str, data: &str, want: &str) {
     let i = run(&["run"], &t.0);
     assert_eq!(i.status.code(), Some(0), "interpreter: {}", text(&i.stderr));
     assert_eq!(text(&i.stdout), want);
-    let Some(n) = ffi_native_or_e9040(&t, name) else { return };
+    // どれもネイティブに下りる (下りなければ E9040 の理由つきの失敗)。
+    let n = ffi_native_or_e9040(&t, name).unwrap_or_else(|| panic!("{} がネイティブに下りない", name));
     assert_eq!(n.status.code(), Some(0), "native: {}", text(&n.stderr));
     assert_eq!(text(&n.stdout), want);
 }

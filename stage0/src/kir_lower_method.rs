@@ -235,6 +235,9 @@ impl<'a> Lw<'a> {
                             _ => None,
                         };
                     }
+                    // `Option` / `Result` の値・借用 (`Some(x)` で取り出した `x: &Option<u8>` など): ペイロードの型から戻す。
+                    Ty::Opt(_) | Ty::Res(..) => return super::ext::elem_src(self, t),
+                    Ty::Ref(_, Pointee::Opt(p)) => return super::ext::elem_src(self, Ty::Opt(p)),
                     _ => return None,
                 };
                 let (name, args) = self.aggs.borrow().generic_args.get(&ai).cloned()?;

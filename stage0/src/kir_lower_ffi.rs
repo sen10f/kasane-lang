@@ -124,7 +124,7 @@ fn ptr_call(lw: &mut Lw, e: &V, name: &str, targs: V) -> LR<Option<VId>> {
             }
             Ok(Some(lw.emit(Ty::Unit, Op::MemStore { ty, p, off: 0, v })))
         }
-        "add" => {
+        "add" | "add_const" => {
             if args.len() != 2 {
                 return lw.err(line, "core.ptr.add は 2 個の引数を取る");
             }
@@ -329,6 +329,14 @@ fn fn_ptr_arg(lw: &mut Lw, a: &V, line: usize, want: Ty) -> LR<Option<VId>> {
             let Some(v) = lw.expr(a)? else { return Ok(None) };
             return Ok(Some(lw.coerce_fn(v, want)));
         }
+    }
+    // 取り込みの無いクロージャ式 (`fn(..) capture [] { .. }`): 本体は別の関数 (鍵 `closure_key`) に下りるので、その番地を渡す。
+    if crate::check::nname(a) == "Closure" {
+        super::coll::closure_lit(lw, a)?;
+        if !lw.coll.caps.get(&crate::parser::nid(a)).map_or(true, |c| c.0.is_empty()) {
+            return lw.err(line, "extern の関数ポインタ引数のクロージャは取り込みを持てない (C には環境を渡せない)");
+        }
+        return Ok(Some(lw.emit(want, Op::FnPtr { callee: super::coll::closure_key(lw, crate::parser::nid(a)) })));
     }
     if crate::check::nname(a) != "Path" {
         return lw.err(line, "extern の関数ポインタ引数には関数名を指定してください");

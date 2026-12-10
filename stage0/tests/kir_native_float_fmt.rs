@@ -178,11 +178,7 @@ end t.main
     check(&text(&o.stdout), "interp");
     for release in [false, true] {
         let (bt, exe, out) = build_native_strict(&format!("print_line_threads_{}", release), src, release);
-        let Some(p) = exe else {
-            assert!(out.contains("E9040"), "{}", out);
-            assert_native_or_reasoned_skip(&out);
-            continue;
-        };
+        let p = exe.unwrap_or_else(|| panic!("no native executable: {}", out));
         for _ in 0..5 {
             let o = std::process::Command::new(&p).current_dir(&bt.0).output().unwrap();
             assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));

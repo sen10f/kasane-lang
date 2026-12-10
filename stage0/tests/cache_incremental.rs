@@ -1703,11 +1703,10 @@ fn derive_json_round_trips_and_builds_alike() {
     assert_eq!(interp.status.code(), Some(0), "{}", text(&interp.stderr));
     let want = "{\"items\":[{\"count\":3,\"id\":-5,\"label\":\"a\\\"b\\n\",\"ok\":true}],\"name\":\"doc\",\"note\":\"n\",\"shape\":{\"Rect\":{\"w\":2,\"h\":3}},\"tags\":[1,null]}\n";
     assert_eq!(text(&interp.stdout), want);
-    // `test_round_trip` はネイティブに下ろせない (E9040 で失敗)。`test_errors` は LLVM で比べる。
+    // 2 本とも機械語で VM と同じ結果になる (`Vec<Option<u8>>` の `to_json` も下りる)。
     let tb = run(&["test", "--both"], &t.0);
-    assert_eq!(tb.status.code(), Some(1), "{}{}", text(&tb.stdout), text(&tb.stderr));
-    assert!(text(&tb.stdout).contains("1 passed; 1 failed"), "{}", text(&tb.stdout));
-    assert!(text(&tb.stdout).contains("test t.main.test_round_trip ... FAILED: E9040: "), "{}", text(&tb.stdout));
+    assert_eq!(tb.status.code(), Some(0), "{}{}", text(&tb.stdout), text(&tb.stderr));
+    assert!(text(&tb.stdout).contains("2 passed; 0 failed"), "{}", text(&tb.stdout));
     let vm = run(&["test"], &t.0);
     assert_eq!(vm.status.code(), Some(0), "{}{}", text(&vm.stdout), text(&vm.stderr));
     assert!(text(&vm.stdout).contains("2 passed; 0 failed"), "{}", text(&vm.stdout));
@@ -1716,9 +1715,11 @@ fn derive_json_round_trips_and_builds_alike() {
     c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache);
     let o = c.output().unwrap();
     let out = text(&o.stdout) + &text(&o.stderr);
-    // ネイティブ側に下ろせない形があり、退避せず E9040 で止まる。下ろせるようになったら出力の比較に戻す。
-    assert_eq!(o.status.code(), Some(1), "{}", out);
-    assert!(out.contains("E9040"), "{}", out);
+    assert_eq!(o.status.code(), Some(0), "{}", out);
+    let p = t.0.join("target").join("debug").join(if cfg!(windows) { "t.exe" } else { "t" });
+    let r = Command::new(&p).output().unwrap();
+    assert_eq!(r.status.code(), Some(0), "{}", text(&r.stderr));
+    assert_eq!(text(&r.stdout), text(&interp.stdout), "build and run outputs differ");
     let _ = fs::remove_dir_all(&cache);
 }
 

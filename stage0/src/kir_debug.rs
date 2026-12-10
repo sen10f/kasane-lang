@@ -812,7 +812,7 @@ impl<'a> Gen<'a> {
             (Src::Named(name, args, _), t) if name == "alloc.vec.Vec" && !args.is_empty() && (matches!(t, Ty::Agg(_)) || (self.sink && t == Ty::Ptr)) => {
                 self.vec_debug(&args[0], t, fat, file)
             }
-            (Src::Named(name, args, _), Ty::Agg(i)) if args.is_empty() => self.agg(name, i, file),
+            (Src::Named(name, args, _), Ty::Agg(i)) if args.is_empty() || self.aggs.borrow().generic_args.get(&i).is_some_and(|(fq, _)| fq == name) => self.agg(name, i, file),
             (_, t) if two_arms(src, t).is_some() => self.two(src, t, file, false),
             (Src::Slice(e) | Src::Array(e, _), t) if t == fat => self.slice_debug(e, file),
             (Src::Tuple(es), Ty::Agg(i)) => self.tuple(es, i, file),
@@ -853,7 +853,7 @@ impl<'a> Gen<'a> {
                 // 型引数付きの集成体 (`alloc.arena.Handle<T>` など) は具体化した名前を鍵にする (欄は総称のままなので、欄がスカラー以外なら下で理由付きで落ちる)。
                 if !args.is_empty() {
                     let inst = self.aggs.borrow().generic_args.get(&i).filter(|(fq, _)| fq == name).map(|(fq, as_)| {
-                        format!("{}<{}>", fq, as_.iter().map(show).collect::<Vec<_>>().join(","))
+                        format!("{}<{}>", fq, as_.iter().map(show).collect::<Vec<_>>().join(",")).replace(' ', "")
                     });
                     let Some(inst) = inst else { return Err(format!("型 {} ({}) の比較は未対応", show(src), ty.name())) };
                     return self.agg_eq(name, &inst, i, file);
@@ -1144,21 +1144,37 @@ impl<'a> Gen<'a> {
     }
 
     /// 構造体・列挙型の表示。
+    /// 集成体 `i` が総称の型のインスタンスなら、その型引数の束縛 (型パラメータ名 → 具体の型)。欄の型の `A` を具体の型へ直すのに使う。
+    fn generic_bind(&self, d: &crate::program::Def, i: u32) -> std::collections::HashMap<String, Src> {
+        let Some((_, args)) = self.aggs.borrow().generic_args.get(&i).cloned() else { return Default::default() };
+        let names = d.generics.iter().filter(|g| g.0 == "type").map(|g| g.1.clone());
+        names.zip(args).collect()
+    }
+
+    /// 総称のインスタンスの鍵 (`Pair<bool,u32>`)。総称でなければ型の名前。
+    fn inst_key(&self, name: &str, i: u32) -> String {
+        match self.aggs.borrow().generic_args.get(&i).filter(|(fq, _)| fq == name) {
+            Some((fq, as_)) => format!("{}<{}>", fq, as_.iter().map(show).collect::<Vec<_>>().join(",")).replace(' ', ""),
+            None => name.to_string(),
+        }
+    }
+
     fn agg(&mut self, name: &str, i: u32, _file: &str) -> Result<String, String> {
-        let k = key(name);
+        let k = key(&self.inst_key(name, i));
         if !self.done.insert(k.clone()) {
             return Ok(k);
         }
         let d = self.def_of(name, "Debug")?;
+        let bind = self.generic_bind(d, i);
         let fat = self.fat()?;
         let def = self.aggs.borrow().defs[i as usize].clone();
         let short = name.rsplit('.').next().unwrap_or(name).to_string();
         let mut b = Fb::new_d(&[Ty::Agg(i)], fat);
         let mut callees: BTreeSet<String> = BTreeSet::new();
-        let gn = HashSet::new();
+        let gn: HashSet<String> = bind.keys().cloned().collect();
         // フィールドの表示: (元の型, 読み出し)
         let mut field = |g: &mut Gen, b: &mut Fb, fv: &crate::parser::V, ty: Ty, off: u32| -> Result<(), String> {
-            let src = from_v(fv, &gn);
+            let src = super::mono::subst_ty(&from_v(fv, &gn), &bind);
             let k = g.need(&src, ty, &d.file)?;
             let v = b.emit(ty, Op::Field { a: b.v, off });
             let a = b.sargs(vec![v]);
@@ -1297,17 +1313,18 @@ impl<'a> Gen<'a> {
             return Ok(k);
         }
         let d = self.def_of(name, "PartialEq")?;
+        let bind = self.generic_bind(d, i);
         let fat = self.fat()?;
         let def = self.aggs.borrow().defs[i as usize].clone();
         let mut b = Fb::new(&[Ty::Agg(i), Ty::Agg(i)], fat);
         let mut callees: BTreeSet<String> = BTreeSet::new();
         let (fail, _) = b.block(&[]);
-        let gn = HashSet::new();
+        let gn: HashSet<String> = bind.keys().cloned().collect();
         match &def.kind {
             AggKind::Struct(fs) => {
                 // 配置から外した `()` の欄 (`unit_fields`) は常に等しいので、組にする前に除く。
                 let uf = self.aggs.borrow().unit_fields.clone();
-                let fl: Vec<(Src, Ty, u32)> = d.fields.iter().filter(|(n, _, _)| !uf.contains(&(i, n.clone()))).zip(fs).map(|((_, fv, _), f)| (from_v(fv, &gn), f.ty, f.off)).collect();
+                let fl: Vec<(Src, Ty, u32)> = d.fields.iter().filter(|(n, _, _)| !uf.contains(&(i, n.clone()))).zip(fs).map(|((_, fv, _), f)| (super::mono::subst_ty(&from_v(fv, &gn), &bind), f.ty, f.off)).collect();
                 self.field_eq(&mut b, &fl, fail, &mut callees, file)?;
                 let t = b.c(Ty::Bool, 1);
                 b.term(Term::Ret(t));
@@ -1334,7 +1351,7 @@ impl<'a> Gen<'a> {
                     if let Some(y) = yes {
                         b.at(y);
                     }
-                    let fl: Vec<(Src, Ty, u32)> = tys.iter().zip(&v.fields).map(|(fv, f)| (from_v(fv, &gn), f.ty, f.off)).collect();
+                    let fl: Vec<(Src, Ty, u32)> = tys.iter().zip(&v.fields).map(|(fv, f)| (super::mono::subst_ty(&from_v(fv, &gn), &bind), f.ty, f.off)).collect();
                     self.field_eq(&mut b, &fl, fail, &mut callees, file)?;
                     b.goto(done, vec![]);
                     if let Some(n) = no {
