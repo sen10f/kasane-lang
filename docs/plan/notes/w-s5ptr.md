@@ -130,20 +130,53 @@ KIR の文面の版の行が `kir 1` → `kir 2` になったので、KIR の ha
 5. **(b) `heap.alloc` の緩衝**: 確保したばかりの 1 バイト要素 (u8・i8) の列 (`heap.alloc n` / `heap.alloc.lim n` の結果を要素の列にする `bitcast ptr → ptr#k`) は、どのビット列も正しい要素なので型なしの Ptr の命令に数えない (検算器 `fresh_alloc_elems`)。範囲は `ptr.add` の添字 < n (確保のバイト数。分岐の辺の事実)・`make` の長さ (と cap) ≤ n で見る。切り出しは通さない。下ろしの側 (`type_allocs`) は、`coerce` が組の ptr の欄へ置く型つきの番地を確保の直後に置き直し、コピーの書き込み先の `ptr.add` の基点にする。`String::from`・`clone`・`try_clone` のコピーのループが通る。
 6. 検算器の試験: `one_agg_and_its_rec_cast_both_ways`・`fresh_alloc_copy_needs_the_size_fact` を足した (`-p ksn-verify` 91)。
 
-### 再走査 (この回の途中、(1)〜(5) の split・chars_next を入れる前の実行体で測った数)
+### 再走査 (この回の最後。split・chars_next・checked_prefix を入れた実行体)
 
-利用者の関数 449 本、型なしの命令 1785 個 (基準の 35%)。形ごと:
+利用者の関数 289 本 (基準 862)、型なしの命令 1254 個 (基準 5092。25%)。**0 には届かない。`DENY_UNTYPED_IN_USER` は false のまま。** 形ごと:
 
-| 数 | 形 |
-|---|---|
-| 425 | mem.load<-field (チャネル) |
-| 201 | mem.load<-ptr.add |
-| 158 | make<-ptr.add (`split` の片・chars_next。後で直した分を含む) |
-| 143 | make<-Bitcast |
-| 140 | bitcast ptr->ref<agg> <-field (Box の中身・Option<Box>) |
-| 124 | mem.load<-Bitcast |
-| 94+80 | bitcast ptr->ptr#k / ref<agg> <-ptr.add |
-| 74 | bitcast ptr->ptr#k <-Bitcast |
-| 70 | ptr.add<-mem.load |
+| 数 | 形 | 次の手 |
+|---|---|---|
+| 425 | mem.load<-field (チャネルの状態。todo・shortener・threads の pool の `send`/`recv`/`drop_end` の展開) | 下の「チャネル」 |
+| 140 | bitcast ptr->ref<agg> <-field (`Box<T>`・`Option<Box<T>>` の中身。selfhost の木、ui) | `Box<T>` の欄を `ptr#One(T)` にする (`lower_ty` の Box) |
+| 124 | mem.load<-Bitcast | `fat<?>`・`vec<?>` (配列・fat・vec を要素に持つ列) の読み。下の「要素が fat / vec / 配列」 |
+| 80 | bitcast ptr->ref<agg> <-ptr.add | 同上 (要素の番地 → 参照) |
+| 74 | bitcast ptr->ptr#k <-Bitcast | 同上 |
+| 70 | ptr.add<-mem.load | 同上 (`ptr` 欄が型なしの列からの `ptr.add`) |
+| 49 | make<-Bitcast | 同上 (型なしの ptr から作る組) |
+| 45 | bitcast ptr->ptr#k <-mem.load | 同上 |
+| 40+29+16 | mem.store<-HeapAlloc / mem.store<-ptr.add / bitcast ← HeapRealloc | クロージャ・スレッドの環境 (`heap.alloc` した環境へ捕捉値を書く)・`Vec` の再確保 |
+| 33 | ptr.add<-frame | 局所の配列の要素 (frame.bytes の枠に配列を置く形)。枠を `Elems` にして長さを持つ入れ物を作る必要がある |
+| 11+5 | ptr.add / mem.store<-call:ksn.thr.ent | スレッドの入口の環境 |
 
-パッケージ別: selfhost/driver 335 (1299)、apps/todo 317 (635)、examples/shortener 302 (454)、examples/threads 88 (88)、ui_demo 66 (98)、selfhost/borrow・effects・lower 各 65 (204)、apps/wiki 33 (305)、apps/csvtool 6 (290)、apps/notes 14 (169)、selfhost/emit 34 (372)。
+パッケージ別 (基準 → 最後): selfhost/driver 1299 → 167、apps/todo 635 → 288、examples/shortener 454 → 281、selfhost/emit 372 → 約 30、apps/wiki 305 → 11、apps/csvtool 290 → 6、selfhost/effects・borrow・lower 各 204 → 16、apps/notes 169 → 14。0 本のパッケージ: csvtool 以外にも selfhost/probes 系・examples/realtime など。
+
+### 残り (次の手)
+
+1. **チャネル (425 個、最大の根)**: `kir_lower_chan.rs` の `send`・`recv`・`drop_end` はチャネルの状態 (ヒープ 184 バイト) を利用者の関数の中で `mem.load/store` の定数オフセットで読み書きする。案 A: `Sender`/`Receiver` の欄 `state` を状態の `Rec` の区域の番地 (`ptr#C`) にして、`channel()` の `heap.alloc 184` の直後の bitcast (確保のバイト数が `Rec` の大きさ以上で、欄が bool 以外のスカラー・型なしの ptr だけなら、確保したばかりの記憶はどの欄も正しいので数えない規則を `ptrcheck` に足す) で作る。緩衝 (`buf` @0) は `ptr` のまま (要素の枠の幅が 8 の倍数で型がまちまちなので、`ptr.add buf` は型なしで 1〜2 個/操作残る)。案 B (確実に 0 にできる): `send`/`recv`/`drop_end` を要素の型ごとの補助の関数 (`ksn.chan.send.<T>` など、origin = rt の gen 関数) へ出し、利用者の関数は `call` だけにする。補助は `raw_allowed`。`ksn.chan.grow`・`ksn.chan.rt.*` と同じ置き場 (kir_lower_chan.rs 末尾の「補助の関数」) に足せる。案 B の方が軽く、健全性の説明も要らない (補助は公理として申告される。G2 の葉に chan を足す必要の有無は要確認)。
+2. **要素が fat / vec / 配列の列 (`fat<?>`・`vec<?>`。約 500 個)**: `typable_elem` (kir_lower_agg.rs) が配列・fat 系の要素を型つきにしない (置き場ごとに幅が違う・名前の食い違いで 1 度外した)。`Vec<&str>`・`Vec<String>` (String は構造体なので型つき)・`&[&str]` が主。`fat` を要素にする列は `fat<fat>`、`vec` を要素にする列は `vec<vec>` とし、`conv(e)` がスカラーだけ返す呼び出し元 (`Src::Slice(e) => conv(e)` の形、`slice_sub`・`kir_lower_coll.rs` の `fat_of_elem` の None の経路) を洗って、同じ要素の型に対して常に同じ名前になるようにする。食い違いが 1 か所でもあると `fat<fat>` と `fat<?>` が混ざって「型の食い違い」になる (前の回に外した理由)。
+3. **`Box<T>`・`Option<Box<T>>` の中身 (140+)**: 欄を `ptr#One(T)` (T が `Rec` にできる構造体なら `rec_views` が見方を足す) にする。`Box::new` の確保 (`heap.alloc size_of(T)` → bitcast) は「確保したばかりの記憶に `One(T)` を置く」規則 (確保のバイト数 ≥ T の大きさで、T の欄がスカラー・型なしの ptr だけ。T が所有物を持つ欄 (型つきの ptr) を持つ場合は確保直後は未初期化なので `One` にできない → 先に store する形が要る) を `ptrcheck` に足す。
+4. **ptr.add<-frame (33)**: 局所の固定長配列 (`[T; N]`) を frame.bytes に置く形。`Area::Elems` は長さを入れ物の欄から読む前提なので、定数長の枠用の区域 (`Fixed { elem, n }`) を足して、`ptr.add` の添字 < n (定数) を辺の事実から言う。
+5. **クロージャ・スレッドの環境 (40+16+16)**: `heap.alloc` した環境へ捕捉値を `mem.store` する形。環境の配置から `Rec` を作り (欄 = 捕捉値の型)、確保直後の bitcast を「確保したばかりの `Rec`」(1 の案 A と同じ規則) にする。入口側 (`ksn.thr.ent` の戻り値) は環境の型つきの番地を受ける署名にする。
+6. **build が止まるパッケージの数え直し**: selfhost の一部 (fmt・resolve・types)・stage0/tests/data の多くは kasane.lock の stdlib 前提 (E9048) で build が止まり、数が過小。lock の更新後にもう一度走らせる (走査の手順は上の「目録の取り方」)。bench の参照解 (kasane.toml が無い .ksn) は `ksn check --json` の下ろし経路に載せていない。
+
+### 規則表・保証台帳に入れる文面 (入れていない。lock の更新段で)
+
+`DENY_UNTYPED_IN_USER` を true にするとき、spec/rules/kverify.toml の末尾に次の行を足す (rules_hash が変わるので、全 lock が E9048 になる。lock の作り直しと同じ段で):
+
+```toml
+[[rule]]
+id = "K14"
+name = "型つきの Ptr (ptr#k) の mem.load・mem.store・ptr.add・参照との bitcast・要素の列の組を作る make は、区域の表 (Module::areas) の欄の型と範囲に合う。範囲は index.check と分岐の辺の事実の鎖 (添字 < 同じ入れ物の長さ。確保したばかりの 1 バイト要素の列は添字 < 確保のバイト数) で読み取れる。型なしの Ptr の命令は、公理 (下ろしの補助・標準ライブラリのインスタンス) と全権の印 (power=full) の利用者の関数にしか置けない"
+code = "E9073"
+file = "stage0/src/kverify/ptrcheck.rs"
+sym = "pub fn check"
+```
+
+spec/guarantees.toml の G1 の `strength.stage5` は、`DENY_UNTYPED_IN_USER = true` になった後の値「検算 (前提つき: 区域 0・Buf の長さの不変条件。型と範囲だけ) + 前段 (借用の時間の安全とデータ競合)」のまま (今の文面が既にその値。「型つきの Ptr を入れない場合は前段のまま」の句は、true にする段で外す)。`spec/tools/check_all.py` の「規則を持たない kverify の部品」の例外から ptrcheck を外す。
+
+### この回の検算器の規則の追加 (健全性の覚え書き)
+
+- `One(agg)` ⇔ `Rec`: 区域の欄の位置・型が集成体の定義と一致するときだけ (`rec_is_agg`)。
+- 確保したばかりの 1 バイト要素の列: 要素が u8・i8 のときだけ。bool・列挙は不正なビット列があるので対象外。ptr の欄を持つ要素は対象外 (1 バイトなので持てない)。`heap.alloc n` の n は確保の要求バイト数なので、要素数 = n。失敗 (null) は他の ptr と同じく実行時に落ちる (型は範囲の内の読み書きしか言わない)。
+- 先頭の組 (`checked_prefix`): ptr は入れ物自身の ptr (オフセット 0)、長さは `n ≤ 同じ入れ物の長さ` が辺の事実から言えるもの (長さの欄の読みそのものは複写の規則 = 間に書き込みがないことで見る)。cap を持つ組には使わない。
+- 長さ 0 (と cap 0) の組: どの番地とでも組める。
