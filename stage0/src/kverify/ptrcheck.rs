@@ -152,21 +152,34 @@ impl Ctx<'_> {
         while i < seen.len() {
             let (n, st) = seen[i];
             i += 1;
-            for (sc, fa) in self.by_x.get(&n).into_iter().flatten().map(|k| &self.facts[*k]) {
-                let ok = match sc {
-                    Scope::Block(b) => self.dom.dominates(*b, at.0),
-                    Scope::Inst(b, k) => self.before((*b, *k), at),
-                };
-                let st2 = st || fa.strict;
-                if ok && !seen.contains(&(fa.y, st2)) {
-                    if goal(fa.y) && (st2 || !strict) {
+            let mut next: Vec<(VId, bool)> = self.by_x.get(&n).into_iter().flatten().map(|k| &self.facts[*k]).filter(|(sc, _)| self.in_scope(sc, at)).map(|(_, fa)| (fa.y, st || fa.strict)).collect();
+            // `n = a - k` (k は定数): k = 0 なら `n = a`、k ≥ 1 なら `n < a` (引き算が戻らないこと: 検査つきの引き算、または `k ≤ a` を言う支配する事実)。
+            if let Some(Op::Arith { op: Aop::Sub, mode, a, b }) = self.defs.get(&n).map(|d| &d.2.op) {
+                if let Some(k) = self.const_of(*b).filter(|k| *k >= 0) {
+                    let no_wrap = k == 0 || *mode == Mode::Trap || self.facts.iter().any(|(sc, fa)| fa.y == *a && self.in_scope(sc, at) && self.const_of(fa.x).is_some_and(|c| if fa.strict { c + 1 >= k } else { c >= k }));
+                    if no_wrap {
+                        next.push((*a, st || k >= 1));
+                    }
+                }
+            }
+            for (y, st2) in next {
+                if !seen.contains(&(y, st2)) {
+                    if goal(y) && (st2 || !strict) {
                         return true;
                     }
-                    seen.push((fa.y, st2));
+                    seen.push((y, st2));
                 }
             }
         }
         false
+    }
+
+    /// 事実の成り立つ範囲が位置 `at` を含むか。
+    fn in_scope(&self, sc: &Scope, at: (usize, usize)) -> bool {
+        match sc {
+            Scope::Block(b) => self.dom.dominates(*b, at.0),
+            Scope::Inst(b, k) => self.before((*b, *k), at),
+        }
     }
 
     fn const_of(&self, v: VId) -> Option<i128> {
@@ -624,7 +637,40 @@ fn slice_shape<'a>(c: &Ctx<'a>, t: Ty) -> Option<&'a [Field]> {
 /// 証拠の形: (1) 大きさの分かる領域の先頭と、それに収まる定数の長さ、(2) 同じ入れ物の ptr の欄と長さの欄を読んだもの (複写)。
 /// 無ければ型なしの Ptr の命令 1 つと数える (組の食い違いは、後の `ptr.add` の範囲の検算の前提を壊す)。
 fn slice_pair(c: &Ctx, at: (usize, usize), t: Ty, fields: &[VId]) -> Result<usize, String> {
+    slice_pair_d(c, at, t, fields, 0)
+}
+
+/// 組の欄がすべて同じブロックのブロック引数なら、そのブロックへの全入り口の組 (入り口のブロックの終わりの位置で) が証拠を持つときだけ通す (輪で持ち回す引数は深さの上限で数える側に倒れる)。
+fn param_pair(c: &Ctx, t: Ty, fields: &[VId], depth: u32) -> bool {
+    let pos = |v: VId| c.f.blocks.iter().enumerate().skip(1).find_map(|(b, bl)| bl.params.iter().position(|p| p.0 == v).map(|i| (b, i)));
+    let Some((b, _)) = fields.first().and_then(|v| pos(*v)) else { return false };
+    let idx: Vec<usize> = fields.iter().filter_map(|v| pos(*v).filter(|x| x.0 == b).map(|x| x.1)).collect();
+    if idx.len() != fields.len() || depth > 3 {
+        return false;
+    }
+    let mut seen = false;
+    for pb in (0..c.f.blocks.len()).filter(|pb| c.dom.reachable(*pb)) {
+        let ts: Vec<&Target> = match &c.f.blocks[pb].term {
+            Term::Br(t) => vec![t],
+            Term::BrIf(_, t, e) => vec![t, e],
+            _ => vec![],
+        };
+        for tg in ts.into_iter().filter(|tg| tg.0 == b) {
+            seen = true;
+            let args: Vec<VId> = idx.iter().map(|i| tg.1[*i]).collect();
+            if !matches!(slice_pair_d(c, (pb, c.f.blocks[pb].insts.len() + 1), t, &args, depth + 1), Ok(0)) {
+                return false;
+            }
+        }
+    }
+    seen
+}
+
+fn slice_pair_d(c: &Ctx, at: (usize, usize), t: Ty, fields: &[VId], depth: u32) -> Result<usize, String> {
     let Some(fs) = slice_shape(c, t) else { return Ok(0) };
+    if param_pair(c, t, fields, depth) {
+        return Ok(0);
+    }
     let Ty::Ptr(k) = fs[0].ty else { return Ok(0) };
     let Area::Elems { elem, .. } = *c.area(k)? else { return Ok(0) };
     if fields.len() != fs.len() {
@@ -1372,5 +1418,45 @@ mod tests {
     ret %10
 ";
         assert!(enum_run(once).is_err());
+    }
+
+    #[test]
+    fn slice_pair_through_block_params_needs_evidence_on_every_edge() {
+        // 組の ptr と長さをブロック引数で持ち回しても、全入り口が同じ fat の欄の読み (複写) なら証拠になる。1 つでも別の長さが入るなら数える。
+        let body = |second: &str| format!("  b0(%0: agg#0, %9: bool, %7: usize):\n    %1: ptr#1 = field %0, +0\n    %2: usize = field %0, +8\n    br_if %9, b1(%1, %2), b1(%1, {second})\n  b1(%3: ptr#1, %4: usize):\n    %5: agg#0 = make(%3, %4)\n    %6: unit = const.unit ()\n    ret %6\n");
+        let m = module(FAT, &body("%2"));
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0));
+        let m = module(FAT, &body("%7"));
+        assert_eq!(check(&m, &m.funcs[0]), Ok(1));
+    }
+
+    #[test]
+    fn last_element_index_len_minus_one_needs_nonempty_fact() {
+        // `s[len - 1]` (末尾の要素): 0 < len が支配する辺で言えるときだけ、len - 1 < len が言える。戻る引き算 (len = 0) は通さない。
+        let body = "  b0(%0: agg#0):
+    %1: ptr#1 = field %0, +0
+    %2: usize = field %0, +8
+    %3: usize = const.usize 0
+    %4: bool = icmp.lt.usize %3, %2
+    br_if %4, b1(), b2()
+  b1():
+    %5: usize = const.usize 1
+    %6: usize = sub.usize.wrap %2, %5
+    %7: ptr#2 = ptr.add %1, %6
+    %8: u8 = mem.load.u8 %7 +0
+    %9: unit = const.unit ()
+    ret %9
+  b2():
+    %10: unit = const.unit ()
+    ret %10
+";
+        let m = module(FAT, body);
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0));
+        // 偽の辺 (len が 0) では通らない。
+        let m = module(FAT, &body.replace("br_if %4, b1(), b2()", "br_if %4, b2(), b1()"));
+        assert!(check(&m, &m.funcs[0]).is_err());
+        // 2 を引くのに 0 < len だけでは足りない (len = 1 で戻る)。
+        let m = module(FAT, &body.replace("const.usize 1\n    %6", "const.usize 2\n    %6"));
+        assert!(check(&m, &m.funcs[0]).is_err());
     }
 }

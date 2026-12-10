@@ -556,6 +556,17 @@ fn retype(m: &Module, f: &mut Func, one_of: &dyn Fn(&Module, Ty) -> Option<u32>)
     let zero: std::collections::HashSet<VId> = f.blocks.iter().flat_map(|b| b.insts.iter()).filter(|i| matches!(i.op, Op::Const(0))).map(|i| i.dst).collect();
     let consts: HashMap<VId, i128> = f.blocks.iter().flat_map(|b| b.insts.iter()).filter_map(|i| if let Op::Const(c) = i.op { Some((i.dst, c)) } else { None }).collect();
     let mut keeps: HashMap<VId, Ty> = HashMap::new();
+    // 読み書きの番地・参照への bitcast に使う番地 (オフセット 0 の `ptr.add` でも要素の列のままにせず、要素 1 つの番地にする)。
+    let elem_use: std::collections::HashSet<VId> = f
+        .blocks
+        .iter()
+        .flat_map(|b| b.insts.iter())
+        .filter_map(|i| match &i.op {
+            Op::MemLoad { p, .. } | Op::MemStore { p, .. } => Some(*p),
+            Op::Bitcast { a, .. } if matches!(i.ty, Ty::Ref(..)) => Some(*a),
+            _ => None,
+        })
+        .collect();
     for i in f.blocks.iter().flat_map(|b| b.insts.iter()) {
         if let (Op::Make { fields, .. }, Some(sl)) = (&i.op, slot_tys(m, i)) {
             if let (Some(v), Some(s)) = (fields.first(), sl.first()) {
@@ -658,7 +669,7 @@ fn retype(m: &Module, f: &mut Func, one_of: &dyn Fn(&Module, Ty) -> Option<u32>)
                     Op::PtrAdd { p, off } if i.ty == Ty::Ptr(0) => match tys.get(p) {
                         Some(Ty::Ptr(k)) if *k != 0 => match m.areas.get(*k as usize - 1) {
                             // オフセット 0 か、`make` の ptr の欄に 1 回だけ入る切り出しは、要素の列のまま。
-                            Some(Area::Elems { .. }) if zero.contains(off) || (users.get(&i.dst) == Some(&1) && keeps.get(&i.dst) == Some(&Ty::Ptr(*k))) => Some(Ty::Ptr(*k)),
+                            Some(Area::Elems { .. }) if (zero.contains(off) && !elem_use.contains(&i.dst)) || (users.get(&i.dst) == Some(&1) && keeps.get(&i.dst) == Some(&Ty::Ptr(*k))) => Some(Ty::Ptr(*k)),
                             Some(Area::Elems { elem, .. } | Area::Fixed { elem, .. }) => one_of(m, *elem).map(Ty::Ptr),
                             // 固定の配置の欄の番地 (定数の位置)。
                             Some(Area::Rec { fields, .. }) => consts.get(off).and_then(|o| fields.iter().find(|(fo, ft)| *fo as i128 == *o && *ft != Ty::Ptr(0))).and_then(|(_, ft)| one_of(m, *ft)).map(Ty::Ptr),
