@@ -10,10 +10,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
             t.produce(tx, 1000u32)
         },
     )
-    let producer = match spawned {
-        Ok(handle) => handle
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let producer = spawned
     let mut sum = 0u64
     loop {
         match rx.recv() {
@@ -48,10 +45,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
             total
         },
     )
-    let consumer = match counting {
-        Ok(handle) => handle
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let consumer = counting
     let mut i = 0u32
     while i < 50u32 {
         core.mem.drop(match text_tx.send(t.message(i)) {

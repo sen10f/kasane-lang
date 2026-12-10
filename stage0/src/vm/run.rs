@@ -162,6 +162,14 @@ enum NetSock {
     Listener(std::net::TcpListener),
     Stream(std::net::TcpStream),
     Udp(std::net::UdpSocket),
+    /// `unix:/パス` で待ち受けた UNIX ソケット (accept した接続は fd を `TcpStream` に包み直した `Stream`)。
+    UListener(std::os::unix::net::UnixListener),
+}
+
+/// UNIX ソケットの接続を、読み書き・期限・shutdown が共通の `Stream` として扱うために `TcpStream` に包み直す (fd の持ち主が移るだけ)。
+fn unix_stream(u: std::os::unix::net::UnixStream) -> std::net::TcpStream {
+    use std::os::fd::{FromRawFd, IntoRawFd};
+    unsafe { std::net::TcpStream::from_raw_fd(u.into_raw_fd()) }
 }
 
 #[inline(always)]
@@ -921,6 +929,7 @@ impl<'a> Vm<'a> {
                             Some(NetSock::Stream(st)) => st.as_raw_fd(),
                             Some(NetSock::Listener(l)) => l.as_raw_fd(),
                             Some(NetSock::Udp(u)) => u.as_raw_fd(),
+                            Some(NetSock::UListener(l)) => l.as_raw_fd(),
                             None => -1,
                         };
                         argv[1] = real as i128;
@@ -1414,7 +1423,19 @@ impl<'a> Vm<'a> {
                     let bytes = Self::fat_bytes(rp, *addr as usize)?;
                     let a = std::str::from_utf8(bytes).unwrap_or("");
                     let is_listen = matches!(ins, Ins::NetListen { .. });
-                    let res = if is_listen {
+                    let res = if let Some(p) = a.strip_prefix("unix:") {
+                        // 照合は std.net の入口が済ませている。ここは字面の絶対パスだけ受ける (抽象ソケットは書けない)。
+                        if !p.starts_with('/') {
+                            Err(std::io::Error::from_raw_os_error(libc::EINVAL))
+                        } else if is_listen {
+                            std::os::unix::net::UnixListener::bind(p).map(|l| {
+                                unsafe { libc::listen(std::os::fd::AsRawFd::as_raw_fd(&l), 1024) };
+                                NetSock::UListener(l)
+                            })
+                        } else {
+                            std::os::unix::net::UnixStream::connect(p).map(|u| NetSock::Stream(unix_stream(u)))
+                        }
+                    } else if is_listen {
                         std::net::TcpListener::bind(a).map(|l| {
                             // 待ち行列を大きくする (ネイティブの `listen(s, 1024)` と同じ。多数の接続が先に来る非同期サーバのため)。
                             unsafe { libc::listen(std::os::fd::AsRawFd::as_raw_fd(&l), 1024) };
@@ -1436,9 +1457,13 @@ impl<'a> Vm<'a> {
                 }
                 Ins::NetAccept { d, sock } => {
                     let fd = r!(*sock) as i32 as i128;
-                    let Some(NetSock::Listener(l)) = self.socks.get_mut(&fd) else { return Err(format!("無効なソケット記述子 {}", fd)) };
-                    match l.accept() {
-                        Ok((st, _)) => {
+                    let acc = match self.socks.get_mut(&fd) {
+                        Some(NetSock::Listener(l)) => l.accept().map(|(st, _)| st),
+                        Some(NetSock::UListener(l)) => l.accept().map(|(u, _)| unix_stream(u)),
+                        _ => return Err(format!("無効なソケット記述子 {}", fd)),
+                    };
+                    match acc {
+                        Ok(st) => {
                             let nfd = self.new_fd(NetSock::Stream(st));
                             w!(*d, 0);
                             w!(*d + 1, nfd as i32 as u32 as u64);
@@ -1878,14 +1903,14 @@ fn bytes_pipe(bytes: Vec<u8>) -> std::io::Result<std::fs::File> {
     Ok(std::fs::File::from(std::os::fd::OwnedFd::from(r)))
 }
 
-/// 子の Command。親の環境は基本の組 (`effects::CHILD_ENV_BASE`、sysrt.c の build_env と同じ表) だけを渡す (段 2a の EF13)。
+/// 子の Command。親の環境は基本の組 (`child_env::CHILD_ENV_BASE`、sysrt.c の build_env と同じ表) だけを渡す (段 2a の EF13)。
 /// `env_clear` は Rust の `Command::env_clear` で基本の組ごと消える。根の `[scope]` の env.vars の名前と前置き (`scope`) の
 /// 変数も渡す (段 2b の L2b)。
 #[cfg(unix)]
 pub(crate) fn child_command(prog: &str, scope: &[String]) -> std::process::Command {
     let mut c = std::process::Command::new(prog);
     c.env_clear();
-    for k in crate::effects::CHILD_ENV_BASE {
+    for k in crate::child_env::CHILD_ENV_BASE {
         if let Some(v) = std::env::var_os(k) {
             c.env(k, v);
         }

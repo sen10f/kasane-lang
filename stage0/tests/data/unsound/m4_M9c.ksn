@@ -6,7 +6,7 @@ fn t.main() -> () uses [alloc, io.console, thread] panics may
         fn() -> &'static str capture [move s] {
             s.as_str()
         },
-    ).unwrap().join()
+    ).join()
     let mut z = std.string.String.new()
     z.push_str("zzzzzzzzzzzzzzzzzzzzzzzzzzzzz").unwrap()
     std.io.print_line(r).unwrap()

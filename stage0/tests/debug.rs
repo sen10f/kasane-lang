@@ -542,3 +542,235 @@ end t.show
     let errs: Vec<String> = of(&evs, "error").iter().map(|e| e["message"].as_str().unwrap().to_string()).collect();
     assert!(errs.iter().any(|e| e.contains("nope")), "{:?}", errs);
 }
+
+const SRC_METHOD: &str = "\
+type t.P derive [Debug, Clone] pub
+    x: i32
+    y: i32
+end t.P
+
+fn t.P.scaled(self: &t.P, k: i32) -> i32 uses [] panics never pub
+    (core.num.Wrapping.new(self.sum()) * core.num.Wrapping.new(k)).get()
+end t.P.scaled
+
+fn t.P.sum(self: &t.P) -> i32 uses [] panics never pub
+    (core.num.Wrapping.new(self.x) + core.num.Wrapping.new(self.y)).get()
+end t.P.sum
+
+fn t.main() -> () uses [] panics may
+    let p = t.P {
+        x: 3i32
+        y: 4i32
+    }
+    let n = p.sum()
+    core.check.eq(n, 7i32)
+    core.check.eq(p.scaled(2i32), 14i32)
+end t.main
+";
+
+/// 利用者の純粋なメソッド (`&self`) を式に書ける (設計_VM一本化.md 5 章)。
+#[test]
+fn print_pure_user_method_on_struct() {
+    let pkg = Pkg::new("method", SRC_METHOD);
+    let l = line_of(SRC_METHOD, "let n = p.sum()");
+    let (evs, _) = session(&pkg, &[], &[&format!("break src/t.ksn:{}", l), "run", "print p.sum()", "print p.scaled(10i32)", "print p.nope()", "quit"]);
+    let vals: Vec<String> = of(&evs, "value").iter().map(|v| v["value"].as_str().unwrap().into()).collect();
+    assert_eq!(vals, ["7", "70"], "{:?}", evs);
+    assert_eq!(of(&evs, "error").len(), 1, "{:?}", evs);
+}
+
+/// VM のデバッガ: 値渡しの `self`・`&mut self` (写しの上で走る)・構造体の引数・プログラムが呼ばないメソッド (5 章)。
+#[test]
+fn print_user_method_by_value_mut_and_struct_args() {
+    let src = "\
+type t.P derive [Debug, Clone] pub
+    x: i32
+    y: i32
+end t.P
+
+fn t.P.bump(self: &mut t.P) -> i32 uses [] panics never pub
+    self.x = (core.num.Wrapping.new(self.x) + core.num.Wrapping.new(100i32)).get()
+    self.x
+end t.P.bump
+
+fn t.P.dot(self: &t.P, o: &t.P) -> i32 uses [] panics never pub
+    (core.num.Wrapping.new(self.x) * core.num.Wrapping.new(o.x) + core.num.Wrapping.new(self.y) * core.num.Wrapping.new(o.y)).get()
+end t.P.dot
+
+fn t.P.never_called(self: &t.P) -> i32 uses [] panics never pub
+    self.y
+end t.P.never_called
+
+fn t.P.total(self: t.P) -> i32 uses [] panics never pub
+    (core.num.Wrapping.new(self.x) + core.num.Wrapping.new(self.y)).get()
+end t.P.total
+
+fn t.main() -> () uses [] panics may
+    let p = t.P {
+        x: 3i32
+        y: 4i32
+    }
+    let q = t.P {
+        x: 5i32
+        y: 6i32
+    }
+    let n = p.total()
+    core.check.eq(n, 7i32)
+    core.check.eq(q.x, 5i32)
+end t.main
+";
+    let pkg = Pkg::new("methods2", src);
+    let l = line_of(src, "let n = p.total()");
+    let (evs, _) = session(&pkg, &[], &[&format!("break src/t.ksn:{}", l), "run", "print p.total()", "print p.bump()", "print p.x", "print p.dot(q)", "print p.dot(&q)", "print p.never_called()", "quit"]);
+    let vals: Vec<String> = of(&evs, "value").iter().map(|v| v["value"].as_str().unwrap().into()).collect();
+    assert_eq!(vals, ["7", "103", "3", "39", "39", "4"], "{:?}", evs);
+}
+
+/// VM のデバッガ: 要素がスカラーの `Vec<T>` の中身を出し、添字・len() を式に書ける (5 章)。
+#[test]
+fn print_scalar_vec_contents() {
+    let src = "\
+fn t.main() -> () uses [alloc] panics never
+    let mut v: std.vec.Vec<i32> = std.vec.Vec.new()
+    core.mem.drop(v.push(7i32))
+    core.mem.drop(v.push(8i32))
+    core.mem.drop(t.show(v.len()))
+end t.main
+
+fn t.show(n: usize) -> usize uses [] panics never
+    n
+end t.show
+";
+    let pkg = Pkg::new("printvec", src);
+    let (evs, _) = session(&pkg, &[], &["break t.show", "run", "frame 1", "print v", "print v[1usize]", "print v.len()", "quit"]);
+    let vals: Vec<String> = of(&evs, "value").iter().map(|v| v["value"].as_str().unwrap().into()).collect();
+    assert_eq!(vals, ["[7, 8]", "8", "2"], "{:?}", evs);
+}
+
+/// VM のデバッガ (DAP): 止まっていない協調ワーカーの呼び出し列と局所変数を読め、`next` の `threadId` で別のワーカーを段で進められる (5 章)。
+#[test]
+fn dap_reads_other_workers_and_steps_by_thread() {
+    let src = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/vm_mt_waiters.ksn")).unwrap();
+    let pkg = Pkg::new("dapworkers", &src);
+    for a in ["fix", "fmt"] {
+        let _ = Command::new(env!("CARGO_BIN_EXE_ksn")).arg(a).current_dir(&pkg.0).output();
+    }
+    let src = fs::read_to_string(pkg.0.join("src").join("t.ksn")).unwrap();
+    let file = pkg.0.join("src").join("t.ksn").to_string_lossy().to_string();
+    let l = line_of(&src, "let g = t.A.lock()");
+    let mut d = Dap::start(&pkg);
+    d.request("initialize", json!({"linesStartAt1": true, "columnsStartAt1": true}));
+    d.request("launch", json!({"cwd": pkg.0.to_string_lossy()}));
+    d.event("initialized");
+    d.request("setBreakpoints", json!({"source": {"path": file}, "breakpoints": [{"line": l}]}));
+    d.request("configurationDone", json!({}));
+    // 1 本目のワーカーが止まったあと進め、別のワーカーが同じ行で止まったとき、1 本目は切り替え点で待っている。
+    let first = d.event("stopped")["body"]["threadId"].as_u64().unwrap();
+    d.request("continue", json!({"threadId": first}));
+    let st = d.event("stopped");
+    let tid = st["body"]["threadId"].as_u64().unwrap();
+    assert_ne!(tid, first, "{}", st);
+    let th = d.request("threads", json!({}));
+    let ids: Vec<u64> = th["body"]["threads"].as_array().unwrap().iter().map(|t| t["id"].as_u64().unwrap()).collect();
+    assert!(ids.len() >= 2, "{}", th);
+    // 止まっていないワーカーのどれかは、利用者のコードの呼び出し列を持ち、局所変数が読める。
+    let mut seen_other = false;
+    for id in ids.iter().filter(|&&i| i != tid) {
+        let stack = d.request("stackTrace", json!({"threadId": id}));
+        let frames = stack["body"]["stackFrames"].as_array().unwrap().clone();
+        if frames.is_empty() {
+            continue;
+        }
+        seen_other = true;
+        assert_eq!(frames[0]["source"]["path"], file.as_str(), "{}", stack);
+        let scopes = d.request("scopes", json!({"frameId": frames[0]["id"]}));
+        let vars = d.request("variables", json!({"variablesReference": scopes["body"]["scopes"][0]["variablesReference"]}));
+        assert_eq!(vars["success"], true, "{}", vars);
+    }
+    assert!(seen_other, "{}", th);
+    // 別のワーカー (1 本目) を指した `next` は、そのワーカーの次の行で止まる。
+    // (同じ行のブレークポイントは外す。ほかのワーカーが先に止まるので)
+    d.request("setBreakpoints", json!({"source": {"path": file}, "breakpoints": []}));
+    d.request("next", json!({"threadId": first}));
+    let stp = d.event("stopped");
+    assert_eq!(stp["body"]["reason"], "step", "{}", stp);
+    assert_eq!(stp["body"]["threadId"], first, "{}", stp);
+    d.request("disconnect", json!({}));
+    let _ = d.p.finish();
+}
+
+/// VM のデバッガ: `HashMap` の局所を `{k: v}` で出す。`&mut` を取った後の値 (昇格したスタックスロット) を読む (5 章)。
+#[test]
+fn print_hash_map_contents() {
+    let src = "\
+fn t.main() -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
+    let mut m = std.collections.HashMap.new()
+    core.mem.drop(m.insert(1u32, 10u32)?)
+    core.mem.drop(m.insert(2u32, 20u32)?)
+    core.mem.drop(t.n(m.len()))
+    Ok(())
+end t.main
+
+fn t.n(x: usize) -> usize uses [] panics never
+    x
+end t.n
+";
+    let pkg = Pkg::new("hashmap", src);
+    let (evs, _) = session(&pkg, &[], &["break t.n", "run", "frame 1", "print m", "quit"]);
+    let vals: Vec<String> = of(&evs, "value").iter().map(|v| v["value"].as_str().unwrap().into()).collect();
+    assert_eq!(vals, ["{1: 10, 2: 20}"], "{:?}", evs);
+}
+
+/// VM のデバッガ: `block_on_threads` の協調ワーカーのスレッド一覧と、止まったワーカーの番号 (5 章)。
+#[test]
+fn threads_lists_cooperative_workers() {
+    let src = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/vm_mt_waiters.ksn")).unwrap();
+    let pkg = Pkg::new("threads", &src);
+    // 試験の入力は整形・効果の宣言が正規形とは限らないので、`ksn fmt` / `ksn fix` を通してから行を探す。
+    for a in ["fix", "fmt"] {
+        let _ = Command::new(env!("CARGO_BIN_EXE_ksn")).arg(a).current_dir(&pkg.0).output();
+    }
+    let src = fs::read_to_string(pkg.0.join("src").join("t.ksn")).unwrap();
+    let l = line_of(&src, "let g = t.A.lock()");
+    let (evs, _) = session(&pkg, &[], &[&format!("break src/t.ksn:{}", l), "run", "threads", "quit"]);
+    let ths = of(&evs, "threads");
+    assert_eq!(ths.len(), 1, "{:?}", evs);
+    let n = ths[0]["threads"].as_array().unwrap().len();
+    assert!(n >= 2, "{:?}", evs);
+    let tid = stops(&evs)[0]["thread"].as_u64().unwrap();
+    assert!(ths[0]["threads"].as_array().unwrap().iter().any(|t| t["id"] == tid), "{:?}", evs);
+}
+
+/// VM のデバッガ: `block_on` / `spawn_local` の閉包 (suspend の状態機械変換を通る) の中にブレークが付き、
+/// 局所変数が読める。中断点 (`join_task`) の後でも読める (5 章)。
+#[test]
+fn breakpoint_inside_task_closures() {
+    let src = "\
+fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
+    let s = std.task.block_on(fn() -> u64 capture [] {
+        let base = 40u64
+        let a = std.task.spawn_local(fn() -> u64 capture [move base] {
+            let inner = base + 1u64
+            inner + inner
+        })
+        let got = a.join_task()
+        let after = got + 1u64
+        after + got
+    })
+    t.show(s)
+end t.main
+
+fn t.show(x: u64) -> () uses [alloc, io.console.out] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_u64(x))
+    core.mem.drop(std.io.print_line(s.as_str()))
+end t.show
+";
+    let pkg = Pkg::new("taskbrk", src);
+    let l_in = line_of(src, "inner + inner");
+    let l_after = line_of(src, "let after");
+    let (evs, _) = session(&pkg, &[], &[&format!("break src/t.ksn:{}", l_in), &format!("break src/t.ksn:{}", l_after), "run", "print inner", "continue", "print got", "quit"]);
+    assert_eq!(stops(&evs).len(), 2, "{:?}", evs);
+    let vals: Vec<String> = of(&evs, "value").iter().map(|v| v["value"].as_str().unwrap().into()).collect();
+    assert_eq!(vals, ["41", "82"], "{:?}", evs);
+}

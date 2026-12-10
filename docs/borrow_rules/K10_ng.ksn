@@ -1,4 +1,4 @@
-fn t.go[F: core.marker.Send + core.ops.FnOnce<(), usize, E, P> + 'static, E: uses, P: panics](f: F) -> Result<std.thread.JoinHandle<usize, std.alloc.System>, std.thread.SpawnError<F>> uses [alloc, thread, E] panics P
+fn t.go[F: core.marker.Send + core.ops.FnOnce<(), usize, E, P> + 'static, E: uses, P: panics](f: F) -> std.thread.JoinHandle<usize, std.alloc.System> uses [alloc, thread, E] panics may
     std.thread.spawn(std.alloc.SYSTEM, f)
 end t.go
 
@@ -10,19 +10,10 @@ fn t.mk() -> std.string.String uses [] panics never
     std.string.String.new()
 end t.mk
 
-fn t.start() -> usize uses [alloc, state, thread] panics never
+fn t.start() -> usize uses [alloc, state, thread] panics may
     let s = t.mk()
     let started = t.go(fn() -> usize capture [&s] {
         s.len()
     })
-    match started {
-        Ok(h) => h.join()
-        Err(failed) => {
-            let std.thread.SpawnError {
-                code: _code
-                closure: task
-            } = failed
-            task()
-        }
-    }
+    started.join()
 end t.start

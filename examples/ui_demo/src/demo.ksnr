@@ -319,26 +319,26 @@ pub fn script() -> std::vec::Vec<ui::event::Event> {
         Err(_) => (),
     }
     match evs.push(event::Event::PointerDown {
-        f32_1: 500.0f32,
-        f32_2: 58.0f32,
-        u8_1: 1u8,
+        x: 500.0f32,
+        y: 58.0f32,
+        button: 1u8,
     }) {
         Ok(_) => (),
         Err(_) => (),
     }
     match evs.push(event::Event::PointerUp {
-        f32_1: 500.0f32,
-        f32_2: 58.0f32,
-        u8_1: 1u8,
+        x: 500.0f32,
+        y: 58.0f32,
+        button: 1u8,
     }) {
         Ok(_) => (),
         Err(_) => (),
     }
     match evs.push(event::Event::Wheel {
-        f32_1: 0.0f32,
-        f32_2: 0.0f32,
-        f32_3: 0.0f32,
-        f32_4: 1.0f32,
+        x: 0.0f32,
+        y: 0.0f32,
+        dx: 0.0f32,
+        dy: 1.0f32,
     }) {
         Ok(_) => (),
         Err(_) => (),
@@ -349,17 +349,17 @@ pub fn script() -> std::vec::Vec<ui::event::Event> {
         Err(_) => (),
     }
     match evs.push(event::Event::PointerDown {
-        f32_1: 500.0f32,
-        f32_2: 58.0f32,
-        u8_1: 1u8,
+        x: 500.0f32,
+        y: 58.0f32,
+        button: 1u8,
     }) {
         Ok(_) => (),
         Err(_) => (),
     }
     match evs.push(event::Event::PointerUp {
-        f32_1: 500.0f32,
-        f32_2: 58.0f32,
-        u8_1: 1u8,
+        x: 500.0f32,
+        y: 58.0f32,
+        button: 1u8,
     }) {
         Ok(_) => (),
         Err(_) => (),
@@ -404,9 +404,9 @@ pub fn update(app: &mut App, _ctx: &mut ui::event::Ctx, ev: &ui::event::Event) -
             event::Action::Redraw
         },
         event::Event::PointerDown {
-            f32_1: px,
-            f32_2: py,
-            u8_1: _,
+            x: px,
+            y: py,
+            button: _,
         } => if event::rect_contains(button_rect, *px, *py) {
             match app.items.push(clone_bytes(&app.text)) {
                 Ok(_) => (),
@@ -424,15 +424,15 @@ pub fn update(app: &mut App, _ctx: &mut ui::event::Ctx, ev: &ui::event::Event) -
             event::Action::NoOp
         },
         event::Event::PointerUp {
-            f32_1: _,
-            f32_2: _,
-            u8_1: _,
+            x: _,
+            y: _,
+            button: _,
         } => event::Action::NoOp,
         event::Event::Wheel {
-            f32_1: _,
-            f32_2: dy,
-            f32_3: _,
-            f32_4: _,
+            x: _,
+            y: dy,
+            dx: _,
+            dy: _,
         } => {
             let mut scroll = app.scroll + *dy * ROW_H;
             let items_f = core::num::f32::from_usize_nearest(app.items.len());
@@ -457,20 +457,20 @@ pub fn update(app: &mut App, _ctx: &mut ui::event::Ctx, ev: &ui::event::Event) -
         event::Event::IMEStart => event::Action::Redraw,
         event::Event::IMEUpdate(_) => event::Action::Redraw,
         event::Event::KeyDown {
-            u32_1: _,
+            key: _,
             modifiers: _,
         } => event::Action::NoOp,
         event::Event::KeyUp {
-            u32_1: _,
+            key: _,
             modifiers: _,
         } => event::Action::NoOp,
         event::Event::PointerMove {
-            f32_1: _,
-            f32_2: _,
+            x: _,
+            y: _,
         } => event::Action::NoOp,
         event::Event::Resize {
-            f32_1: _,
-            f32_2: _,
+            w: _,
+            h: _,
         } => event::Action::NoOp,
         event::Event::DPIChange(_) => event::Action::NoOp,
         event::Event::Quit => event::Action::NoOp,
@@ -527,9 +527,9 @@ fn button_click_increments_counter_and_appends() {
         let mut ctx = event::Ctx::new();
         core::mem::drop(update(&mut app, &mut ctx, &event::Event::TextInput(bytes("item1"))));
         let ev = event::Event::PointerDown {
-            f32_1: 500.0f32,
-            f32_2: 58.0f32,
-            u8_1: 1u8,
+            x: 500.0f32,
+            y: 58.0f32,
+            button: 1u8,
         };
         let action = update(&mut app, &mut ctx, &ev);
         core::check::eq(action, event::Action::Redraw);
@@ -563,10 +563,10 @@ fn wheel_scroll_clamps() {
         let mut app = App::new();
         let mut ctx = event::Ctx::new();
         let ev = event::Event::Wheel {
-            f32_1: 0.0f32,
-            f32_2: 0.0f32,
-            f32_3: 0.0f32,
-            f32_4: 5.0f32,
+            x: 0.0f32,
+            y: 0.0f32,
+            dx: 0.0f32,
+            dy: 5.0f32,
         };
         core::mem::drop(update(&mut app, &mut ctx, &ev));
         core::check::eq(app.scroll, 0.0f32)

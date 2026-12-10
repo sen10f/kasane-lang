@@ -200,73 +200,48 @@ fn native_channel_clone_and_close_free_every_allocation_exactly_once() {
 }
 
 const THREAD_SRC: &str = r#"fn t.in_order() -> u64 uses [alloc, state, thread] panics may
-    let a = match std.thread.spawn(
-        std.alloc.SYSTEM,
-        fn() -> u64 capture [] {
-            10u64
-        },
-    ) {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
-    let b = match std.thread.spawn(
-        std.alloc.SYSTEM,
-        fn() -> u64 capture [] {
-            20u64
-        },
-    ) {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let a = std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
+        10u64
+    })
+    let b = std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
+        20u64
+    })
     let x = a.join()
     let y = b.join()
     (core.num.Wrapping.new(x) * core.num.Wrapping.new(100u64) + core.num.Wrapping.new(y)).get()
 end t.in_order
 
-fn t.moved(k: u32) -> u32 uses [alloc, state, thread] panics may
-    let mut n = k
-    let h = match std.thread.spawn(
-        std.alloc.SYSTEM,
-        fn() -> u32 capture [move n] {
-            (core.num.Wrapping.new(n) * core.num.Wrapping.new(2u32)).get()
-        },
-    ) {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
-    n = 100u32
-    let r = h.join()
-    (core.num.Wrapping.new(r) + core.num.Wrapping.new(n)).get()
-end t.moved
+fn t.reversed() -> u64 uses [alloc, state, thread] panics may
+    let a = std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
+        10u64
+    })
+    let b = std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
+        20u64
+    })
+    let c = std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
+        30u64
+    })
+    let z = c.join()
+    let y = b.join()
+    let x = a.join()
+    (core.num.Wrapping.new(x) * core.num.Wrapping.new(10000u64) + core.num.Wrapping.new(y) * core.num.Wrapping.new(100u64) + core.num.Wrapping.new(z)).get()
+end t.reversed
+
+fn t.say(n: u32) -> u32 uses [io.console.out] panics never
+    core.mem.drop(std.io.print_line("thread"))
+    n
+end t.say
 
 fn t.order_print() -> u32 uses [alloc, io.console.out, state, thread] panics may
-    let a = match std.thread.spawn(
-        std.alloc.SYSTEM,
-        fn() -> u32 capture [] {
-            t.say(1u32)
-        },
-    ) {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
-    let b = match std.thread.spawn(
-        std.alloc.SYSTEM,
-        fn() -> u32 capture [] {
-            t.say(2u32)
-        },
-    ) {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
-    let c = match std.thread.spawn(
-        std.alloc.SYSTEM,
-        fn() -> u32 capture [] {
-            t.say(3u32)
-        },
-    ) {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let a = std.thread.spawn(std.alloc.SYSTEM, fn() -> u32 capture [] {
+        t.say(1u32)
+    })
+    let b = std.thread.spawn(std.alloc.SYSTEM, fn() -> u32 capture [] {
+        t.say(2u32)
+    })
+    let c = std.thread.spawn(std.alloc.SYSTEM, fn() -> u32 capture [] {
+        t.say(3u32)
+    })
     core.mem.drop(std.io.print_line("spawned"))
     let r = b.join()
     core.mem.drop(std.io.print_line("joined b"))
@@ -281,62 +256,28 @@ fn t.order_print() -> u32 uses [alloc, io.console.out, state, thread] panics may
     (v74b + core.num.Wrapping.new(rc)).get()
 end t.order_print
 
-fn t.reversed() -> u64 uses [alloc, state, thread] panics may
-    let a = match std.thread.spawn(
+fn t.moved(k: u32) -> u32 uses [alloc, state, thread] panics may
+    let mut n = k
+    let h = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> u64 capture [] {
             10u64
         },
-    ) {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
-    let b = match std.thread.spawn(
-        std.alloc.SYSTEM,
-        fn() -> u64 capture [] {
-            20u64
-        },
-    ) {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
-    let c = match std.thread.spawn(
-        std.alloc.SYSTEM,
-        fn() -> u64 capture [] {
-            30u64
-        },
-    ) {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
-    let z = c.join()
-    let y = b.join()
-    let x = a.join()
-    let v41 = core.num.Wrapping.new(x)
-    let v41a = v41 * core.num.Wrapping.new(10_000u64)
-    let v43 = core.num.Wrapping.new(y)
-    let w43 = (v43 * core.num.Wrapping.new(100u64)).get()
-    let v41b = v41a + core.num.Wrapping.new(w43)
-    (v41b + core.num.Wrapping.new(z)).get()
-end t.reversed
-
-fn t.say(n: u32) -> u32 uses [io.console.out] panics never
-    core.mem.drop(std.io.print_line("thread"))
-    n
-end t.say
+    )
+    n = 100u32
+    let r = h.join()
+    (core.num.Wrapping.new(r) + core.num.Wrapping.new(n)).get()
+end t.moved
 
 fn t.string_result() -> usize uses [alloc, state, thread] panics may
-    let h = match std.thread.spawn(
+    let h = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> std.string.String capture [] {
             let mut s = std.string.String.new()
             core.mem.drop(s.push_str("hello"))
             s
         },
-    ) {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    )
     let s = h.join()
     let n = s.len()
     core.mem.drop(s)
@@ -344,7 +285,7 @@ fn t.string_result() -> usize uses [alloc, state, thread] panics may
 end t.string_result
 
 fn t.vec_result() -> usize uses [alloc, state, thread] panics may
-    let h = match std.thread.spawn(
+    let h = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> std.vec.Vec<u32> capture [] {
             let mut v: std.vec.Vec<u32> = std.vec.Vec.new()
@@ -353,10 +294,7 @@ fn t.vec_result() -> usize uses [alloc, state, thread] panics may
             core.mem.drop(v.push(7u32))
             v
         },
-    ) {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    )
     let v = h.join()
     let n = v.len()
     core.mem.drop(v)
@@ -478,10 +416,7 @@ fn t.str_pipe() -> Result<usize, std.io.Error> uses [alloc, state, thread] panic
             }
         },
     )
-    let h = match spawned {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let h = spawned
     let mut total = 0usize
     loop {
         match rx.recv() {
@@ -631,7 +566,17 @@ fn t.oom(_e: alloc.alloc.AllocError) -> std.io.Error uses [] panics never
         kind: std.io.ErrorKind.OutOfMemory
         code: 0i32
     }
-end t.oom
+end t.produce
+
+fn t.spawn_producer(tx: std.sync.Sender<u32>, from: u32, count: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, state, thread] panics may
+    let spawned = std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> () capture [move tx, move from, move count] {
+            t.produce(tx, from, count)
+        },
+    )
+    spawned
+end t.spawn_producer
 
 fn t.pipe() -> Result<u32, std.io.Error> uses [alloc, state, thread] panics may
     let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 4usize)
@@ -780,6 +725,40 @@ fn t.two_producers_order() -> u32 uses [alloc, state, thread] panics may
         Err(_) => 1u32
     }
 end t.two_producers_order
+
+fn t.empty_recv() -> Result<u32, std.io.Error> uses [alloc, state] panics never
+    let made = std.sync.channel::<u32, std.alloc.System>(std.alloc.SYSTEM, 2usize)
+    let (tx, rx) = made.map_err(t.oom)?
+    let got = match rx.recv() {
+        Ok(n) => n
+        Err(_e) => 0u32
+    }
+    core.mem.drop(tx)
+    Ok(got)
+end t.empty_recv
+
+fn t.empty_recv_value() -> u32 uses [alloc, state] panics never
+    match t.empty_recv() {
+        Ok(n) => n
+        Err(_e) => 1u32
+    }
+end t.empty_recv_value
+
+fn t.loop_spawn() -> u32 uses [alloc, state, thread] panics may
+    let mut total = 0u32
+    let mut i = 0u32
+    while i < 3u32 {
+        let h = std.thread.spawn(
+            std.alloc.SYSTEM,
+            fn() -> u32 capture [move i] {
+                i * 10u32 + 1u32
+            },
+        )
+        total = total + h.join()
+        i = i + 1u32
+    }
+    total
+end t.loop_spawn
 "#;
 
 #[cfg(feature = "test-hooks")]
@@ -897,13 +876,10 @@ fn t.contend(left: u32, per: u32) -> u64 uses [alloc, state, thread] panics may
         t.add_many(per)
         return 0u64
     }
-    let handle = match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [move per] {
+    let handle = std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [move per] {
         t.add_many(per)
         1u64
-    }) {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    })
     let inner = t.contend(left - 1u32, per)
     let v = handle.join()
     inner + v
@@ -921,12 +897,9 @@ fn t.fan(left: u32) -> u64 uses [alloc, state, thread] panics may
     if left == 0u32 {
         return 0u64
     }
-    let handle = match std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [move left] {
+    let handle = std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [move left] {
         u64.from_u32(left)
-    }) {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    })
     let inner = t.fan(left - 1u32)
     let v = handle.join()
     inner + v
@@ -958,18 +931,12 @@ fn t.pc_sum() -> u32 uses [alloc, state, thread] panics may
         Err(_e) => core.panic.panic("channel failed")
     }
     let tx2 = tx.clone()
-    let a = match std.thread.spawn(std.alloc.SYSTEM, fn() -> () capture [move tx] {
+    let a = std.thread.spawn(std.alloc.SYSTEM, fn() -> () capture [move tx] {
         t.pc_produce(tx, 0u32, 500u32)
-    }) {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
-    let b = match std.thread.spawn(std.alloc.SYSTEM, fn() -> () capture [move tx2] {
+    })
+    let b = std.thread.spawn(std.alloc.SYSTEM, fn() -> () capture [move tx2] {
         t.pc_produce(tx2, 1000u32, 500u32)
-    }) {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    })
     let mut sum = 0u32
     let mut n = 0u32
     while n < 1000u32 {
@@ -1269,17 +1236,4 @@ fn threads_native_rwlock_release_then_join_never_reports_a_false_deadlock() {
         assert_eq!(r.status.code(), Some(0), "run {}: {}", i, text(&r.stderr));
         assert_eq!(text(&r.stdout), "rw wake ok\n");
     }
-}
-
-/// `KSN_TEST_SPAWN_FAIL` (試験用の旗。木走査だけ): `spawn` の失敗はクロージャを `SpawnError` で返し、`Err` の腕がそれを走らせて取り込んだ線形値を消費する。
-/// KIR の実行系 (VM・ネイティブ) の `spawn` は失敗しない (表が満杯なら panic) ので、旗は木走査だけが見る。
-#[test]
-fn threads_spawn_failure_hands_the_closure_back() {
-    let t = threads_pkg("spawn_fail", "fail");
-    let fmt = run(&["fmt", "--check"], &t.0);
-    assert_eq!(fmt.status.code(), Some(0), "{}", text(&fmt.stdout));
-    let ok = run(&["run", "--engine=tree"], &t.0);
-    assert_eq!(text(&ok.stdout).trim(), "spawned", "{}", text(&ok.stderr));
-    let failed = Command::new(exe()).args(["run", "--engine=tree"]).current_dir(&t.0).env("KSN_TEST_SPAWN_FAIL", "1").output().unwrap();
-    assert_eq!(text(&failed.stdout).trim(), "failed, closure run", "{}", text(&failed.stderr));
 }

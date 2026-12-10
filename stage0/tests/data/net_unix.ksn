@@ -1,0 +1,90 @@
+fn t.conn(label: &str, address: &str) -> () uses [alloc, io.console.out, io.net.connect] panics never
+    match std.net.connect(address) {
+        Ok(c) => {
+            core.mem.drop(c.close())
+            t.say(label, "ok")
+        }
+        Err(e) => t.say(label, t.net_kind(e))
+    }
+end t.conn
+
+fn t.lis(label: &str, address: &str) -> () uses [alloc, io.console.out, io.net.listen] panics never
+    match std.net.listen(address) {
+        Ok(l) => {
+            core.mem.drop(l.close())
+            t.say(label, "ok")
+        }
+        Err(e) => t.say(label, t.net_kind(e))
+    }
+end t.lis
+
+fn t.main() -> () uses [alloc, io.console.out, io.fs.write, io.net.connect, io.net.listen] panics never
+    core.mem.drop(std.fs.remove_file("@SOCK@"))
+    match std.net.listen("unix:@SOCK@") {
+        Ok(l) => {
+            t.say("unix listen", "ok")
+            t.roundtrip(&l)
+            core.mem.drop(l.close())
+        }
+        Err(e) => t.say("unix listen", t.net_kind(e))
+    }
+    t.conn("unix connect no listener", "unix:@SOCK@")
+    core.mem.drop(std.fs.remove_file("@SOCK@"))
+    t.conn("unix connect other path", "unix:@OTHER@")
+    t.lis("unix listen other path", "unix:@OTHER@")
+    t.conn("unix connect dotdot", "unix:@SOCK@/../x")
+    t.conn("unix connect relative", "unix:x.sock")
+    t.conn("unix connect trailing slash", "unix:@SOCK@/")
+    t.conn("tcp still denied", "127.0.0.1:1")
+end t.main
+
+fn t.net_kind(e: std.net.Error) -> &'static str uses [] panics never
+    if e.code == 13i32 {
+        "denied"
+    } else if e.code == 22i32 {
+        "invalid"
+    } else {
+        "os"
+    }
+end t.net_kind
+
+fn t.roundtrip(l: &std.net.TcpListener) -> () uses [alloc, io.console.out, io.net.connect] panics never
+    match std.net.connect("unix:@SOCK@") {
+        Ok(c0) => {
+            let mut c = c0
+            match l.accept() {
+                Ok(s0) => {
+                    let mut s = s0
+                    match c.write("ping".as_bytes()) {
+                        Ok(_n) => {
+                        }
+                        Err(_e) => t.say("unix write", "err")
+                    }
+                    let mut buf = [0u8; 8]
+                    match s.read(&mut buf) {
+                        Ok(n) => {
+                            if n == 4usize {
+                                t.say("unix roundtrip", "ok")
+                            } else {
+                                t.say("unix roundtrip", "short")
+                            }
+                        }
+                        Err(_e) => t.say("unix roundtrip", "read err")
+                    }
+                    core.mem.drop(s.close())
+                }
+                Err(_e) => t.say("unix accept", "err")
+            }
+            core.mem.drop(c.close())
+        }
+        Err(e) => t.say("unix connect", t.net_kind(e))
+    }
+end t.roundtrip
+
+fn t.say(label: &str, text: &str) -> () uses [alloc, io.console.out] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str(label))
+    core.mem.drop(s.push_str(": "))
+    core.mem.drop(s.push_str(text))
+    core.mem.drop(std.io.print_line(s.as_str()))
+end t.say

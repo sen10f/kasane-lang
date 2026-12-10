@@ -36,12 +36,7 @@ fn spawn_program(prelude: &str, capture: &str, body: &str) -> String {
          {body}\
          \x20       }},\n\
          \x20   )\n\
-         \x20   match spawned {{\n\
-         \x20       Ok(handle) => {{\n\
-         \x20           let _ = handle.join()\n\
-         \x20       }}\n\
-         \x20       Err(_e) => core.panic.panic(\"spawn failed\")\n\
-         \x20   }}\n\
+         \x20   let _ = spawned.join()\n\
          \x20   Ok(())\n\
          end t.main\n"
     )

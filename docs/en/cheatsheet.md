@@ -409,7 +409,7 @@ end app.fact
 - Suspension is the effect `uses [suspend]`. A suspension point is a call to a function that has `suspend`, and `yield_now` and `Task.join_task` are such calls. The effect propagates by the usual rules (E4001).
 - The executor is `std.task.block_on(f)`: it runs `f` as the root task, waits for all the remaining tasks, and then returns. The caller also declares `uses [suspend]`. Nesting is not allowed.
 - `std.task.spawn_local(f) -> std.task.Task<T>` (`f` is `'static`): creates a task. It runs inside `block_on`, when the others yield or wait. Receive the result with `t.join_task()`. The fields of `Task` are private (E1122. Pass the handle as it is to `join_task` / `cancel`).
-- The failure of `std.thread.spawn` / `spawn_deep` is `Err(std.thread.SpawnError<F>)` (`code: i32` and the returned closure `closure: F`). If the closure captures a linear value, `SpawnError<F>` is also linear, and the `Err` arm must consume it, for example by taking out `closure` and running it (`task()`) (discarding with `Err(_)` is E3003). Only the tree walker returns the closure; in native and the VM, if a thread cannot be created, the program stops with a `spawn failed: ...` panic (101).
+- `std.thread.spawn` / `spawn_deep` return the `JoinHandle<T, A>` directly (not a `Result`). If a thread cannot be created the program stops with a `spawn failed: ...` panic (101), so the caller declares `panics may`.
 - The `'static` bound is checked in one place (E2037): a closure for `spawn_local` cannot capture a value that contains a local borrow (`capture [&x]` is E2037. The same for an argument of type `&'static T` and for a type parameter `F: 'static`. A local borrow such as `as_str()` of a `String` does not pass either). String literals, `const`s, and the results of functions that return `&'static` pass.
 - A borrow used across a suspension point is E3050 (using `r` after `yield_now()` following `let r = &x`). A borrow passed as an argument is excluded.
 - A `MutexGuard` or an RwLock guard cannot be held across a suspension point either (E3050). Do `core.mem.drop(g)` and then `yield_now()`. A task that holds a linear value or an owned value cannot be `cancel`led (E4022).
@@ -609,17 +609,7 @@ fn app.main() -> Result<(), app.Error> uses [alloc, io.fs.read, io.net.listen, s
                 app.worker(q1, "public")
             },
         )
-        let h1 = match spawned {
-            Ok(h) => h
-            Err(failed) => {
-                let std.thread.SpawnError {
-                    code: _code
-                    closure: task
-                } = failed
-                core.mem.drop(task())
-                core.panic.panic("spawn failed")
-            }
-        }
+        let h1 = spawned
         let mut accepted = Ok(())
         loop {
             let stream = match listener.accept() {

@@ -1370,9 +1370,7 @@ fn package_name_rule(p: &Package, rep: &mut Report) {
 }
 
 /// 利用者の `const` / `static` の初期化式を評価し、評価中の panic (ゼロ除算・溢れ・範囲外・`panic` など) を
-/// E4024 にする (仕様 4.1)。評価できないもの (panic 以外の中断) は黙る。
-/// 評価ステップの上限 (仕様 4.1 の処理系定義の値): 1 つの初期化式あたり 1,000 万の式。超えたら E4024 (無限ループする `const fn` など)。
-const CONST_STEP_LIMIT: u64 = 10_000_000;
+/// E4024 にする (仕様 4.1)。評価は const_eval.rs (KIR の参照実行。手数・確保量の上限つき)。
 fn eval_const_inits(prog: Program, user: &[usize]) -> (Program, Vec<crate::check::Diag>) {
     let idx: Vec<usize> = user
         .iter()
@@ -1382,77 +1380,20 @@ fn eval_const_inits(prog: Program, user: &[usize]) -> (Program, Vec<crate::check
     if idx.is_empty() {
         return (prog, vec![]);
     }
-    let rc = Rc::new(prog);
-    let (mut out, skip) = const_init_cycles(&rc, &idx);
-    // 木走査が値を出した初期化式 (段 3 の照合で kir_exec の評価と照らす。const_xcheck.rs)。
-    let mut vals: Vec<(usize, crate::value::Val)> = vec![];
-    {
-        let mut it = crate::interp::Interp::new(rc.clone());
-        it.step_limit = Some(CONST_STEP_LIMIT);
-        for &i in idx.iter().filter(|i| !skip.contains(i)) {
-            // 上限は初期化式ごとに数える (1 つの式が他の式の予算を使い切らないように)。
-            it.steps = 0;
-            match it.const_value(i) {
-                Err(crate::value::Ctl::Panic(m)) => {
-                    let d = &rc.defs[i];
-                    let msg = if m == crate::interp::STEP_LIMIT_MSG {
-                        format!("evaluating the initializer of `{}` did not finish: it exceeded {} evaluation steps, the limit of constant evaluation (4.1)", d.name, CONST_STEP_LIMIT)
-                    } else if m == crate::interp::CONST_CYCLE_MSG {
-                        format!("the initializer of `{}` is cyclic: it depends on itself through a function call (4.1: a `const` / `static` cannot depend on itself)", d.name)
-                    } else if m == crate::interp::CONST_DEPTH_MSG {
-                        format!("evaluating the initializer of `{}` nests the constants too deeply (4.1)", d.name)
-                    } else {
-                        format!("evaluating the initializer of `{}` panics: {} (4.1: a panic during const evaluation is a compile error)", d.name, m)
-                    };
-                    out.push(crate::check::Diag {
-                        file: d.file.clone(),
-                        code: "E4024".into(),
-                        fqn: d.name.clone(),
-                        line: d.line,
-                        col: 0,
-                        msg,
-                    });
-                }
-                Err(crate::value::Ctl::Exit(c)) => {
-                    // `stack overflow` など、評価が中断された (panic 以外の Exit)。初期化式が
-                    // 正しく評価できなかったので E4024 を出し、rc=0 で通さない (P3)。
-                    let d = &rc.defs[i];
-                    out.push(crate::check::Diag {
-                        file: d.file.clone(),
-                        code: "E4024".into(),
-                        fqn: d.name.clone(),
-                        line: d.line,
-                        col: 0,
-                        msg: format!("evaluating the initializer of `{}` did not finish: the constant evaluation was interrupted (exit {}) (4.1)", d.name, c),
-                    });
-                }
-                Err(_) => {
-                    // `break` / `continue` / `return` など、初期化式の中で評価が完了しなかった中断。
-                    let d = &rc.defs[i];
-                    out.push(crate::check::Diag {
-                        file: d.file.clone(),
-                        code: "E4024".into(),
-                        fqn: d.name.clone(),
-                        line: d.line,
-                        col: 0,
-                        msg: format!("evaluating the initializer of `{}` did not finish (4.1)", d.name),
-                    });
-                }
-                Ok(v) => vals.push((i, v)),
-            }
+    let (mut out, skip) = const_init_cycles(&prog, &idx);
+    // 検査の後・下ろしの前に、初期化式を KIR に下ろして kir_exec で評価する (const_eval.rs。木走査は使わない)。
+    // 他の診断 (循環) があれば評価しない。隠しの KSN_CONST_KIR_STEP_LIMIT は手数の上限だけを下げる (試験用)。
+    let mut prog = prog;
+    if out.is_empty() {
+        let limit = std::env::var("KSN_CONST_KIR_STEP_LIMIT").ok().and_then(|v| v.parse::<u64>().ok()).map_or(crate::const_eval::STEP_LIMIT, |v| v.min(crate::const_eval::STEP_LIMIT));
+        let todo: Vec<usize> = idx.iter().copied().filter(|i| !skip.contains(i)).collect();
+        let (diags, vals) = crate::const_eval::eval(&prog, user, &todo, limit);
+        out.extend(diags);
+        if out.is_empty() {
+            prog.const_vals = vals;
         }
     }
-    // 照合は木走査の評価がどれも panic しなかったときだけ (E4024 があれば止まるので照らす意味が無い)。
-    if out.is_empty() {
-        // 隠しの KSN_CONST_KIR_STEP_LIMIT は KIR 側の手数の上限だけを下げる (試験用。木走査の E4024 が先に止めない形で信頼のビルドの E9070 を確かめる)。
-        let kir_limit = std::env::var("KSN_CONST_KIR_STEP_LIMIT").ok().and_then(|v| v.parse::<u64>().ok()).map_or(CONST_STEP_LIMIT, |v| v.min(CONST_STEP_LIMIT));
-        out.extend(crate::const_xcheck::check(&rc, user, &vals, kir_limit));
-    }
-    drop(vals);
-    match Rc::try_unwrap(rc) {
-        Ok(p) => (p, out),
-        Err(_) => unreachable!("the interpreter is dropped before the program is taken back"),
-    }
+    (prog, out)
 }
 
 /// 意味の基準 V5 (E4026): `const` / `static` の初期化式は、状態を持つ `static` (型が内部可変、`types::interior_mut`) を読み書きしない。
@@ -6513,12 +6454,8 @@ fn trust_gate(l: &Loaded) -> Gate {
             }
         }
     }
-    // const の初期化式の評価: 木走査の打ち切りは E4024 で検査が先に止める。KIR の参照実行だけが手数の上限に達したものはここで止める。
-    g.const_unchecked = crate::const_xcheck::LAST_UNCHECKED.load(std::sync::atomic::Ordering::Relaxed);
-    let cut = crate::const_xcheck::LAST_LIMIT.load(std::sync::atomic::Ordering::Relaxed);
-    if cut > 0 {
-        g.stop.push(format!("the evaluation of {} const / static initializer(s) was cut off by the step limit in the KIR reference executor", cut));
-    }
+    // const の初期化式の評価 (kir_exec): 上限に達したものは E4024 で検査が先に止める。評価できなかった数を前提に載せる。
+    g.const_unchecked = crate::const_eval::LAST_UNCHECKED.load(std::sync::atomic::Ordering::Relaxed);
     // G9: lock の照合は検査 (check_lock) が通っている。ruleset の記録の有無も書く。
     let v = old_lock_top(&l.pkg.root, "version").and_then(|v| v.as_integer());
     g.lock = match (l.deps.is_empty(), v) {

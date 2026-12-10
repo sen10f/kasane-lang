@@ -1,0 +1,25 @@
+type t.L linear pub
+    n: u64
+end t.L
+
+fn t.L.close(self: t.L) -> u64 uses [] panics never
+    let t.L {
+        n: n
+    } = self
+    n
+end t.L.close
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may
+    let l = t.L {
+        n: 7u64
+    }
+    let handle = std.thread.spawn(
+        std.alloc.SYSTEM,
+        fn() -> u64 capture [move l] {
+            l.close()
+        },
+    )
+    core.check.eq(handle.join(), 7u64)
+    std.io.print_line("closed")?
+    Ok(())
+end t.main

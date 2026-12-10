@@ -448,7 +448,34 @@ end t.main
 #[test]
 fn native_block_on_in_two_threads_does_not_share_the_executor() {
     let src = with_say(
-        "fn t.main() -> () uses [alloc, io.console.out, suspend, thread] panics may\n    let a = match std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> u64 capture [] {\n            t.run(2000u32)\n        },\n    ) {\n        Ok(h) => h\n        Err(_) => return ()\n    }\n    let y = t.run(2000u32)\n    let x = a.join()\n    if x == y {\n        t.say(\"same\")\n    }\nend t.main\n\nfn t.run(n: u32) -> u64 uses [alloc, suspend] panics may\n    std.task.block_on(fn() -> u64 capture [move n] {\n        let mut total = core.num.Wrapping.new(0u64)\n        for i in core.iter.range(0u32, n) {\n            let h = std.task.spawn_local(fn() -> u64 capture [move i] {\n                std.task.yield_now()\n                u64.from_u32(i)\n            })\n            std.task.yield_now()\n            total = total + core.num.Wrapping.new(h.join_task())\n        }\n        total.get()\n    })\nend t.run\n",
+        "fn t.run(n: u32) -> u64 uses [alloc, suspend] panics may
+    std.task.block_on(fn() -> u64 capture [move n] {
+        let mut total = core.num.Wrapping.new(0u64)
+        for i in core.iter.range(0u32, n) {
+            let h = std.task.spawn_local(
+                fn() -> u64 capture [move i] {
+                    std.task.yield_now()
+                    u64.from_u32(i)
+                },
+            )
+            std.task.yield_now()
+            total = total + core.num.Wrapping.new(h.join_task())
+        }
+        total.get()
+    })
+end t.run
+
+fn t.main() -> () uses [alloc, io.console.out, suspend, thread] panics may
+    let a = std.thread.spawn(std.alloc.SYSTEM, fn() -> u64 capture [] {
+        t.run(2000u32)
+    })
+    let y = t.run(2000u32)
+    let x = a.join()
+    if x == y {
+        t.say(\"same\")
+    }
+end t.main
+",
     );
     let (no, nc) = native("susp_two_threads", &src);
     assert_eq!((no.as_str(), nc), ("same\n", Some(0)));

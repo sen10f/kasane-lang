@@ -96,7 +96,7 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 ## spawn の失敗
 
-スレッドを作れずに `std.thread.spawn` が失敗したとき、ネイティブと VM は `Err(SpawnError)` を返さず、`spawn failed: ...` の panic でプログラムを止めます (終了コード 101)。クロージャを返せるのは木走査 (`--engine=tree`) だけです。
+スレッドを作れずに `std.thread.spawn` が失敗したとき、ネイティブと VM は `spawn failed: ...` の panic でプログラムを止めます (終了コード 101)。`spawn` は `JoinHandle` をそのまま返し、`Err(SpawnError)` を返す形はありません (どの実行系も同じ)。
 
 ## panic と入口の Err の文言の上限
 

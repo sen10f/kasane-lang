@@ -105,17 +105,7 @@ fn t.session(listener: &std.net.TcpListener) -> Result<(), std.io.Error> uses [a
             one_client
         },
     )
-    let handle = match spawned {
-        Ok(h) => h
-        Err(failed) => {
-            let std.thread.SpawnError {
-                code: _code
-                closure: task
-            } = failed
-            core.mem.drop(task().close())
-            core.panic.panic("spawn failed")
-        }
-    }
+    let handle = spawned
     let returned = handle.join()
     core.mem.drop(returned.close())
     match listener.accept() {
@@ -140,28 +130,8 @@ fn t.session(listener: &std.net.TcpListener) -> Result<(), std.io.Error> uses [a
             t.drain(rx2)
         },
     )
-    let w1 = match first {
-        Ok(h) => h
-        Err(failed) => {
-            let std.thread.SpawnError {
-                code: _code
-                closure: task
-            } = failed
-            core.mem.drop(task())
-            core.panic.panic("spawn failed")
-        }
-    }
-    let w2 = match second {
-        Ok(h) => h
-        Err(failed) => {
-            let std.thread.SpawnError {
-                code: _code
-                closure: task
-            } = failed
-            core.mem.drop(task())
-            core.panic.panic("spawn failed")
-        }
-    }
+    let w1 = first
+    let w2 = second
     let mut i = 0u32
     while i < 12u32 {
         core.mem.drop(t.client(addr.as_str()).close())
@@ -213,28 +183,8 @@ fn t.session(listener: &std.net.TcpListener) -> Result<(), std.io.Error> uses [a
             t.bump(state_tx_b, state_rx_b, 100u32)
         },
     )
-    let ha = match bump_a {
-        Ok(h) => h
-        Err(failed) => {
-            let std.thread.SpawnError {
-                code: _code
-                closure: task
-            } = failed
-            task()
-            core.panic.panic("spawn failed")
-        }
-    }
-    let hb = match bump_b {
-        Ok(h) => h
-        Err(failed) => {
-            let std.thread.SpawnError {
-                code: _code
-                closure: task
-            } = failed
-            task()
-            core.panic.panic("spawn failed")
-        }
-    }
+    let ha = bump_a
+    let hb = bump_b
     core.mem.drop(match state_tx.send(0u64) {
         Ok(_) => 0u32
         Err(_) => core.panic.panic("send failed")

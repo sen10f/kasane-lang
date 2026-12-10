@@ -1,4 +1,4 @@
-fn bench.sum_in_thread(n: u64) -> u64 uses [alloc, state, thread] panics never
+fn bench.sum_in_thread(n: u64) -> u64 uses [alloc, state, thread] panics may
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> u64 capture [move n] {
@@ -11,8 +11,5 @@ fn bench.sum_in_thread(n: u64) -> u64 uses [alloc, state, thread] panics never
             total.get()
         },
     )
-    match spawned {
-        Ok(handle) => handle.join()
-        Err(_) => 0u64
-    }
+    spawned.join()
 end bench.sum_in_thread

@@ -161,14 +161,14 @@ fn divlit_positive_literal_division_agrees_in_vm_and_native() {
 /// 段 1b の CK: const の初期化式の検査時の評価 (木走査) と KIR (VM・ネイティブ) で `core.mem.size_of` の値が違う。
 /// 列挙型は木走査で 1・KIR で 8 なので、`10 / (8 - size_of::<E>())` は検査を通り、`panics never` の main が実行時に
 /// 0 除算で 101 になっていた (G4 の穴)。値が一致すると保証できない型 (列挙型・Option・Result・総称の型とそれらを
-/// 欄に持つ型) の size_of は検査時の評価で E4024 にする (fail-closed。段 1b で既定にした)。run も検査で止まり 101 にならない。
+/// 欄に持つ型) の size_of は、検査時の評価が kir_exec (的の配置) なので実行時と同じ値になり、この入力は 0 除算の E4024 で止まる (段 5 の D4。以前は size_of そのものを拒んでいた)。run も検査で止まり 101 にならない。
 #[test]
 fn constsize_size_of_whose_value_differs_at_runtime_is_rejected() {
     let t = pkg("const_size_of_enum");
     let o = run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]);
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(1), "{}", out);
-    assert!(out.contains("\"code\": \"E4024\"") && out.contains("t.D") && out.contains("size_of"), "{}", out);
+    assert!(out.contains("\"code\": \"E4024\"") && out.contains("t.D"), "{}", out);
     let vm = run(&["run"], &t.0);
     assert_eq!(vm.status.code(), Some(1), "検査で止まり 101 にならない: {}{}", text(&vm.stdout), text(&vm.stderr));
     // 一致する型 (基本型・参照・基本型だけの構造体) は今どおり評価する。

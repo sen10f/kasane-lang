@@ -6,11 +6,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
             (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()
         },
     )
-    match spawned {
-        Ok(handle) => {
-            let _ = handle.join()
-        }
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let handle = spawned
+    let _ = handle.join()
     Ok(())
 end t.main

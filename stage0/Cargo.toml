@@ -8,7 +8,11 @@ edition = "2021"
 name = "ksn"
 path = "src/main.rs"
 
+[workspace]
+members = ["src/kverify", "test_support"]
+
 [dependencies]
+ksn-verify = { path = "src/kverify" }
 regex = "1"
 toml = "0.8"
 sha2 = "0.10"

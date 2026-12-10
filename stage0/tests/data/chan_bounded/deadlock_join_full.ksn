@@ -11,10 +11,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
             core.mem.drop(tx.send(2u32))
         },
     )
-    let worker = match spawned {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let worker = spawned
     worker.join()
     core.mem.drop(rx)
     Ok(())

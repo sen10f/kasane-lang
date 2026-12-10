@@ -11,7 +11,7 @@ fn t.main() -> i32 uses [alloc, thread] panics may
         fn() -> () capture [move r] {
             core.mem.drop(r.p)
         },
-    ).unwrap()
+    )
     let _r = h.join()
     0i32
 end t.main

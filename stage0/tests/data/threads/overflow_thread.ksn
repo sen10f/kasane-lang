@@ -15,10 +15,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
             t.deep(1_000_000_000u64)
         },
     )
-    let handle = match spawned {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let handle = spawned
     let n = handle.join()
     core.mem.drop(std.io.print_line("unreachable"))
     core.check.eq(n, 0u64)

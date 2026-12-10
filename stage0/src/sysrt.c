@@ -55,6 +55,7 @@
 #include <netdb.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <sys/un.h>
 #endif
 
 typedef uint8_t u8;
@@ -956,8 +957,39 @@ static void set_cloexec(int fd) {
 #endif
 }
 
+/* "unix:/絶対パス" の宛先 (パス名の UNIX ソケット。抽象ソケットは書けない)。`unix:` で始まらなければ 0。
+ * 始まれば 1 を返し、*out に fd か -1 (失敗は e)。照合は std.net の入口が済ませている。 */
+static int unix_open(const u8 *a, u64 n, int listen_side, i64 *out, i32 *e) {
+    if (n < 5 || memcmp(a, "unix:", 5) != 0) return 0;
+#ifdef _WIN32
+    (void)listen_side;
+    *out = fail_net(e);
+#else
+    a += 5; n -= 5;
+    struct sockaddr_un sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sun_family = AF_UNIX;
+    if (n == 0 || a[0] != '/' || n >= sizeof sa.sun_path || memchr(a, 0, n) != NULL) { *out = fail_net(e); return 1; }
+    memcpy(sa.sun_path, a, n);
+    int s = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (s < 0) { e[0] = K_OTHER; e[1] = (i32)errno; *out = -1; return 1; }
+    set_cloexec(s);
+    int rc = listen_side ? (bind(s, (struct sockaddr *)&sa, sizeof sa) == 0 && listen(s, 1024) == 0 ? 0 : -1) : connect(s, (struct sockaddr *)&sa, sizeof sa);
+    if (rc != 0) {
+        e[0] = K_OTHER;
+        e[1] = (i32)errno;
+        net_close(s);
+        *out = -1;
+        return 1;
+    }
+    *out = s;
+#endif
+    return 1;
+}
+
 i64 ksn_rt_sys_connect(const u8 *a, u64 n, i32 *e) {
     init_net();
+    { i64 u; if (unix_open(a, n, 0, &u, e)) return u; }
     struct addrinfo *res;
     if (!resolve(a, n, &res, e)) return -1;
     int last = 0;
@@ -977,6 +1009,7 @@ i64 ksn_rt_sys_connect(const u8 *a, u64 n, i32 *e) {
 
 i64 ksn_rt_sys_listen(const u8 *a, u64 n, i32 *e) {
     init_net();
+    { i64 u; if (unix_open(a, n, 1, &u, e)) return u; }
     struct addrinfo *res;
     if (!resolve(a, n, &res, e)) return -1;
     int last = 0;
@@ -2191,7 +2224,7 @@ static pthread_mutex_t plock = PTHREAD_MUTEX_INITIALIZER;
 
 /* spawn の子に既定で渡す環境の基本の組 (細分化 4.4。段 2a の EF13)。env_clear でないとき、親の環境のうちこの名前だけを
  * 子に渡し、Command.env の分を当てる。env_clear は基本の組も消す。表は版つきで、build.rs がこの 2 行 (配列は 1 行に書く)
- * から Rust の表 (effects.rs の CHILD_ENV_*) を作り、VM と木走査も同じ表を使う。
+ * から Rust の表 (main.rs の child_env の CHILD_ENV_*) を作り、VM と木走査も同じ表を使う。
  * Windows の子は SystemRoot などが無いと Winsock や多くの道具が動かないので、Windows でだけ 2 つ目の組を足す。 */
 #define KSN_CHILD_ENV_VERSION 1
 static const char *const ksn_child_env_base[] = { "PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "TERM", NULL };

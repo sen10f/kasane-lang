@@ -23,10 +23,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
             total.get()
         },
     )
-    let h = match spawned {
-        Ok(handle) => handle
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let h = spawned
     let sum = h.join()
     core.check.eq(sum, 142u32)
     let other = std.thread.spawn(
@@ -35,10 +32,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
             true
         },
     )
-    let h2 = match other {
-        Ok(handle) => handle
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let h2 = other
     core.check.eq(h2.join(), true)
     core.mem.drop(std.io.print_line("spawn ok"))
     Ok(())

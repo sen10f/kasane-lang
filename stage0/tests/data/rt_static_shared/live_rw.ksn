@@ -11,10 +11,7 @@ fn t.go() -> () uses [alloc, state, thread, time.mono] panics may
             }
         },
     )
-    let worker = match spawned {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    let worker = spawned
     std.thread.sleep(50u64)
     let g = t.L.read()
     core.check.eq(*g.get(), 0u64)

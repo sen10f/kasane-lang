@@ -226,6 +226,9 @@ fn std.net.line_hit(t: &[u8], s: usize, e: usize, fam: usize, ip: &[usize], name
     }
     let kind = std.net.at(t, (core.num.Wrapping.new(s) + core.num.Wrapping.new(1usize)).get())
     let r = (core.num.Wrapping.new(s) + core.num.Wrapping.new(10usize)).get()
+    if kind == 117usize {
+        return false
+    }
     if kind == 110usize {
         if fam != 0usize {
             return false
@@ -436,6 +439,11 @@ fn std.net.scope_addr(address: &str, listen: bool, udp: bool) -> i32 uses [io.ha
     if !std.net.scope_on(listen) {
         return 0i32
     }
+    if !udp {
+        if let Some(path) = address.strip_prefix("unix:") {
+            return std.net.scope_unix(path, listen)
+        }
+    }
     let at = match address.rfind(":") {
         Some(i) => i
         None => return 22i32
@@ -529,6 +537,34 @@ fn std.net.scope_on(listen: bool) -> bool uses [] panics never
     }
 end std.net.scope_on
 
+fn std.net.scope_unix(path: &str, listen: bool) -> i32 uses [] panics never
+    if !std.net.unix_path_ok(path.as_bytes()) {
+        return 22i32
+    }
+    let t = std.net.scope_table_raw().as_bytes()
+    let tag = if listen {
+        108usize
+    } else {
+        99usize
+    }
+    let mut s = 0usize
+    for i in core.iter.range(0usize, t.len()) {
+        if std.net.at(t, i) == 10usize {
+            if std.net.at(t, s) == tag && std.net.at(t, (core.num.Wrapping.new(s) + core.num.Wrapping.new(1usize)).get()) == 117usize {
+                if let Some(x) = t.sub((core.num.Wrapping.new(s) + core.num.Wrapping.new(10usize)).get(), i) {
+                    if let Ok(n) = core.str.from_utf8(x) {
+                        if n == path {
+                            return 0i32
+                        }
+                    }
+                }
+            }
+            s = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
+        }
+    }
+    13i32
+end std.net.scope_unix
+
 fn std.net.text_range(bytes: &[u8], start: usize, last: usize) -> Result<std.string.String, std.io.Error> uses [alloc] panics never
     let mut out = std.string.String.new()
     let part = match bytes.sub(start, last) {
@@ -552,6 +588,41 @@ fn std.net.timed_out() -> std.io.Error uses [] panics never
         code: 110i32
     }
 end std.net.timed_out
+
+fn std.net.unix_path_ok(p: &[u8]) -> bool uses [] panics never
+    let n = p.len()
+    if n < 2usize {
+        return false
+    }
+    if std.net.at(p, 0usize) != 47usize || std.net.at(p, n - 1usize) == 47usize {
+        return false
+    }
+    for i in core.iter.range(0usize, n) {
+        let c = std.net.at(p, i)
+        if c == 0usize {
+            return false
+        }
+        if c == 47usize {
+            let a = std.net.at(p, (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get())
+            if a == 47usize {
+                return false
+            }
+            if a == 46usize {
+                let b = std.net.at(p, (core.num.Wrapping.new(i) + core.num.Wrapping.new(2usize)).get())
+                if b == 47usize || b == 256usize {
+                    return false
+                }
+                if b == 46usize {
+                    let d = std.net.at(p, (core.num.Wrapping.new(i) + core.num.Wrapping.new(3usize)).get())
+                    if d == 47usize || d == 256usize {
+                        return false
+                    }
+                }
+            }
+        }
+    }
+    true
+end std.net.unix_path_ok
 
 fn std.net.val(s: &[usize], i: usize) -> usize uses [] panics never
     match s.get(i) {

@@ -6374,7 +6374,7 @@ impl<'a> TypeCk<'a> {
             }
             return;
         }
-        // 標準ライブラリの関数 (`spawn` の `SpawnError<F>`、反復子の `Map<I, F>` など) は閉包を型の中に持つだけで、利用者の値として持ち運ばない。
+        // 標準ライブラリの関数 (反復子の `Map<I, F>` など) は閉包を型の中に持つだけで、利用者の値として持ち運ばない。
         if d.name.starts_with("core.") || d.name.starts_with("alloc.") || d.name.starts_with("std.") {
             return;
         }

@@ -13,10 +13,7 @@ fn t.bad(go: bool) -> () uses [alloc, thread] panics may
             2u32
         },
     )
-    match spawned {
-        Ok(h) => core.mem.drop(h.join())
-        Err(_e) => core.panic.panic("spawn")
-    }
+    core.mem.drop(spawned.join())
 end t.bad
 
 fn t.close(r: t.Res) -> u32 uses [] panics never

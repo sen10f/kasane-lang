@@ -577,6 +577,12 @@ pub fn children_of(v: &Val) -> Vec<(String, Val)> {
     }
 }
 
+/// VM のデバッガの式から呼べる関数: `pure_def` か、`uses [] panics never` の自分 (`self`) を取るメソッド
+/// (値渡し・`&mut self`・構造体の引数を持ってよい。デバッガは受け手・引数の写しの上で走らせるので、変数は書き換わらない)。
+pub(crate) fn debug_callable_def(d: &crate::program::Def) -> bool {
+    pure_def(d) || (d.uses.is_empty() && d.panics.as_deref() == Some("never") && d.params.first().is_some_and(|p| p.0 == "self"))
+}
+
 pub(crate) fn pure_def(d: &crate::program::Def) -> bool {
     d.uses.is_empty()
         && d.panics.as_deref() == Some("never")

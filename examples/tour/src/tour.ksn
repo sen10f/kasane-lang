@@ -6,8 +6,8 @@ end tour.Acc
 enum tour.Shape derive [Debug, Clone, PartialEq] pub
     Circle(i32)
     Rect {
-        i32_1: i32
-        i32_2: i32
+        w: i32
+        h: i32
     }
     Unit
 end tour.Shape
@@ -144,8 +144,8 @@ end tour.main
 fn tour.shapes() -> i32 uses [] panics never pub
     let a = tour.Shape.Circle(3i32)
     let b = tour.Shape.Rect {
-        i32_1: 4i32
-        i32_2: 6i32
+        w: 4i32
+        h: 6i32
     }
     let c = tour.Shape.Unit
     let mut sum = 0i32
@@ -153,8 +153,8 @@ fn tour.shapes() -> i32 uses [] panics never pub
         let part = match s {
             tour.Shape.Circle(r) => (core.num.Wrapping.new(r) * core.num.Wrapping.new(2i32)).get()
             tour.Shape.Rect {
-                i32_1: w
-                i32_2: h
+                w: w
+                h: h
             } => (core.num.Wrapping.new(w) * core.num.Wrapping.new(h)).get()
             tour.Shape.Unit => 0i32
         }

@@ -23,11 +23,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics may
             true
         },
     )
-    match spawned {
-        Ok(handle) => {
-            let _h = handle.join()
-        }
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    let handle = spawned
+    let _h = handle.join()
     Ok(())
 end t.main

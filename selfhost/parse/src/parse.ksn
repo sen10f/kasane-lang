@@ -6,10 +6,10 @@ end parse.Failure
 enum parse.Outcome pub
     Done(std.string.String)
     Syntax {
-        usize_1: usize
-        usize_2: usize
-        u32_1: u32
-        u32_2: u32
+        line: usize
+        pos: usize
+        code: u32
+        want: u32
     }
 end parse.Outcome
 
@@ -18,45 +18,45 @@ fn parse.analyze(src: &[u8], path: &str, sig: bool, kinds: bool) -> Result<parse
     match parse.lex.lex(src, &mut toks) {
         Ok(_) => core.mem.drop(0u8)
         Err(parse.err.Error.Syntax {
-            usize_1: a
-            usize_2: b
-            u32_1: c
-            u32_2: d
+            line: a
+            pos: b
+            code: c
+            want: d
         }) => return Ok(parse.Outcome.Syntax {
-            usize_1: a
-            usize_2: b
-            u32_1: c
-            u32_2: d
+            line: a
+            pos: b
+            code: c
+            want: d
         })
         Err(parse.err.Error.Alloc(e)) => return Err(parse.Failure.Alloc(e))
     }
     let mut p = match parse.cur.new(toks) {
         Ok(q) => q
         Err(parse.err.Error.Syntax {
-            usize_1: a
-            usize_2: b
-            u32_1: c
-            u32_2: d
+            line: a
+            pos: b
+            code: c
+            want: d
         }) => return Ok(parse.Outcome.Syntax {
-            usize_1: a
-            usize_2: b
-            u32_1: c
-            u32_2: d
+            line: a
+            pos: b
+            code: c
+            want: d
         })
         Err(parse.err.Error.Alloc(e)) => return Err(parse.Failure.Alloc(e))
     }
     match parse.def.file(&mut p, src, sig) {
         Ok(_) => core.mem.drop(0u8)
         Err(parse.err.Error.Syntax {
-            usize_1: a
-            usize_2: b
-            u32_1: c
-            u32_2: d
+            line: a
+            pos: b
+            code: c
+            want: d
         }) => return Ok(parse.Outcome.Syntax {
-            usize_1: a
-            usize_2: b
-            u32_1: c
-            u32_2: d
+            line: a
+            pos: b
+            code: c
+            want: d
         })
         Err(parse.err.Error.Alloc(e)) => return Err(parse.Failure.Alloc(e))
     }
@@ -151,10 +151,10 @@ fn parse.process(path: &str, kinds: bool) -> Result<(), parse.Failure> uses [all
     match parse.analyze(src, path, path.ends_with(".sig"), kinds)? {
         parse.Outcome.Done(text) => std.io.print_line(text.as_str())?
         parse.Outcome.Syntax {
-            usize_1: line
-            usize_2: pos
-            u32_1: code
-            u32_2: want
+            line: line
+            pos: pos
+            code: code
+            want: want
         } => {
             let text = parse.error_text(src, path, line, pos, code, want)?
             std.io.print_line(text.as_str())?
@@ -249,10 +249,10 @@ test parse.analyze.test_defs
     match parse.analyze(src.as_bytes(), "t", false, false) {
         Ok(parse.Outcome.Done(text)) => core.check.eq(text.as_str().starts_with("== t\nimport a.b 1\nfn a.f 3\nnodes "), true)
         Ok(parse.Outcome.Syntax {
-            usize_1: _
-            usize_2: _
-            u32_1: _
-            u32_2: _
+            line: _
+            pos: _
+            code: _
+            want: _
         }) => core.check.eq(1u8, 2u8)
         Err(_) => core.check.eq(1u8, 2u8)
     }
@@ -263,10 +263,10 @@ test parse.analyze.test_end_mismatch
     match parse.analyze(src.as_bytes(), "t", false, false) {
         Ok(parse.Outcome.Done(_)) => core.check.eq(1u8, 2u8)
         Ok(parse.Outcome.Syntax {
-            usize_1: line
-            usize_2: _b
-            u32_1: code
-            u32_2: _w
+            line: line
+            pos: _b
+            code: code
+            want: _w
         }) => {
             core.check.eq(line, 3usize)
             core.check.eq(code, parse.err.E_END_NAME)
@@ -280,10 +280,10 @@ test parse.analyze.test_missing_paren
     match parse.analyze(src.as_bytes(), "t", false, false) {
         Ok(parse.Outcome.Done(_)) => core.check.eq(1u8, 2u8)
         Ok(parse.Outcome.Syntax {
-            usize_1: line
-            usize_2: _b
-            u32_1: code
-            u32_2: want
+            line: line
+            pos: _b
+            code: code
+            want: want
         }) => {
             core.check.eq(line, 2usize)
             core.check.eq(code, parse.err.E_EXPECT)

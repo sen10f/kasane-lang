@@ -59,6 +59,18 @@ fn is_module_name(s: &str) -> bool {
 
 /// パスの字面の正規形 (細分化 4.2)。成分単位で `.`・`..`・重なった `/` を畳む (symlink は辿らない)。
 /// 絶対パスは `/` から、相対パスはパッケージの根 (kasane.toml のある場所) から: `./a/b`、根そのものは `.`、根より上は `../a`。
+/// UNIX ソケットの宛先の接頭辞 (`unix:/run/app.sock`)。io.net.connect・io.net.listen の範囲に、`host:port` の代わりに書ける。
+pub(crate) const UNIX_PREFIX: &str = "unix:";
+
+/// `unix:/絶対パス` の正規形。パスは字面で畳み (symlink は辿らない)、根 `/` 自体・相対パス・抽象ソケットは書けない。
+fn norm_unix(s: &str) -> Result<String, String> {
+    let p = norm_path(&s[UNIX_PREFIX.len()..])?;
+    if !p.starts_with('/') || p == "/" {
+        return Err(format!("`{}`: a UNIX socket destination is `unix:` followed by the absolute path of a socket file (\"unix:/run/app.sock\")", s));
+    }
+    Ok(format!("{}{}", UNIX_PREFIX, p))
+}
+
 fn norm_path(s: &str) -> Result<String, String> {
     if s.is_empty() {
         return Err("a path must not be empty (write \".\" for the package root or \"/\" for the whole file system)".into());
@@ -225,6 +237,7 @@ pub fn norm_item(leaf: &str, v: &Value) -> Result<Item, String> {
             return Err(format!("`{}`: `*`, `?` and `[` are not patterns here; a directory already covers everything under it (write \"./data\", not \"./data/*\")", s))
         }
         "io.fs.read" | "io.fs.write" => norm_path(s)?,
+        "io.net.connect" | "io.net.listen" if s.starts_with(UNIX_PREFIX) => norm_unix(s)?,
         "io.net.connect" => norm_hostport(s, false)?,
         "io.net.listen" => norm_hostport(s, true)?,
         "process.spawn" => {
@@ -297,6 +310,8 @@ pub fn covers(leaf: &str, wide: &Item, narrow: &Item) -> bool {
                 let special = wa && wc.is_empty() && nc.first().is_some_and(|c| SPECIAL.iter().any(|r| r[1..] == **c));
                 wa == na && ups(&wc) == ups(&nc) && nc.starts_with(&wc) && !special
             }
+            // UNIX ソケットの宛先は字面の完全一致 (ディレクトリで広げない。TCP の項目とは覆い合わない)。
+            "io.net.connect" | "io.net.listen" if w.starts_with(UNIX_PREFIX) || n.starts_with(UNIX_PREFIX) => w == n,
             "io.net.connect" | "io.net.listen" => {
                 let ((wa, wp), (na, np)) = (hostport_parts(w), hostport_parts(n));
                 addr_covers(wa, na) && wp.0 <= np.0 && np.1 <= wp.1
@@ -800,6 +815,7 @@ pub fn fs_table(m: &Value, base: &std::path::Path) -> String {
 /// R2: io.net.connect・io.net.listen の範囲の表 (std.net の入口の Kasane の本体が `std.net.scope_table_raw` で読む定数)。
 /// 1 行目は `C`/`-` と `L`/`-` (その葉のキーがあるか)。2 行目から 1 項目 1 行で、`c`/`l`、種類 (`n` 名前・`4`・`6`)、
 /// ポートの下限と上限 (16 進 4 桁ずつ)、名前の字面か、接頭辞の長さ (16 進 2 桁) と IP のバイト列 (16 進)。どちらのキーも無ければ空。
+/// UNIX ソケットの項目は種類 `u`、ポートは `00000000`、続けて絶対パス (`cu00000000/run/app.sock`)。
 pub fn net_table(m: &Value) -> String {
     let sc = scope_of(m);
     let (c, l) = (sc.get("io.net.connect"), sc.get("io.net.listen"));
@@ -811,6 +827,12 @@ pub fn net_table(m: &Value) -> String {
     for (tag, items) in [('c', c), ('l', l)] {
         for it in items.into_iter().flatten() {
             let Item::Lit(s) = it else { continue };
+            if let Some(p) = s.strip_prefix(UNIX_PREFIX) {
+                if !p.contains('\n') {
+                    out.push_str(&format!("{}u00000000{}\n", tag, p));
+                }
+                continue;
+            }
             let (addr, (lo, hi)) = hostport_parts(s);
             let (ip, len) = match addr.split_once('/') {
                 Some((ip, len)) => (ip, len.parse::<u32>().ok()),
@@ -1004,6 +1026,10 @@ mod tests {
             net_table(&m),
             "CL\ncn01bb01bbapi.example.com\nc40001ffff080a000000\nc400500050207f000001\nc6001600168000000000000000000000000000000001\nl400000000207f000001\n"
         );
+        let m: Value = toml::from_str("[scope]\n\"io.net.connect\" = [\"unix:/run/a.sock\"]\n").unwrap();
+        assert_eq!(net_table(&m), "C-\ncu00000000/run/a.sock\n");
+        assert!(covers("io.net.connect", &Item::Lit("unix:/a".into()), &Item::Lit("unix:/a".into())));
+        assert!(!covers("io.net.connect", &Item::Lit("unix:/a".into()), &Item::Lit("unix:/a/b".into())));
         let m: Value = toml::from_str("[scope]\n\"io.fs.read\" = [\"./d\"]\n").unwrap();
         assert_eq!(net_table(&m), "");
     }
@@ -1078,6 +1104,10 @@ mod tests {
         assert_eq!(n("io.net.connect", "[2001:db8:0::1]:443").unwrap(), "2001:db8::1:443");
         assert_eq!(n("io.net.connect", "h:80-80").unwrap(), "h:80");
         assert!(n("io.net.connect", "h:0").is_err());
+        assert_eq!(n("io.net.connect", "unix:/run/./a//b.sock").unwrap(), "unix:/run/a/b.sock");
+        assert_eq!(n("io.net.listen", "unix:/a/../b.sock").unwrap(), "unix:/b.sock");
+        assert!(n("io.net.connect", "unix:rel.sock").is_err());
+        assert!(n("io.net.connect", "unix:/").is_err());
         assert!(n("io.net.connect", "h:90-80").is_err());
         assert!(n("io.net.connect", "h").is_err());
         assert_eq!(n("io.net.listen", "127.0.0.1:0").unwrap(), "127.0.0.1:0");

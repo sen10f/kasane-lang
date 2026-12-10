@@ -69,10 +69,10 @@ fn end_name(p: &mut parse::cur::P, src: &[u8], a: usize, b: usize) -> Result<(),
     let (c, d) = parse::cur::fqn(p)?;
     if !same(src, a, b, c, d) {
         return Err(parse::err::Error::Syntax {
-            usize_1: at.line,
-            usize_2: at.start,
-            u32_1: parse::err::E_END_NAME,
-            u32_2: 0u32,
+            line: at.line,
+            pos: at.start,
+            code: parse::err::E_END_NAME,
+            want: 0u32,
         })
     }
     parse::cur::expect_nl(p)

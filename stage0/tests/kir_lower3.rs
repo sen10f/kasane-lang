@@ -2640,8 +2640,9 @@ fn kir_own_consumes_every_by_value_handle_method_in_the_sig() {
         ("std.process.Command.output", cmd("alloc, process.spawn", "    let mut o = std.vec.Vec.new()\n    let mut e = std.vec.Vec.new()\n"), "    core.mem.drop(h.output(&mut o, &mut e))\n"),
         (
             "std.thread.JoinHandle.join",
-            "fn t.main() -> () uses [alloc, state, thread] panics may\n    let s = \"hello\"\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> usize capture [move s] {\n            s.len()\n        },\n    )\n    match spawned {\n        Ok(h) => {\n@C@        }\n        Err(_e) => core.panic.panic(\"spawn failed\")\n    }\nend t.main\n".to_string(),
-            "            let _n = h.join()\n",
+            "fn t.main() -> () uses [alloc, state, thread] panics may\n    let s = \"hello\"\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> usize capture [move s] {\n            s.len()\n        },\n    )\n    let h = spawned
+@C@end t.main\n".to_string(),
+            "    let _n = h.join()\n",
         ),
     ];
     let missing: Vec<&String> = methods.iter().filter(|m| !samples.iter().any(|(s, _, _)| s == m)).collect();

@@ -39,7 +39,7 @@ fn t.open() -> t.Res uses [] panics never
     }
 end t.open
 
-fn t.pool(rx: std.sync.Receiver<t.Res>, tx: std.sync.Sender<t.Res>) -> u32 uses [alloc, state, thread] panics never
+fn t.pool(rx: std.sync.Receiver<t.Res>, tx: std.sync.Sender<t.Res>) -> u32 uses [alloc, state, thread] panics may
     let more = rx.clone()
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
@@ -53,19 +53,10 @@ fn t.pool(rx: std.sync.Receiver<t.Res>, tx: std.sync.Sender<t.Res>) -> u32 uses 
     })
     core.mem.drop(tx)
     let own = t.drain(rx)
-    match spawned {
-        Ok(h) => (core.num.Wrapping.new(own) + core.num.Wrapping.new(h.join())).get()
-        Err(failed) => {
-            let std.thread.SpawnError {
-                code: _code
-                closure: task
-            } = failed
-            (core.num.Wrapping.new(own) + core.num.Wrapping.new(task())).get()
-        }
-    }
+    (core.num.Wrapping.new(own) + core.num.Wrapping.new(spawned.join())).get()
 end t.pool
 
-fn t.return_resource() -> u32 uses [alloc, state, thread] panics never
+fn t.return_resource() -> u32 uses [alloc, state, thread] panics may
     let r = t.open()
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
@@ -73,14 +64,5 @@ fn t.return_resource() -> u32 uses [alloc, state, thread] panics never
             r
         },
     )
-    match spawned {
-        Ok(h) => t.close(h.join())
-        Err(failed) => {
-            let std.thread.SpawnError {
-                code: _code
-                closure: task
-            } = failed
-            t.close(task())
-        }
-    }
+    t.close(spawned.join())
 end t.return_resource

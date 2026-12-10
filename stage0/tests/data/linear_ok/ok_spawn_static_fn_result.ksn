@@ -10,11 +10,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
             s.len()
         },
     )
-    match spawned {
-        Ok(handle) => {
-            let _ = handle.join()
-        }
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let handle = spawned
+    let _ = handle.join()
     Ok(())
 end t.main

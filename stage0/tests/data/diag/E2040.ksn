@@ -9,10 +9,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics may
             core.panic.todo()
         },
     )
-    let h = match spawned {
-        Ok(x) => x
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    let h = spawned
     core.mem.drop(h)
     Ok(())
 end t.main

@@ -61,10 +61,7 @@ fn t.s_thread(lg: *mut u64) -> () uses [alloc, state, thread] panics may
             core.mem.drop(d.id)
         },
     )
-    match spawned {
-        Ok(handle) => handle.join()
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    spawned.join()
     core.mem.drop(t.mk(lg, 6u64).id)
 end t.s_thread
 

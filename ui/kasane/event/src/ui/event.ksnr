@@ -17,31 +17,31 @@ pub struct Ctx {
 #[derive(Debug)]
 pub enum Event {
     PointerMove {
-        f32_1: f32,
-        f32_2: f32,
+        x: f32,
+        y: f32,
     },
     PointerDown {
-        f32_1: f32,
-        f32_2: f32,
-        u8_1: u8,
+        x: f32,
+        y: f32,
+        button: u8,
     },
     PointerUp {
-        f32_1: f32,
-        f32_2: f32,
-        u8_1: u8,
+        x: f32,
+        y: f32,
+        button: u8,
     },
     Wheel {
-        f32_1: f32,
-        f32_2: f32,
-        f32_3: f32,
-        f32_4: f32,
+        x: f32,
+        y: f32,
+        dx: f32,
+        dy: f32,
     },
     KeyDown {
-        u32_1: u32,
+        key: u32,
         modifiers: Modifiers,
     },
     KeyUp {
-        u32_1: u32,
+        key: u32,
         modifiers: Modifiers,
     },
     TextInput(std::vec::Vec<u8>),
@@ -51,8 +51,8 @@ pub enum Event {
     FocusGained,
     FocusLost,
     Resize {
-        f32_1: f32,
-        f32_2: f32,
+        w: f32,
+        h: f32,
     },
     DPIChange(f32),
     Quit,
@@ -256,9 +256,9 @@ pub fn replay(ctx: &mut Ctx, events: &std::vec::Vec<Event>, layout: &ui::layout:
         };
         match event {
             Event::PointerDown {
-                f32_1: px,
-                f32_2: py,
-                u8_1: _,
+                x: px,
+                y: py,
+                button: _,
             } => {
                 let target = hit_test(layout, root, *px, *py);
                 if let Some(t) = target {
@@ -266,18 +266,18 @@ pub fn replay(ctx: &mut Ctx, events: &std::vec::Vec<Event>, layout: &ui::layout:
                 }
             },
             Event::PointerUp {
-                f32_1: _,
-                f32_2: _,
-                u8_1: _,
+                x: _,
+                y: _,
+                button: _,
             } => ctx.release_capture(),
             Event::KeyDown {
-                u32_1: key,
+                key: key,
                 modifiers: _,
             } => if *key == 9u32 {
                 ctx.focus_next()
             },
             Event::KeyUp {
-                u32_1: _,
+                key: _,
                 modifiers: _,
             } => (),
             Event::TextInput(_) => (),
@@ -287,18 +287,18 @@ pub fn replay(ctx: &mut Ctx, events: &std::vec::Vec<Event>, layout: &ui::layout:
             Event::FocusGained => (),
             Event::FocusLost => ctx.blur(),
             Event::PointerMove {
-                f32_1: _,
-                f32_2: _,
+                x: _,
+                y: _,
             } => (),
             Event::Wheel {
-                f32_1: _,
-                f32_2: _,
-                f32_3: _,
-                f32_4: _,
+                x: _,
+                y: _,
+                dx: _,
+                dy: _,
             } => (),
             Event::Resize {
-                f32_1: _,
-                f32_2: _,
+                w: _,
+                h: _,
             } => (),
             Event::DPIChange(_) => (),
             Event::Quit => (),
@@ -311,37 +311,37 @@ pub fn replay(ctx: &mut Ctx, events: &std::vec::Vec<Event>, layout: &ui::layout:
 pub fn route(ctx: &Ctx, layout: &ui::layout::Tree, _tree: &ui::tree::Tree, root: usize, event: &Event, x: f32, y: f32) -> Option<usize> {
     match event {
         Event::PointerMove {
-            f32_1: px,
-            f32_2: py,
+            x: px,
+            y: py,
         } => match ctx.capture {
             Some(cap) => Some(cap),
             None => hit_test(layout, root, *px, *py),
         },
         Event::PointerDown {
-            f32_1: px,
-            f32_2: py,
-            u8_1: _,
+            x: px,
+            y: py,
+            button: _,
         } => hit_test(layout, root, *px, *py),
         Event::PointerUp {
-            f32_1: px,
-            f32_2: py,
-            u8_1: _,
+            x: px,
+            y: py,
+            button: _,
         } => match ctx.capture {
             Some(cap) => Some(cap),
             None => hit_test(layout, root, *px, *py),
         },
         Event::Wheel {
-            f32_1: _,
-            f32_2: _,
-            f32_3: _,
-            f32_4: _,
+            x: _,
+            y: _,
+            dx: _,
+            dy: _,
         } => hit_test(layout, root, x, y),
         Event::KeyDown {
-            u32_1: _,
+            key: _,
             modifiers: _,
         } => ctx.focus,
         Event::KeyUp {
-            u32_1: _,
+            key: _,
             modifiers: _,
         } => ctx.focus,
         Event::TextInput(_) => ctx.focus,
@@ -354,8 +354,8 @@ pub fn route(ctx: &Ctx, layout: &ui::layout::Tree, _tree: &ui::tree::Tree, root:
         },
         Event::FocusLost => None,
         Event::Resize {
-            f32_1: _,
-            f32_2: _,
+            w: _,
+            h: _,
         } => None,
         Event::DPIChange(_) => None,
         Event::Quit => None,

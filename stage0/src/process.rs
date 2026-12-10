@@ -126,8 +126,8 @@ impl Interp {
         // 親の環境は基本の組だけを渡す (段 2a の EF13。sysrt.c・VM と同じ表)。env_clear は基本の組も消す。
         c.env_clear();
         if !spec.clear {
-            let win: &[&str] = if cfg!(windows) { crate::effects::CHILD_ENV_WINDOWS } else { &[] };
-            for k in crate::effects::CHILD_ENV_BASE.iter().chain(win) {
+            let win: &[&str] = if cfg!(windows) { crate::child_env::CHILD_ENV_WINDOWS } else { &[] };
+            for k in crate::child_env::CHILD_ENV_BASE.iter().chain(win) {
                 if let Some(v) = std::env::var_os(k) {
                     c.env(k, v);
                 }

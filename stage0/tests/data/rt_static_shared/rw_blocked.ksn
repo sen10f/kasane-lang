@@ -16,10 +16,7 @@ fn t.go() -> () uses [alloc, thread] panics may
                     core.check.eq(*g.get(), 0u64)
                 },
             )
-            let worker = match spawned {
-                Ok(h) => h
-                Err(_e) => core.panic.panic("spawn failed")
-            }
+            let worker = spawned
             let g2 = t.L.read()
             core.check.eq(*g2.get(), 0u64)
             worker.join()

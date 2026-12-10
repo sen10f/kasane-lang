@@ -33,10 +33,10 @@ const parse.err.E_UNEXPECTED_END: u32 = 15u32 pub
 enum parse.err.Error derive [Debug, Clone, Copy, PartialEq, From] pub
     Alloc(alloc.alloc.AllocError)
     Syntax {
-        usize_1: usize
-        usize_2: usize
-        u32_1: u32
-        u32_2: u32
+        line: usize
+        pos: usize
+        code: u32
+        want: u32
     }
 end parse.err.Error
 

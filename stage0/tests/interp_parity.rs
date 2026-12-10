@@ -1,6 +1,8 @@
 //! インタプリタをネイティブの挙動に合わせる試験 (設計_インタプリタ一致.md)。
 //! 段 1: `core.mem.drop` した所有する値を、借用越しに読んだら panic (終了コード 101) になる。
 //! 検査器の穴 (借用検査は通ってしまう形) は、隠しの `KSN_SKIP_BORROW_DIAGS=1` で E30xx を外して走らせる。
+//! 基準は木走査ではなく、期待値 (各試験の assert) と参照実行器 kir_exec (隠しの `KSN_REF_ENGINE=kir_exec`。信頼の変換 5.6) で、
+//! VM の結果を kir_exec と期待値の両方に照らす。
 //! 隠しの切り替えは配布ビルドでは効かない (2026-11-21): `cargo test --release --features test-hooks --test interp_parity` で回す。
 #![cfg(feature = "test-hooks")]
 
@@ -10,17 +12,38 @@ mod common;
 
 use common::*;
 
+/// 参照実行器 kir_exec で入口を走らせる (VM の `run_entry` と同じ出力・終了コードの形)。
+fn run_ref(dir: &std::path::Path) -> std::process::Output {
+    run_with_env(&["run", "--engine=vm"], dir, &[("KSN_REF_ENGINE", "kir_exec")])
+}
+
+/// VM の結果 (既定の `run`) を kir_exec の結果と照らして返す。終了コードと標準出力が違えば落ちる。
+fn run_vm_vs_ref(dir: &std::path::Path) -> std::process::Output {
+    let o = run(&["run"], dir);
+    let r = run_ref(dir);
+    // VM が下ろせない形 (木走査へ退避する入力) は kir_exec も下ろせない。比べる相手が無いので照合しない。
+    if text(&r.stderr).contains("vm engine skipped") {
+        return o;
+    }
+    assert_eq!((r.status.code(), text(&r.stdout)), (o.status.code(), text(&o.stdout)), "kir_exec: {}\nvm: {}", text(&r.stderr), text(&o.stderr));
+    o
+}
+
 fn run_skipping_borrowck(name: &str, src: &str) -> (Option<i32>, String, String) {
     let t = Tmp::new(name, src);
-    let o = run_with_env(&["run", "--engine=tree"], &t.0, &[("KSN_SKIP_BORROW_DIAGS", "1")]);
+    let o = run_with_env(&["run", "--engine=vm"], &t.0, &[("KSN_SKIP_BORROW_DIAGS", "1"), ("KSN_REF_ENGINE", "kir_exec")]);
     (o.status.code(), text(&o.stdout), text(&o.stderr))
 }
 
 fn assert_dead_read(name: &str, src: &str) {
     let (code, out, err) = run_skipping_borrowck(name, src);
-    assert_eq!(code, Some(101), "stdout: {} stderr: {}", out, err);
-    assert!(err.contains("use after free"), "{}", err);
-    // 同じ試験を既定の実行系でも (木走査と同じ安全網)。既定は VM で、VM に下ろせない形は理由を出して木走査へ退避する
+    // 参照実行器 kir_exec は解放済みの領域の読みを「不正なメモリアクセス」の内部エラー (終了コード 3) で止める
+    // (VM の panic `use after free` (101) と同じ「死んだ値を読ませない」の別の形)。どちらかで止まれば基準を満たす。
+    // kir_exec にも下ろせない形 (b4・for_binding の 2 件) は比べる相手が無いので、下の既定の実行系の確かめだけに任せる。
+    let unlowerable = err.contains("vm engine skipped");
+    let trapped = unlowerable || (code == Some(101) && err.contains("use after free")) || (code == Some(3) && err.contains("不正なメモリアクセス"));
+    assert!(trapped, "kir_exec code: {:?} stdout: {} stderr: {}", code, out, err);
+    // 同じ試験を既定の実行系でも (参照実行器 kir_exec と同じ安全網)。既定は VM で、VM に下ろせない形は理由を出して木走査へ退避する
     // (`--engine=vm` は退避せずに失敗するので、下ろせない入力ではこの試験の意味にならない)。
     let t = Tmp::new(&format!("{}_vm", name), src);
     let o = run_with_env(&["run"], &t.0, &[("KSN_SKIP_BORROW_DIAGS", "1")]);
@@ -191,7 +214,7 @@ fn dead_marks_do_not_touch_live_values() {
 end t.main
 "#;
     let t = Tmp::new("par_live", src);
-    let o = run(&["run"], &t.0);
+    let o = run_vm_vs_ref(&t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     assert_eq!(text(&o.stdout), "abc\nabc\nok\n");
 }
@@ -216,7 +239,7 @@ end t.main
 fn ref_bind_writes_through_iflet_mut_ref_bind_mismatch() {
     // 段 2: 参照越しの分解の束縛は欄への参照 (ネイティブと同じ。`*v = ..` が元の値へ書ける)
     let t = Tmp::new("par_iflet_mut_ref_bind_mismatch", REFBIND_IFLET_MUT_REF_BIND_MISMATCH);
-    let o = run(&["run"], &t.0);
+    let o = run_vm_vs_ref(&t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     assert_eq!(text(&o.stdout).trim(), "iflet_mut ok");
 }
@@ -242,7 +265,7 @@ end t.main
 fn ref_bind_writes_through_fp_match_assign_probe() {
     // 段 2: 参照越しの分解の束縛は欄への参照 (ネイティブと同じ。`*v = ..` が元の値へ書ける)
     let t = Tmp::new("par_fp_match_assign_probe", REFBIND_FP_MATCH_ASSIGN_PROBE);
-    let o = run(&["run"], &t.0);
+    let o = run_vm_vs_ref(&t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     assert_eq!(text(&o.stdout).trim(), "match_assign ok");
 }
@@ -278,7 +301,7 @@ end t.main
 fn ref_bind_writes_through_fp_enum_variant_like() {
     // 段 2: 参照越しの分解の束縛は欄への参照 (ネイティブと同じ。`*v = ..` が元の値へ書ける)
     let t = Tmp::new("par_fp_enum_variant_like", REFBIND_FP_ENUM_VARIANT_LIKE);
-    let o = run(&["run"], &t.0);
+    let o = run_vm_vs_ref(&t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     assert_eq!(text(&o.stdout).trim(), "enum_variant ok");
 }
@@ -347,7 +370,7 @@ end t.tup
 fn ref_bind_writes_through_refbind() {
     // 段 2: 参照越しの分解の束縛は欄への参照 (ネイティブと同じ。`*v = ..` が元の値へ書ける)
     let t = Tmp::new("par_refbind", REFBIND_REFBIND);
-    let o = run(&["run"], &t.0);
+    let o = run_vm_vs_ref(&t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     assert_eq!(text(&o.stdout).trim(), "refbind ok");
 }
@@ -415,7 +438,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
 end t.main
 "#;
     let t = Tmp::new("par_scope_live", src);
-    let o = run(&["run"], &t.0);
+    let o = run_vm_vs_ref(&t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     assert_eq!(text(&o.stdout), "kept\narm\nmoved\nok\n");
 }

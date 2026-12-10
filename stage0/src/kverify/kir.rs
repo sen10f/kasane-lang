@@ -1244,12 +1244,11 @@ pub struct Block {
     pub term: Term,
 }
 
-/// 定数・static の初期化式を下ろした関数の鍵の接頭辞 (`ksn.const.<名前>`)。初期化式は検査で評価済み
-/// (panic なら E4024) なので、panics never の関数からの呼び出しを検証で免除する。状態を読みうる初期化式
-/// (呼び出しを含み、スカラー・&str 以外の static がある) は `const_val` が下ろさないので、検査の評価は実行時と同じ。
+/// 定数・static の初期化式を評価のために下ろした関数の鍵の接頭辞 (`ksn.const.<名前>`。const_eval.rs が kir_exec で評価するだけで、
+/// 出力の KIR には残らない。スカラーの const は評価した値の `Const` 命令になり、`ksn.const.*` の呼び出しも検証の免除も無い)。
 pub const CONST_FN: &str = "ksn.const.";
 /// static の場所を初期化して番地を返す関数の鍵の接頭辞 (`ksn.static.<名前>`。kir_lower_static.rs)。初期化式は検査で評価済みなので、
-/// `ksn.const.` と同じく panic と効果の包含の検証を免除する。
+/// panic と効果の包含の検証を免除する (名前による免除。static の場所の初期化を Const の値に替えるまで残す)。
 pub const STATIC_FN: &str = "ksn.static.";
 
 /// 関数の出どころ (信頼の変換 2.2 の 2)。信頼の印を名前の接頭辞ではなくこの属性で持つための土台 (F3a。検証は `rt` を公理の表・生成の補助の表と組で引く、F3d)。
@@ -1889,7 +1888,7 @@ fn fmt_float_const(ty: Ty, bits: i128) -> String {
     }
 }
 
-pub(crate) fn fmt_inst(i: &Inst) -> String {
+pub fn fmt_inst(i: &Inst) -> String {
     let body = match &i.op {
         Op::Const(v) => {
             let lit = match i.ty {
@@ -2139,7 +2138,7 @@ pub fn print_module(m: &Module) -> String {
         s.push_str(&format!("gen {}\n", k));
     }
     for (leaf, items) in &m.scope {
-        s.push_str(&format!("scope {} {}\n", leaf, serde_json::to_string(items).unwrap_or_default()));
+        s.push_str(&format!("scope {} {}\n", leaf, json_strings(items)));
     }
     for (k, why) in &m.unlowered {
         s.push_str(&format!("unlowered {} {}\n", k, why));
@@ -2830,6 +2829,110 @@ fn parse_term(line_no: usize, text: &str) -> Result<Term, String> {
     Err(perr(line_no, format!("終端命令 {} が不明", text)))
 }
 
+/// 文字列の配列の JSON (空白なし。`serde_json::to_string` と同じ書き方: `"` `\\` と制御文字だけ逃がす)。クレートを依存なしに保つための自前の書き手。
+fn json_strings(items: &[String]) -> String {
+    let mut s = String::from("[");
+    for (i, it) in items.iter().enumerate() {
+        if i > 0 {
+            s.push(',');
+        }
+        s.push('"');
+        for c in it.chars() {
+            match c {
+                '"' => s.push_str("\\\""),
+                '\\' => s.push_str("\\\\"),
+                '\u{8}' => s.push_str("\\b"),
+                '\u{c}' => s.push_str("\\f"),
+                '\n' => s.push_str("\\n"),
+                '\r' => s.push_str("\\r"),
+                '\t' => s.push_str("\\t"),
+                c if (c as u32) < 0x20 => s.push_str(&format!("\\u{:04x}", c as u32)),
+                c => s.push(c),
+            }
+        }
+        s.push('"');
+    }
+    s.push(']');
+    s
+}
+
+/// `json_strings` の読み手。JSON の文字列の配列だけを受ける (前後と要素の間の空白・`\/`・`\uXXXX` (サロゲート対を含む) も受ける。`serde_json::from_str` と同じ範囲)。
+fn parse_json_strings(t: &str) -> Option<Vec<String>> {
+    let mut it = t.chars().peekable();
+    let ws = |it: &mut std::iter::Peekable<std::str::Chars>| {
+        while matches!(it.peek(), Some(' ' | '\t' | '\n' | '\r')) {
+            it.next();
+        }
+    };
+    let hex4 = |it: &mut std::iter::Peekable<std::str::Chars>| -> Option<u32> {
+        let mut v = 0;
+        for _ in 0..4 {
+            v = v * 16 + it.next()?.to_digit(16)?;
+        }
+        Some(v)
+    };
+    ws(&mut it);
+    if it.next()? != '[' {
+        return None;
+    }
+    let mut out = vec![];
+    ws(&mut it);
+    if it.peek() == Some(&']') {
+        it.next();
+    } else {
+        loop {
+            ws(&mut it);
+            if it.next()? != '"' {
+                return None;
+            }
+            let mut s = String::new();
+            loop {
+                match it.next()? {
+                    '"' => break,
+                    '\\' => match it.next()? {
+                        '"' => s.push('"'),
+                        '\\' => s.push('\\'),
+                        '/' => s.push('/'),
+                        'b' => s.push('\u{8}'),
+                        'f' => s.push('\u{c}'),
+                        'n' => s.push('\n'),
+                        'r' => s.push('\r'),
+                        't' => s.push('\t'),
+                        'u' => {
+                            let hi = hex4(&mut it)?;
+                            let cp = if (0xD800..0xDC00).contains(&hi) {
+                                if (it.next()?, it.next()?) != ('\\', 'u') {
+                                    return None;
+                                }
+                                let lo = hex4(&mut it)?;
+                                if !(0xDC00..0xE000).contains(&lo) {
+                                    return None;
+                                }
+                                0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00)
+                            } else {
+                                hi
+                            };
+                            s.push(char::from_u32(cp)?);
+                        }
+                        _ => return None,
+                    },
+                    c if (c as u32) < 0x20 => return None,
+                    c => s.push(c),
+                }
+            }
+            out.push(s);
+            ws(&mut it);
+            match it.next()? {
+                ',' => {}
+                ']' => break,
+                _ => return None,
+            }
+        }
+    }
+    ws(&mut it);
+    it.next().is_none().then_some(out)
+}
+
 /// `kir 1` のモジュールを読む。版が違えば拒否する。
 pub fn parse_module(src: &str) -> Result<Module, String> {
     let lines: Vec<(usize, &str)> = src
@@ -2873,7 +2976,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
     while let Some(&(n, l)) = it.peek() {
         let Some(r) = l.strip_prefix("scope ") else { break };
         let (leaf, items) = r.split_once(' ').ok_or_else(|| perr(n, "scope の行が scope <葉> <配列> の形でない"))?;
-        scope.push((leaf.to_string(), serde_json::from_str(items).map_err(|_| perr(n, "scope の項目が文字列の JSON の配列でない"))?));
+        scope.push((leaf.to_string(), parse_json_strings(items).ok_or_else(|| perr(n, "scope の項目が文字列の JSON の配列でない"))?));
         it.next();
     }
     // 下ろせなかった関数 (`unlowered <鍵> <理由>`。鍵の順で重複なし。理由は 1 行で空でない)。
@@ -3159,11 +3262,11 @@ fn parse_agg_decl(line_no: usize, text: &str, k: usize) -> Result<AggDef, String
 // ---------------------------------------------------------------- 検証
 
 /// バイト記憶 (`mem.load` / `mem.store`) で読み書きできる型: 整数・浮動小数・bool・ptr (集成体・参照・Option は持たない)。
-pub(crate) fn memable(t: Ty) -> bool {
+pub fn memable(t: Ty) -> bool {
     t.is_int() || t.is_float() || matches!(t, Ty::Bool) || t.is_ptr()
 }
 
-pub(crate) fn operands(op: &Op) -> Vec<VId> {
+pub fn operands(op: &Op) -> Vec<VId> {
     match op {
         Op::Const(_) | Op::Alloca | Op::FrameBytes { .. } | Op::StaticBytes(_) | Op::GlobalBytes { .. } => vec![],
         Op::PtrAdd { p, off } => vec![*p, *off],
@@ -3260,8 +3363,7 @@ pub fn float_to_int_ok(src: Ty, dst: Ty) -> bool {
 }
 
 /// 記憶域の命令を全部使う関数 (確保・格納・読み出し・再確保・解放・境界検査・フレームの領域・静的な領域)。
-#[cfg(test)]
-pub(crate) const MEM_TEXT: &str = "kir 1
+pub const MEM_TEXT: &str = "kir 1
 
 fn t.mem key=t.mem uses=[alloc] panics=may stack=- ret=u64
   b0():

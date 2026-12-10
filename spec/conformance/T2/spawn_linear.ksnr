@@ -1,0 +1,28 @@
+#[linear]
+pub struct L {
+    n: u64,
+}
+
+impl L {
+    fn close(self) -> u64 {
+        let L {
+            n: n,
+        } = self;
+        n
+    }
+}
+
+fn main() -> Result<(), std::io::Error> {
+    let l = L {
+        n: 7u64,
+    };
+    let handle = std::thread::spawn(
+        std::alloc::SYSTEM,
+        move || -> u64 {
+            l.close()
+        },
+    );
+    core::check::eq(handle.join(), 7u64);
+    std::io::print_line("closed")?;
+    Ok(())
+}

@@ -39,6 +39,20 @@ r = subprocess.run(['cargo', 'check', '--release', '--no-default-features', '--b
                    env=dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, 'stage0', 'target', 'nodef')))
 step('stage0: cargo check --no-default-features', r.returncode == 0, r.stderr[-800:])
 
+# 0b. 参照実行器 kir_exec の入口 (隠しの KSN_REF_ENGINE=kir_exec は feature `test-hooks` の ksn だけで効く)。信頼の変換 5.6 の基準
+#     (適合試験の脚・engine_compare・fuzz3 が `--ref-ksn` で使う)。target は 2a と同じ `target/hooks`。
+r = subprocess.run(['cargo', 'build', '--release', '--features', 'test-hooks'], cwd=os.path.join(ROOT, 'stage0'), capture_output=True, text=True,
+                   encoding='utf-8', errors='replace', env=dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, 'stage0', 'target', 'hooks')))
+step('stage0: cargo build --features test-hooks (kir_exec の入口)', r.returncode == 0, r.stderr[-500:])
+_ksn_ref = os.path.join(ROOT, 'stage0', 'target', 'hooks', 'release', 'ksn' + ('.exe' if os.name == 'nt' else ''))
+# 0c. 検算器 (別クレート ksn-verify) が ksn と切り離して単独でビルドでき、行数が決定 39 の上限に収まること (段 5)
+r = subprocess.run(['cargo', 'check', '--release', '-p', 'ksn-verify'], cwd=os.path.join(ROOT, 'stage0'),
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+step('stage0: cargo check -p ksn-verify (依存なしの別クレート)', r.returncode == 0, r.stderr[-800:])
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'kverify_lines.py')],
+                   capture_output=True, text=True, encoding='utf-8')
+step('tests/kverify_lines.py (検算器の行数 <= 1 万行)', r.returncode == 0, r.stdout[-800:])
+
 # 1. 仕様の機械検証
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'spec', 'tools', 'check_all.py')],
                    capture_output=True, text=True, encoding='utf-8')
@@ -86,10 +100,10 @@ r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'term_stat
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
 step('term stats: G13 の total の割合が tests/term_baseline.json を下回らない', r.returncode == 0, r.stdout + r.stderr)
 
-# 9c. 段 3 の const の評価の照合: 木走査と kir_exec の初期化式の値がコーパス全体で食い違わない (E9066 が 0)。
+# 9c. const の初期化式の評価 (kir_exec): コーパス全体で extern・unsafe・std.process に届く初期化式が 0。
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'const_stats.py')],
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
-step('const stats: const の初期化式の評価が木走査と KIR で食い違わない (E9066 が 0)', r.returncode == 0, r.stdout + r.stderr)
+step('const stats: const の初期化式が extern・unsafe・std.process に届かない (拒んだ件数が 0)', r.returncode == 0, r.stdout + r.stderr)
 
 # 10. ネイティブになった割合 (速い段。cargo test より先に回す、2026-11-23)。
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'native_ratio.py')],
@@ -101,39 +115,39 @@ if r.returncode == 0:
         if ln.startswith('note: '):
             print('     ' + ln)
 
-# 9b. 適合試験 (spec/conformance): 意味の基準の規則ごとの期待値を VM とネイティブ (release) で照らす (段 1c の CT)。
-r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'conformance.py'), '--ksn', _ksn, '--jobs', '8'],
+# 9b. 適合試験 (spec/conformance): 意味の基準の規則ごとの期待値を VM とネイティブ (release) と参照実行器 kir_exec で照らす (段 1c の CT・信頼の変換 5.6)。
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'conformance.py'), '--ksn', _ksn, '--ref-ksn', _ksn_ref, '--jobs', '8'],
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
-step('tests/conformance.py (spec/conformance, vm + native)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
+step('tests/conformance.py (spec/conformance, kir_exec + vm + native)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
 
-# 10a. 木走査と VM の一致と、VM から木走査への退避の上限 (tests/vm_fallback_floor.json)。退避が増えたら・新しい理由で
+# 10a. 参照実行器 kir_exec と VM・ネイティブ (build・release・属性なし) の一致と、VM から木走査への退避の上限 (tests/vm_fallback_floor.json)。退避が増えたら・新しい理由で
 #      退避したら失敗 (意味の一本化。黙って退避が増えるのを止める)。
-r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'engine_compare.py'), '--ksn', _ksn, '--jobs', '8',
-                    '--floor', os.path.join(ROOT, 'tests', 'vm_fallback_floor.json')],
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'engine_compare.py'), '--ksn', _ksn, '--ref-ksn', _ksn_ref, '--jobs', '8',
+                    '--legs', 'build,release,noattr', '--floor', os.path.join(ROOT, 'tests', 'vm_fallback_floor.json')],
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
-step('tests/engine_compare.py --floor (tree == vm, fallback floor)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
+step('tests/engine_compare.py --floor (kir_exec == vm == build/release/noattr, fallback floor)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
 for ln in r.stdout.splitlines():
     if ln.startswith('note: '):
         print('     ' + ln)
 
-# 10a'. 木走査・VM・ネイティブの差分ファジング (tools/fuzz/fuzz3.py) を種を固定して 80 本。食い違いがあれば失敗。
+# 10a'. 参照実行器 kir_exec・VM・ネイティブ (build・release・属性なし) の差分ファジング (tools/fuzz/fuzz3.py) を種を固定して 80 本。食い違いがあれば失敗。
 #      shortcut: rawptr の領域は外す (総称の `*mut T` で木走査が落ちる・ネイティブがピンの幅を検査しない、の既知の差がある)。
 #      その 2 つを直すか仕様で決めたら足す。
 _fz = tempfile.mkdtemp(prefix='fuzz3_smoke_')
 try:
-    r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'fuzz', 'fuzz3.py'), '--ksn', _ksn, '--seed', '7', '--count', '80',
+    r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'fuzz', 'fuzz3.py'), '--ksn', _ksn, '--ref-ksn', _ksn_ref, '--legs', 'build,noattr', '--seed', '7', '--count', '80',
                         '--jobs', '8', '--keep-going', '--min-tries', '40', '--out', _fz,
                         '--areas', 'arrays,closures,droporder,generics,payloads,refs,statics'],
                        capture_output=True, text=True, encoding='utf-8', errors='replace')
 finally:
     shutil.rmtree(_fz, ignore_errors=True)
-step('tools/fuzz/fuzz3.py (tree == vm == native, 80 programs)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
+step('tools/fuzz/fuzz3.py (kir_exec == vm == native == build == noattr, 80 programs)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
 
 # 10a''. 同じ fuzz3 を --never で 100 本 (段 1b の FZ)。main を panics never にして check を通ったものが 101 で終われば失敗。
 #       3 つの実行系まで走った本数が 5 本を下回っても失敗 (検査の退行で網に何も掛からなくなったのを見落とさない。今は 8 本)。
 _fz = tempfile.mkdtemp(prefix='fuzz3_never_')
 try:
-    r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'fuzz', 'fuzz3.py'), '--ksn', _ksn, '--seed', '7', '--count', '100',
+    r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'fuzz', 'fuzz3.py'), '--ksn', _ksn, '--ref-ksn', _ksn_ref, '--seed', '7', '--count', '100',
                         '--jobs', '8', '--keep-going', '--min-tries', '40', '--out', _fz, '--never', '--min-ran', '5',
                         '--areas', 'arrays,closures,droporder,generics,payloads,refs,statics'],
                        capture_output=True, text=True, encoding='utf-8', errors='replace')

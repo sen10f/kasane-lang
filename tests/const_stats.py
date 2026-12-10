@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""段 3 の const の評価の照合 (設計_信頼の変換.md 5.5 の 1、stage0/src/const_xcheck.rs) を全コーパスで数える。
+"""const・static の初期化式の評価 (kir_exec。設計_信頼の変換.md 5.5 の 2、stage0/src/const_eval.rs) を全コーパスで数える。
 使い方: python3 tests/const_stats.py
 
 対象の群は tests/term_stats.py と同じ (apps/・examples/・ui/・selfhost/ の下の全パッケージと、E1 の課題の参照解)。
-`KSN_CONST_STATS=1` のとき検査器が stderr に出す `CONSTX same=.. mismatch=.. agg=.. outside=.. unlowered=.. limit=..` を
-群ごとに足し、照らせなかった初期化式 (`CONSTX- 名前 理由`) の理由を種類ごとに数える。食い違い (E9066) が 1 件でもあれば 1 で終わる。
+`KSN_CONST_STATS=1` のとき検査器が stderr に出す `CONSTX scalar=.. agg=.. rejected=.. unlowered=.. failed=..` を
+群ごとに足し、評価できなかった・拒んだ初期化式 (`CONSTX- 名前 理由`) の理由を種類ごとに数える。拒んだもの (extern・unsafe・std.process に届く。E4024) が 1 件でもあれば 1 で終わる。
 前提: `cd stage0 && cargo build --release` 済み。実行体は環境変数 KSN で変えられる。
 """
 import os
@@ -17,7 +17,7 @@ import term_stats as ts  # noqa: E402
 
 ENV = dict(ts.ENV, KSN_CONST_STATS='1')
 del ENV['KSN_TERM_STATS']
-KEYS = ['same', 'mismatch', 'agg', 'outside', 'unlowered', 'limit']
+KEYS = ['scalar', 'agg', 'rejected', 'unlowered', 'failed']
 
 
 def run(cwd, tot, why):
@@ -33,11 +33,8 @@ def run(cwd, tot, why):
                 tot[k] += int(n)
         elif ln.startswith('CONSTX- '):
             f = ln.split(' ', 3)
-            kind = f[2].rstrip(':') + (' ' + f[3].split(' ')[0] if len(f) > 3 and f[2] == 'outside:' else '')
+            kind = f[2].rstrip(':') + (' ' + f[3].split(' ')[0] if len(f) > 3 and f[2] == 'rejected:' else '')
             why[kind] = why.get(kind, 0) + 1
-    if 'E9066' in r.stdout + r.stderr:
-        print(f'const stats: {cwd} で食い違い (E9066):')
-        print((r.stdout + r.stderr)[-1500:])
 
 
 def main():
@@ -62,7 +59,7 @@ def main():
         else:
             for d in ts.uf.packages(g):
                 run(d, tot, why)
-        bad += tot['mismatch']
+        bad += tot['rejected']
         print(f"const: {g}: " + ' '.join(f'{k} {tot[k]}' for k in KEYS) + ('; 照らせなかった理由: ' + ', '.join(f'{k} {n}' for k, n in sorted(why.items())) if why else ''))
     return 1 if bad else 0
 

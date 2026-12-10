@@ -4225,6 +4225,8 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         .map(|b| Block { params: b.params, insts: b.insts, term: b.term.unwrap_or(Term::Unreachable) })
         .collect();
     finish(&mut blocks, std::mem::take(&mut child.coll.allocas));
+    // デバッガ: クロージャの本体 (spawn・block_on の閉包を含む) にも行と局所変数の表を置く。
+    super::record_lines(&key, &lw.def.file, std::mem::take(&mut child.line_of), std::mem::take(&mut child.dbg_evs), std::mem::take(&mut child.dbg_cols), &child.coll.kinds);
     KEY_EFF.with(|k| k.borrow_mut().insert(key.clone(), (lw.def.uses.clone(), lw.def.panics.as_deref() != Some("never"))));
     let func = Func {
         fqn: key.clone(),

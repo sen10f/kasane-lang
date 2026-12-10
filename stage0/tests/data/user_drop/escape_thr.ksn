@@ -44,8 +44,5 @@ fn t.start(lg: *mut u64) -> std.thread.JoinHandle<u64, std.alloc.System> uses [a
             f()
         },
     )
-    match spawned {
-        Ok(handle) => handle
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    spawned
 end t.start
