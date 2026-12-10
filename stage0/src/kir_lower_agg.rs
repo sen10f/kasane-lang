@@ -513,7 +513,7 @@ impl AggTab {
     /// 要素の型 `elem` を型つきの列にできるか (スカラーの整数・浮動小数・bool と、大きさのある構造体・タプル・列挙と `Option`。配列の要素は置き場ごとに幅が違うので型なし)。
     pub fn typable_elem(&self, elem: Ty) -> bool {
         match elem {
-            Ty::Agg(i) => !matches!(self.defs[i as usize].kind, AggKind::Array(..)) && size_of(&self.defs, elem) > 0,
+            Ty::Agg(i) => !matches!(self.defs[i as usize].kind, AggKind::Array(..)) && !is_fat_name(&self.defs[i as usize].name) && size_of(&self.defs, elem) > 0,
             Ty::Opt(_) => true,
             _ => elem.is_int() || elem.is_float() || elem == Ty::Bool,
         }

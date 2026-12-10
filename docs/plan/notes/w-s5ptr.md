@@ -380,21 +380,21 @@ DENY=true で fast を回したときの E9073 の失敗試験数: 131 → 134 (
 | | 失敗した試験 | バイナリ |
 |---|---|---|
 | 開始 (a019cc8d + dev。前回の「27」は数え漏れで、vm_lower_* 系・fmt_fix・kir_indirect_call が入っていなかった) | 61 | 29 |
-| bref (Option<&スカラー>・Option<&&str>)・fat を要素にできる型・スカラーの Box.new を補助へ | 48 | 23 |
+| bref (Option<&スカラー>・Option<&&str>)・スカラーの Box.new を補助へ (fat を要素にする案は戻した) | 54 | 26 |
 
-ui_parity (lock 待ち。直さない) は 48 に含む。fast に入らない slow の試験 (kir_lower3 の `kir` コマンドなど) も DENY=true では落ちる (Box<String> の確保が利用者の関数に残る)。
+ui_parity (lock 待ち。直さない) は 54 に含む。fast に入らない slow の試験 (kir_lower3 の `kir` コマンドなど) も DENY=true では落ちる (Box<String> の確保が利用者の関数に残る)。
 
 ### 直した形 (検算器は変更なし。既存の規則で通る)
 
 1. `Option<&mut スカラー>`・`Option<&&str>` の `bref` を `bref#N` (番地の欄 `ptr#One(T)`) にした (`bref_for`・`bref_to`)。arena・stdlib_gaps・kir_map_kasane・vm_lower_refs・vm_lower_mono・kir_native_gaps3 が 0 になった (前回の (c))。
-2. `typable_elem` から fat を外し、`bref_to` に fat を許した (配列の配列・`&[[u8;3];3]` の外側の枠が fat の列になり、`t.main` の側の ptr.add<-frame が型つきになった)。
+2. (試して戻した) `typable_elem` に fat を許すと `&[[u8;3];3]` の引数の型 (`fat<?>`) と局所の配列の配列 (`fat<fat>`) が食い違い、検算の型の誤りになる (vm_lower_arrays・kir_m4_lowering)。引数側も fat にそろえる必要があるので戻した。`bref_to` が fat を許すのは残した (`&&str`)。
 3. スカラーの `Box<u32>` などの `Box.new` は `ksn.box.new.<T>` (origin = rt) へ出し、箱の ptr の欄を `ptr#One(スカラー)` にした (`typable_box_elem` にスカラーを足した)。
 
 ### 試して戻した形
 
 - `&String`・`&Vec<スカラー>` のタプル・構造体の欄を `hdr_ptr` (型つき) にする案は、欄から取り出した値に `len` などのメソッドが付かなくなり (種類の結び付けが ptr 型を前提にしている) ネイティブへ下ろせなくなったので戻した。HashMap の `iter()` の `(k, v)` (kir_string_keys・kir_native_gaps7) が残る。
 
-### 残り (23 バイナリ。形と、設計上の理由)
+### 残り (26 バイナリ。形と、設計上の理由)
 
 | 形 | 試験 | 理由・次の手 |
 |---|---|---|
