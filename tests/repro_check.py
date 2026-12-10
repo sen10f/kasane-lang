@@ -98,7 +98,7 @@ def cmd_ksn(a):
             if subprocess.run(["git", "-C", repo, "worktree", "add", "--detach", wt, a.rev]).returncode != 0:
                 return 2
             wts.append(wt)
-            flags = f"--remap-path-prefix={wt}=/ksn-src --remap-path-prefix={cargo_home()}=/cargo --remap-path-prefix={os.path.expanduser('~/.rustup')}=/rustup"
+            flags = f"--remap-path-prefix={wt}=/ksn-src --remap-path-prefix={cargo_home()}=/cargo --remap-path-prefix={os.path.expanduser('~/.rustup')}=/rustup" + (" " + a.rustflags if a.rustflags else "")
             env = dict(os.environ, CARGO_TARGET_DIR=tgt, RUSTFLAGS=flags, CARGO_BUILD_JOBS=str(e["jobs"]))
             env.update({k: v for k, v in e.items() if k != "jobs"})
             if a.target_dir:
@@ -132,6 +132,7 @@ def main():
     k.add_argument("--repo", default=ROOT)
     k.add_argument("--rev", default="HEAD")
     k.add_argument("--target-dir", help="2 本とも同じ CARGO_TARGET_DIR で順に作る (間に cargo clean --release)")
+    k.add_argument("--rustflags", default="", help="RUSTFLAGS に足す旗 (RUSTFLAGS は ~/.cargo/config.toml の rustflags を置き換えるので、リンカの旗などをここへ)")
     k.add_argument("--keep", help="実行体の写しを置く場所 (不一致の調べ用)")
     k.add_argument("--jobs", type=int, default=4, help="A の cargo 並列数 (B は 1 少ない)")
     k.add_argument("--cargo-args", nargs=argparse.REMAINDER, default=[], help="cargo build の追加の引数 (例: --no-default-features)")
