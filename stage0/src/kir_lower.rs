@@ -993,7 +993,11 @@ impl<'a> Lw<'a> {
                     let fat = self.emit(Ty::Agg(ai), Op::Load(v));
                     self.emit(Ty::Ptr, Op::Field { a: fat, off: 0 })
                 }
-                _ => self.coerce_fn(v, ret),
+                _ => {
+                    // 配列を返す: 本体の値 (`{ptr, len}`、領域は関数のフレーム) をいま読んで値にする (戻ると領域は無くなる)。
+                    let v = self.fat_to_array(v, ret);
+                    self.coerce_fn(v, ret)
+                }
             };
             if self.vty(v) != ret {
                 return Err(format!("本体の値の型が戻り値の型と合わない ({} / {})", self.name_ty_dbg(self.vty(v)), self.name_ty_dbg(ret)));
@@ -2115,6 +2119,8 @@ impl<'a> Lw<'a> {
             (cd.name.clone(), HashMap::new())
         };
         let gn = mono::tnames(cd);
+        // 呼び先の型の中の const パラメータ (`[u8; M]`) の長さを、この呼び出しの束縛で読む。
+        let _cs = crate::types::ConstScope::new(mono::const_map(&tmap));
         let mut pts = vec![];
         for (_, t) in &cd.params {
             match coll::sig_ty(self, &mono::subst_ty(&from_v(t, &gn), &tmap)) {
