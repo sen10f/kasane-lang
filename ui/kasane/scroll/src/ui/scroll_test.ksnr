@@ -112,9 +112,9 @@ fn kinetic_clamped_at_edge_stays() {
         s.oy = 500.0f32;
         let mut vx = 0.0f32;
         let mut vy = 1200.0f32;
-        let mut i = 0usize;
-        while i < 200usize {
-            i = i.wrapping_add(1usize);
+        let mut i = core::num::Wrapping::new(0usize);
+        while i.get() < 200usize {
+            i = i + core::num::Wrapping::new(1usize);
             let (moved, nvx, nvy) = s.tick(vx, vy);
             vx = nvx;
             vy = nvy;
@@ -136,10 +136,10 @@ fn kinetic_decays_and_stops() {
         let mut moved = 0usize;
         let mut i = 0usize;
         while i < 200usize {
-            i = i.wrapping_add(1usize);
+            i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get();
             let (ox, _oy) = ctx.offset();
             if ox > prev {
-                moved = moved.wrapping_add(1usize)
+                moved = (core::num::Wrapping::new(moved) + core::num::Wrapping::new(1usize)).get()
             }
             prev = ox;
             let (m, nvx, nvy) = ctx.tick(vx, vy);
@@ -151,7 +151,7 @@ fn kinetic_decays_and_stops() {
         }
         let (ox, _oy) = ctx.offset();
         core::check::eq(vx, 0.0f32);
-        core::check::eq(moved, i.wrapping_sub(1usize));
+        core::check::eq(moved, (core::num::Wrapping::new(i) - core::num::Wrapping::new(1usize)).get());
         core::check::eq(i, 74usize);
         core::check::eq(ox > 179.0f32, true);
         core::check::eq(ox < 181.0f32, true)
@@ -164,7 +164,7 @@ fn kinetic_small_stops_quickly() {
         let mut vy = 0.0f32;
         let mut i = 0usize;
         while i < 20usize {
-            i = i.wrapping_add(1usize);
+            i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get();
             let (m, nvx, nvy) = ctx.tick(vx, vy);
             vx = nvx;
             vy = nvy;
@@ -183,7 +183,7 @@ fn kinetic_vertical_axis_ignores_x() {
         let mut vy = 0.0f32;
         let mut i = 0usize;
         while i < 200usize {
-            i = i.wrapping_add(1usize);
+            i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get();
             let (m, nvx, nvy) = ctx.tick(vx, vy);
             vx = nvx;
             vy = nvy;

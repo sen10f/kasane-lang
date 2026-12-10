@@ -46,7 +46,7 @@ fn stress_src(batches: usize, per: usize) -> String {
     let n = (batches * per) as u64;
     STRESS
         .replace("core.iter.range(0usize, 1000usize)", &format!("core.iter.range(0usize, {}usize)", batches))
-        .replace("b.wrapping_mul(100usize)", &format!("b.wrapping_mul({}usize)", per))
+        .replace("(core.num.Wrapping.new(b) * core.num.Wrapping.new(100usize)).get()", &format!("(core.num.Wrapping.new(b) * core.num.Wrapping.new({}usize)).get()", per))
         .replace("t.batch(base, 100usize)", &format!("t.batch(base, {}usize)", per))
         .replace("5_000_050_000usize", &format!("{}usize", n * (n + 1) / 2))
 }

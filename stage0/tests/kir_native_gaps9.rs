@@ -32,7 +32,7 @@ fn with_string_clear() {
         let n = s.as_str().len()
         s.clear()
         let m = s.len()
-        n.wrapping_add(m)
+        (core.num.Wrapping.new(n) + core.num.Wrapping.new(m)).get()
     }
 end t.go
 

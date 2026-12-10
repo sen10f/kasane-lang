@@ -40,8 +40,10 @@ fn btreemap_iter_is_in_key_order() {
             sorted = false
         }
         prev = *k
-        keys = keys.wrapping_mul(10u32).wrapping_add(*v)
-        count = count.wrapping_add(1usize)
+        let w2 = core.num.Wrapping.new(keys) * core.num.Wrapping.new(10u32)
+        let w1 = (w2 + core.num.Wrapping.new(*v)).get()
+        keys = w1
+        count = (core.num.Wrapping.new(count) + core.num.Wrapping.new(1usize)).get()
     }
     core.check.eq(sorted, true)
     core.check.eq(keys, 1235u32)
@@ -64,17 +66,17 @@ fn btreemap_range_is_half_open_and_first_last() {
     core.mem.drop(b.insert(5u32, 50u32))
     let mut s = 0u32
     for (_k, v) in b.range(&2u32, &5u32) {
-        s = s.wrapping_add(*v)
+        s = (core.num.Wrapping.new(s) + core.num.Wrapping.new(*v)).get()
     }
     core.check.eq(s, 50u32)
     let mut all = 0u32
     for (_k, v) in b.range(&0u32, &100u32) {
-        all = all.wrapping_add(*v)
+        all = (core.num.Wrapping.new(all) + core.num.Wrapping.new(*v)).get()
     }
     core.check.eq(all, 110u32)
     let mut none = 0usize
     for (_k, _v) in b.range(&6u32, &9u32) {
-        none = none.wrapping_add(1usize)
+        none = (core.num.Wrapping.new(none) + core.num.Wrapping.new(1usize)).get()
     }
     core.check.eq(none, 0usize)
     match b.first() {
@@ -116,7 +118,7 @@ fn hashset_u32_insert_contains_remove_len() {
     core.check.eq(s.is_empty(), false)
     let mut n = 0usize
     for _x in s.iter() {
-        n = n.wrapping_add(1usize)
+        n = (core.num.Wrapping.new(n) + core.num.Wrapping.new(1usize)).get()
     }
     core.check.eq(n, 1usize)
 "#,
@@ -142,7 +144,7 @@ fn hashset_string_elements_use_str_forms() {
     core.check.eq(s.len(), 1usize)
     let mut n = 0usize
     for _k in s.iter() {
-        n = n.wrapping_add(1usize)
+        n = (core.num.Wrapping.new(n) + core.num.Wrapping.new(1usize)).get()
     }
     core.check.eq(n, 1usize)
 "#,

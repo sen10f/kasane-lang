@@ -139,7 +139,7 @@ pub fn create_dir_all(path: &str) -> Result<(), std::io::Error> {
                 make_dir_if_absent(prefix, at_end)?
             }
         }
-        i = i.wrapping_add(1usize)
+        i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
     }
     Ok(())
 }
@@ -158,7 +158,7 @@ fn create_temp_raw(template: &mut [u8]) -> Result<File, std::io::Error> {
         },
         Err(_) => return Err(invalid()),
     };
-    let rl = h.to.wrapping_sub(h.from);
+    let rl = (core::num::Wrapping::new(h.to) - core::num::Wrapping::new(h.from)).get();
     if rl >= h.len {
         return Err(invalid())
     }
@@ -170,12 +170,16 @@ fn create_temp_raw(template: &mut [u8]) -> Result<File, std::io::Error> {
     core::mem::drop(d.close());
     let tl = template.len();
     let mut k = 0usize;
-    while k < tl && template.get(tl.wrapping_sub(k).wrapping_sub(1usize)) != Some(&b'/') {
-        k = k + 1usize
+    let mut p = (core::num::Wrapping::new(tl) - core::num::Wrapping::new(1usize)).get();
+    while k < tl && template.get(p) != Some(&b'/') {
+        k = k + 1usize;
+        p = (core::num::Wrapping::new(p) - core::num::Wrapping::new(1usize)).get()
     }
     if k <= h.len {
-        if let Some(src) = buf.sub(h.len.wrapping_sub(k), h.len) {
-            if let Some(dst) = template.sub_mut(tl.wrapping_sub(k), tl) {
+        let w152 = (core::num::Wrapping::new(h.len) - core::num::Wrapping::new(k)).get();
+        if let Some(src) = buf.sub(w152, h.len) {
+            let w153 = (core::num::Wrapping::new(tl) - core::num::Wrapping::new(k)).get();
+            if let Some(dst) = template.sub_mut(w153, tl) {
                 core::mem::drop(dst.copy_from(src))
             }
         }
@@ -371,7 +375,7 @@ pub fn read_dir(path: &str) -> Result<std::vec::Vec<DirEntry>, std::io::Error> {
             },
             Err(_) => return Err(oom()),
         }
-        i = j.wrapping_add(1usize)
+        i = (core::num::Wrapping::new(j) + core::num::Wrapping::new(1usize)).get()
     }
     Ok(out)
 }
@@ -410,7 +414,7 @@ fn read_to_end_limited_raw(file: &mut File, max: usize) -> Result<std::vec::Vec<
     let mut one = [0u8; 1];
     loop {
         let len = out.len();
-        let gap = max.wrapping_sub(len);
+        let gap = (core::num::Wrapping::new(max) - core::num::Wrapping::new(len)).get();
         if gap >= 4096usize {
             let n = file.read(&mut chunk)?;
             if n == 0usize {
@@ -551,9 +555,9 @@ fn scope_norm(path: &str, buf: &mut [u8]) -> Result<usize, std::io::Error> {
                 Some(k) => k,
                 None => return Err(invalid()),
             };
-            s = i.wrapping_add(1usize)
+            s = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
         }
-        i = i.wrapping_add(1usize)
+        i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
     }
     Ok(n)
 }
@@ -613,8 +617,8 @@ fn scope_push(buf: &mut [u8], n: usize, c: &[u8]) -> Option<usize> {
         },
         None => return None,
     }
-    let start = n.wrapping_add(1usize);
-    let stop = start.wrapping_add(cl);
+    let start = (core::num::Wrapping::new(n) + core::num::Wrapping::new(1usize)).get();
+    let stop = (core::num::Wrapping::new(start) + core::num::Wrapping::new(cl)).get();
     if stop < start {
         return None
     }
@@ -630,7 +634,7 @@ fn scope_push(buf: &mut [u8], n: usize, c: &[u8]) -> Option<usize> {
 #[uses()]
 #[panics(never)]
 fn scope_rel(buf: &[u8], h: ScopeHit) -> Result<&str, std::io::Error> {
-    let rl = h.to.wrapping_sub(h.from);
+    let rl = (core::num::Wrapping::new(h.to) - core::num::Wrapping::new(h.from)).get();
     if rl >= h.len {
         return Ok("")
     }
@@ -659,9 +663,9 @@ fn scope_root(norm: &[u8], write: bool) -> Option<ScopeHit> {
     let mut s = 0usize;
     for i in core::iter::range(0usize, total) {
         if t.get(i) == Some(&b'\n') {
-            let from = s.wrapping_add(1usize);
+            let from = (core::num::Wrapping::new(s) + core::num::Wrapping::new(1usize)).get();
             if t.get(s) == Some(&tag) && i >= from {
-                let rl = i.wrapping_sub(from);
+                let rl = (core::num::Wrapping::new(i) - core::num::Wrapping::new(from)).get();
                 if rl <= n && (matches!(best, None) || rl > best_len) {
                     if let Some(root) = t.sub(from, i) {
                         if let Some(head) = norm.sub(0usize, rl) {
@@ -678,7 +682,7 @@ fn scope_root(norm: &[u8], write: bool) -> Option<ScopeHit> {
                     }
                 }
             }
-            s = i.wrapping_add(1usize)
+            s = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
         }
     }
     best

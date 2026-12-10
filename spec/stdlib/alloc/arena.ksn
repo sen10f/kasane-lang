@@ -69,7 +69,7 @@ fn alloc.arena.Arena.insert[T, A: alloc.alloc.Allocator](self: &mut alloc.arena.
             })
         }
         self.free = free_head
-        self.live = self.live.wrapping_add(1usize)
+        self.live = (core.num.Wrapping.new(self.live) + core.num.Wrapping.new(1usize)).get()
         match self.slots.get_mut(index) {
             Some(slot) => {
                 let fresh = alloc.arena.Slot.Taken {
@@ -88,7 +88,8 @@ fn alloc.arena.Arena.insert[T, A: alloc.alloc.Allocator](self: &mut alloc.arena.
         }
     } else {
         if self.slots.len() >= self.slots.cap() {
-            let want = self.slots.cap().wrapping_mul(2usize).wrapping_add(4usize)
+            let w70 = core.num.Wrapping.new(self.slots.cap())
+            let want = (w70 * core.num.Wrapping.new(2usize) + core.num.Wrapping.new(4usize)).get()
             match self.slots.grow(want) {
                 Ok(_grown) => {
                 }
@@ -100,8 +101,9 @@ fn alloc.arena.Arena.insert[T, A: alloc.alloc.Allocator](self: &mut alloc.arena.
             value: value
         }) {
             Ok(_done) => {
-                let index = self.slots.len().wrapping_sub(1usize)
-                self.live = self.live.wrapping_add(1usize)
+                let w79 = core.num.Wrapping.new(self.slots.len())
+                let index = (w79 - core.num.Wrapping.new(1usize)).get()
+                self.live = (core.num.Wrapping.new(self.live) + core.num.Wrapping.new(1usize)).get()
                 Ok(alloc.arena.Handle {
                     index: index
                     generation: 0u32
@@ -152,9 +154,9 @@ fn alloc.arena.Arena.remove[T, A: alloc.alloc.Allocator](self: &mut alloc.arena.
     if generation != h.generation {
         return None
     }
-    let bumped = generation.wrapping_add(1u32)
+    let bumped = (core.num.Wrapping.new(generation) + core.num.Wrapping.new(1u32)).get()
     self.free = h.index
-    self.live = self.live.wrapping_sub(1usize)
+    self.live = (core.num.Wrapping.new(self.live) - core.num.Wrapping.new(1usize)).get()
     match self.slots.get_mut(h.index) {
         Some(slot) => {
             let past = core.mem.replace(slot, alloc.arena.Slot.Free {

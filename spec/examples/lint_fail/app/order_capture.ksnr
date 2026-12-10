@@ -1,0 +1,6 @@
+pub fn f(a: i32, b: i32) -> i32 {
+    let g = move |x: i32| -> i32 {
+        (core::num::Wrapping::new(x) + core::num::Wrapping::new(a) + core::num::Wrapping::new(b)).get()
+    };
+    g(1i32)
+}

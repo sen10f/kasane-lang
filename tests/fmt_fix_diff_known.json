@@ -1,8 +1,4 @@
 {
-  "all|diag/E0020c.ksn|run": {
-    "diff": "run 1 'ine(s) differ, first at line 3): run `ksn fmt`\\n   |     while true {\\n   |     ^\\n' '' -> 0 '' ''",
-    "why": "`while true` を fmt が `loop` に直すので KIR が違う。fix の前は E0020 で `ksn run` が走らないので実行で比べられない (意味は同じ)"
-  },
   "all|diag/E0041.ksn|codes": {
     "diff": "[] -> ['E4001']",
     "why": "noweaken では fix が E4001 の直し (呼び出し元の uses を広げる) を当てないので、致命の字句の誤り (E0041) に隠れていた E4001 が fix の後に残り、その関数が下ろせない (正しい判定が現れるだけ。広げるのは `ksn fix --weaken`)"
@@ -18,14 +14,6 @@
   "all|diag/E0045.ksn|unsupported": {
     "diff": "未対応 0 -> 1",
     "why": "fix が複合代入 (E0045、字句の段の致命) を展開すると、隠れていた E4004 が出る (正しい判定が現れるだけ)。致命の誤りのある KIR の未対応の数は比べられない"
-  },
-  "all|diag/E0055.ksn|codes": {
-    "diff": "[] -> ['E2062']",
-    "why": "fmt が 100 文字を超える行を括り出すと、致命の E0055 に隠れていた E2062 が出る (正しい判定が現れるだけ)"
-  },
-  "all|unsound/move_fnonce_called_in_loop.ksn|codes": {
-    "diff": "['E3002'] -> ['E2053', 'E3002']",
-    "why": "fmt が型注釈の別名 (`alloc.string.String`) を正規の名前にすると、注釈が冗長になり E2053 が出る (もう 1 回 fix を当てると消える。意味は変わらない)"
   },
   "all|unsound/move_fnonce_called_twice.ksn|codes": {
     "diff": "['E3002'] -> ['E2053', 'E3002']",
@@ -47,10 +35,6 @@
     "diff": "['E1102', 'E2044'] -> ['E1102']",
     "why": "E2001 の直し (`std.vec.Vec.new()`) で、同じ呼び出しの型が決まらない E2044 も消える (同じ原因の後追いの診断)"
   },
-  "off|diag/E0020c.ksn|run": {
-    "diff": "run 1 'ine(s) differ, first at line 3): run `ksn fmt`\\n   |     while true {\\n   |     ^\\n' '' -> 0 '' ''",
-    "why": "`while true` を fmt が `loop` に直すので KIR が違う。fix の前は E0020 で `ksn run` が走らないので実行で比べられない (意味は同じ)"
-  },
   "off|diag/E0041.ksn|codes": {
     "diff": "[] -> ['E4001']",
     "why": "noweaken では fix が E4001 の直し (呼び出し元の uses を広げる) を当てないので、致命の字句の誤り (E0041) に隠れていた E4001 が fix の後に残り、その関数が下ろせない (正しい判定が現れるだけ。広げるのは `ksn fix --weaken`)"
@@ -66,14 +50,6 @@
   "off|diag/E0045.ksn|unsupported": {
     "diff": "未対応 0 -> 1",
     "why": "fix が複合代入 (E0045、字句の段の致命) を展開すると、隠れていた E4004 が出る (正しい判定が現れるだけ)。致命の誤りのある KIR の未対応の数は比べられない"
-  },
-  "off|diag/E0055.ksn|codes": {
-    "diff": "[] -> ['E2062']",
-    "why": "fmt が 100 文字を超える行を括り出すと、致命の E0055 に隠れていた E2062 が出る (正しい判定が現れるだけ)"
-  },
-  "off|unsound/move_fnonce_called_in_loop.ksn|codes": {
-    "diff": "['E3002'] -> ['E2053', 'E3002']",
-    "why": "fmt が型注釈の別名 (`alloc.string.String`) を正規の名前にすると、注釈が冗長になり E2053 が出る (もう 1 回 fix を当てると消える。意味は変わらない)"
   },
   "off|unsound/move_fnonce_called_twice.ksn|codes": {
     "diff": "['E3002'] -> ['E2053', 'E3002']",

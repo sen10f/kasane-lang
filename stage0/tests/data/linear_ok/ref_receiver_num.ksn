@@ -18,14 +18,18 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
 end t.main
 
 fn t.shared(state: &u32) -> u32 uses [] panics never
-    state.wrapping_shr(1u32).wrapping_add(state.min(5u32)).wrapping_add(state.saturating_sub(1u32))
+    let v21 = core.num.Wrapping.new(*state)
+    let v21a = v21 >> 1u32
+    let v21b = v21a + core.num.Wrapping.new(state.min(5u32))
+    let w21 = (core.num.Saturating.new(*state) - core.num.Saturating.new(1u32)).get()
+    (v21b + core.num.Wrapping.new(w21)).get()
 end t.shared
 
 fn t.step(state: &mut u32) -> u32 uses [] panics never
-    let a = state.wrapping_shr(3u32)
-    let b = state.wrapping_shl(2u32)
-    let c = state.saturating_add(4_000_000_000u32)
-    let d = state.saturating_sub(7u32)
+    let a = (core.num.Wrapping.new(*state) >> 3u32).get()
+    let b = (core.num.Wrapping.new(*state) << 2u32).get()
+    let c = (core.num.Saturating.new(*state) + core.num.Saturating.new(4_000_000_000u32)).get()
+    let d = (core.num.Saturating.new(*state) - core.num.Saturating.new(7u32)).get()
     let e = state.min(9u32)
     let f = state.max(9u32)
     let g = match state.checked_add(3u32) {
@@ -48,7 +52,15 @@ fn t.step(state: &mut u32) -> u32 uses [] panics never
         Some(v) => v
         None => 0u32
     }
-    let m = a.wrapping_add(b).wrapping_add(c).wrapping_add(d).wrapping_add(e)
-    let n = m.wrapping_add(f).wrapping_add(g).wrapping_add(h)
-    n.wrapping_add(i).wrapping_add(j).wrapping_add(k)
+    let v54 = core.num.Wrapping.new(a)
+    let v54a = v54 + core.num.Wrapping.new(b)
+    let v54b = v54a + core.num.Wrapping.new(c)
+    let v54c = v54b + core.num.Wrapping.new(d)
+    let m = (v54c + core.num.Wrapping.new(e)).get()
+    let v59 = core.num.Wrapping.new(m)
+    let v59a = v59 + core.num.Wrapping.new(f)
+    let v59b = v59a + core.num.Wrapping.new(g)
+    let n = (v59b + core.num.Wrapping.new(h)).get()
+    let v63 = core.num.Wrapping.new(n)
+    (v63 + core.num.Wrapping.new(i) + core.num.Wrapping.new(j) + core.num.Wrapping.new(k)).get()
 end t.step

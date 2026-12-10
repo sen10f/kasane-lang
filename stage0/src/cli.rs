@@ -2274,12 +2274,40 @@ fn stdlib_loaded() -> Loaded {
 }
 
 /// `ksn check-stdlib [--json]` (隠し機能): 標準ライブラリの本体の診断を出す。標準ライブラリを書き換えたあとの回帰確認用。
-fn cmd_check_stdlib(json: bool) -> i32 {
+fn cmd_check_stdlib(json: bool, fix: bool) -> i32 {
     let mut rep = Report::new(json);
     if let Err(e) = full_check_loaded(stdlib_loaded(), &mut rep, false, false) {
         rep.add(&e.code, &e.msg, None, 1, 1, true);
     }
     attach_fixes(&mut rep.items);
+    // `--fix`: 診断の直しを 1 回分だけ標準ライブラリのソースに当てる (書き換えのたびに回して不動点にする。リポジトリの spec/stdlib を直すときの道具)。
+    if fix {
+        let mut by_file: HashMap<String, Vec<crate::fixes::Fix>> = HashMap::new();
+        for it in &rep.items {
+            for f in &it.fix {
+                by_file.entry(f.file.clone()).or_default().push(f.clone());
+            }
+        }
+        // 溢れないと証明できる `wrapping_*` (E4037) は、先に素の `+` / `-` にする。
+        let proven = crate::arith_proof::wrap_fixes();
+        if !proven.is_empty() {
+            by_file.clear();
+            for f in proven {
+                by_file.entry(f.file.clone()).or_default().push(f);
+            }
+        }
+        let mut applied = 0;
+        for (file, fixes) in by_file {
+            let text = fs::read_to_string(&file).unwrap_or_default();
+            let (new, n) = crate::fixes::apply(&text, &fixes);
+            if n > 0 && new != text {
+                fs::write(&file, new).unwrap();
+                applied += n;
+            }
+        }
+        println!("applied {} fix(es)", applied);
+        return 0;
+    }
     rep.flush();
     if rep.fatal() { 1 } else { 0 }
 }
@@ -2655,7 +2683,9 @@ fn cmd_fix(weaken: bool) -> i32 {
         }
         // 位置が重なる直し (リテラルの型の接尾辞など) と同じ回に当てると文面が壊れるので、ほかの直しが無い回にだけ当てる。
         // `KSN_FIX_ONLY=E4037` は、この `+` / `-` への書き換え (E4037 の直し) だけを当てる。
-        if only.as_ref().map_or(true, |o| o.iter().any(|c| c == "E4037")) && by_file.is_empty() {
+        // 決定 29: 素の整数の `wrapping_*` (E2090) を `Wrapping<T>` に直す前に、溢れないと証明できる所 (E4037) を素の `+` / `-` にする。
+        if only.as_ref().map_or(true, |o| o.iter().any(|c| c == "E4037")) && (by_file.is_empty() || (only.is_none() && !wrap_fixes.is_empty())) {
+            by_file.clear();
             for f in wrap_fixes {
                 by_file.entry(f.file.clone()).or_default().push(f);
             }
@@ -7799,7 +7829,7 @@ pub fn main_cli(args: Vec<String>) -> i32 {
                 1
             }
         },
-        "check-stdlib" => cmd_check_stdlib(rest.iter().any(|a| a == "--json")),
+        "check-stdlib" => cmd_check_stdlib(rest.iter().any(|a| a == "--json"), rest.iter().any(|a| a == "--fix")),
         "run" => cmd_run(&rest),
         "test" => cmd_test(&rest),
         "get" => cmd_get(&rest),

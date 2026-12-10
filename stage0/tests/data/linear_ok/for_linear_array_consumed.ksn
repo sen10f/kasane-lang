@@ -3,11 +3,11 @@ type t.Res linear
 end t.Res
 
 fn t.all(a: [t.Res; 2]) -> u32 uses [] panics never
-    let mut n = 0u32
+    let mut n = core.num.Wrapping.new(0u32)
     for r in a {
-        n = n.wrapping_add(t.close(r))
+        n = n + core.num.Wrapping.new(t.close(r))
     }
-    n
+    n.get()
 end t.all
 
 fn t.close(r: t.Res) -> u32 uses [] panics never

@@ -86,7 +86,8 @@ fn lower.opt.const_value(env: &types.env.Env, c: &mut lower.cx.Cx, item: usize, 
 end lower.opt.const_value
 
 fn lower.opt.ctor(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, src: &[u8], n: parse.ast.Node, t: usize, item: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub
-    let owner = types.infer.item_owner(env, item).wrapping_sub(1usize)
+    let v89 = core.num.Wrapping.new(types.infer.item_owner(env, item))
+    let owner = (v89 - core.num.Wrapping.new(1usize)).get()
     let k = lower.opt.kind(env, owner)
     let fq = lower.tyk.item_fqn(env, item)
     let vname = lower.expr.last_seg(fq.as_str())
@@ -295,7 +296,7 @@ fn lower.opt.kind(env: &types.env.Env, item: usize) -> usize uses [alloc] panics
 end lower.opt.kind
 
 fn lower.opt.local_val(env: &types.env.Env, c: &mut lower.cx.Cx, k: usize, t: usize) -> Result<usize, resolve.Failure> uses [alloc] panics may pub
-    let v = lower.cx.get_val(c, k).wrapping_sub(1usize)
+    let v = (core.num.Wrapping.new(lower.cx.get_val(c, k)) - core.num.Wrapping.new(1usize)).get()
     if lower.cx.is_slot(c, k) {
         if lower.vec.is_hdr(env, c, t) {
             return lower.vec.load_hdr(env, c, v, t, !c.s.peek)
@@ -316,10 +317,8 @@ fn lower.opt.nested(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.P, s
     let kv = lower.cx.def(c, "i32", lower.cx.cat2("const.i32 ", lower.cx.dec(vidx)?.as_str())?.as_str())?
     let mut cur = lower.cx.def(c, "bool", lower.cx.cat2("icmp.eq.i32 ", lower.expr.two(tgi, kv)?.as_str())?.as_str())?
     let mut vbase = 0usize
-    let mut q = 0usize
-    while q < vidx {
+    for q in core.iter.range(0usize, vidx) {
         vbase = vbase + lower.tyk.at(lay.vlens.as_slice(), q)
-        q = q + 1usize
     }
     for i in core.iter.range(0usize, resolve.ast.count(p, sp.c)) {
         let sub = resolve.ast.item(p, sp.c, i)
@@ -650,7 +649,8 @@ fn lower.opt.two_op(op: &str, a: usize, b: usize) -> Result<std.string.String, r
 end lower.opt.two_op
 
 fn lower.opt.unit_variant(env: &types.env.Env, c: &mut lower.cx.Cx, item: usize, t: usize) -> Result<lower.cx.R, resolve.Failure> uses [alloc] panics may pub
-    let owner = types.infer.item_owner(env, item).wrapping_sub(1usize)
+    let v653 = core.num.Wrapping.new(types.infer.item_owner(env, item))
+    let owner = (v653 - core.num.Wrapping.new(1usize)).get()
     if lower.opt.kind(env, owner) != 0usize {
         lower.cx.fail(c, "Option / Result の変種の値 (未対応)")?
         return lower.expr.dummy(c, t)
@@ -713,9 +713,11 @@ fn lower.opt.user_method(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur
             lower.own.emit(c, loc - 1usize, "own.use ")?
         }
         if lower.cx.is_slot(c, loc - 1usize) && self_ref && hdr_recv {
-            recv = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)
+            let v716 = core.num.Wrapping.new(lower.cx.get_val(c, loc - 1usize))
+            recv = (v716 - core.num.Wrapping.new(1usize)).get()
         } else if lower.cx.is_slot(c, loc - 1usize) && self_ref {
-            let slot = lower.cx.get_val(c, loc - 1usize).wrapping_sub(1usize)
+            let v718 = core.num.Wrapping.new(lower.cx.get_val(c, loc - 1usize))
+            let slot = (v718 - core.num.Wrapping.new(1usize)).get()
             let inner_t = types.ty.strip(&c.ar, bt)
             let st0 = lower.tyk.text(env, c, inner_t)?
             let st = lower.opt.refty(sdn.m, st0.as_str())?

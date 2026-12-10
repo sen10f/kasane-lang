@@ -113,146 +113,7 @@ fn kir_unwrap_on_option_of_borrowed_owning_elem_is_refused_with_a_reason() {
     assert!(text(&k.stderr).contains("unwrap は段階 1 の対象外"), "{}", text(&k.stderr));
 }
 
-const KIR_LETGET_FNS: &str = "type t.Item
-    name: alloc.string.String<std.alloc.System>
-    v: u32
-end t.Item
-
-fn t.names(n: u32) -> alloc.vec.Vec<alloc.string.String<std.alloc.System>, std.alloc.System> uses [alloc] panics never
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut i = 0u32
-    while i < n {
-        let mut s = alloc.string.String.new(std.alloc.SYSTEM)
-        core.mem.drop(s.push_str(\"abc\"))
-        core.mem.drop(v.push(s))
-        i = i + 1u32
-    }
-    v
-end t.names
-
-fn t.items(n: u32) -> alloc.vec.Vec<t.Item, std.alloc.System> uses [alloc] panics never
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut i = 0u32
-    while i < n {
-        let mut s = alloc.string.String.new(std.alloc.SYSTEM)
-        core.mem.drop(s.push_str(\"ab\"))
-        core.mem.drop(v.push(t.Item { name: s, v: i }))
-        i = i + 1u32
-    }
-    v
-end t.items
-
-fn t.let_get(n: u32, i: usize) -> usize uses [alloc] panics never
-    let v = t.names(n)
-    let g = v.get(i)
-    match g {
-        Some(s) => s.len()
-        None => 99usize
-    }
-end t.let_get
-
-fn t.let_is_some(n: u32, i: usize) -> u32 uses [alloc] panics never
-    let v = t.names(n)
-    let g = v.get(i)
-    let mut r = 0u32
-    if g.is_some() {
-        r = r.wrapping_add(1u32)
-    }
-    if g.is_none() {
-        r = r.wrapping_add(10u32)
-    }
-    r
-end t.let_is_some
-
-fn t.let_item(n: u32, i: usize) -> usize uses [alloc] panics never
-    let v = t.items(n)
-    let g = v.get(i)
-    match g {
-        Some(it) => it.name.len().wrapping_add(usize.from_u32(it.v))
-        None => 99usize
-    }
-end t.let_item
-
-fn t.let_struct_pat(n: u32, i: usize) -> u32 uses [alloc] panics never
-    let v = t.items(n)
-    let g = v.get(i)
-    match g {
-        Some(t.Item { name: _, v: x }) => *x
-        None => 99u32
-    }
-end t.let_struct_pat
-
-fn t.find(v: &alloc.vec.Vec<alloc.string.String<std.alloc.System>, std.alloc.System>, i: usize) -> Option<&alloc.string.String<std.alloc.System>> uses [] panics never
-    v.get(i)
-end t.find
-
-fn t.find_item(v: &alloc.vec.Vec<t.Item, std.alloc.System>, i: usize) -> Option<&t.Item> uses [] panics never
-    v.get(i)
-end t.find_item
-
-fn t.first(v: &alloc.vec.Vec<alloc.string.String<std.alloc.System>, std.alloc.System>) -> Option<&alloc.string.String<std.alloc.System>> uses [] panics may
-    if v.len() == 0usize {
-        None
-    } else {
-        Some(&v[0usize])
-    }
-end t.first
-
-fn t.len_of(g: Option<&alloc.string.String<std.alloc.System>>) -> usize uses [] panics never
-    match g {
-        Some(s) => s.len()
-        None => 77usize
-    }
-end t.len_of
-
-fn t.via_fn(n: u32, i: usize) -> usize uses [alloc] panics never
-    let v = t.names(n)
-    match t.find(&v, i) {
-        Some(s) => s.len()
-        None => 99usize
-    }
-end t.via_fn
-
-fn t.via_let_fn(n: u32, i: usize) -> usize uses [alloc] panics never
-    let v = t.names(n)
-    let g = t.find(&v, i)
-    let a = t.len_of(g)
-    a.wrapping_add(t.len_of(t.find(&v, i)))
-end t.via_let_fn
-
-fn t.via_item(n: u32, i: usize) -> u32 uses [alloc] panics never
-    let v = t.items(n)
-    let g = t.find_item(&v, i)
-    match g {
-        Some(it) => it.v
-        None => 99u32
-    }
-end t.via_item
-
-fn t.via_first(n: u32) -> usize uses [alloc] panics may
-    let v = t.names(n)
-    t.len_of(t.first(&v))
-end t.via_first
-
-fn t.in_loop(n: u32) -> usize uses [alloc] panics never
-    let v = t.names(n)
-    let mut total = 0usize
-    let mut i = 0usize
-    while i < 6usize {
-        let g = v.get(i)
-        match g {
-            Some(s) => {
-                total = total.wrapping_add(s.len())
-            }
-            None => {
-                total = total.wrapping_add(100usize)
-            }
-        }
-        i = i + 1usize
-    }
-    total
-end t.in_loop
-";
+const KIR_LETGET_FNS: &str = "type t.Item\n    name: std.string.String\n    v: u32\nend t.Item\n\nfn t.find(v: &std.vec.Vec<std.string.String>, i: usize) -> Option<&std.string.String> uses [] panics never\n    v.get(i)\nend t.find\n\nfn t.find_item(v: &std.vec.Vec<t.Item>, i: usize) -> Option<&t.Item> uses [] panics never\n    v.get(i)\nend t.find_item\n\nfn t.first(v: &std.vec.Vec<std.string.String>) -> Option<&std.string.String> uses [] panics may\n    if v.is_empty() {\n        None\n    } else {\n        Some(&v[0usize])\n    }\nend t.first\n\nfn t.in_loop(n: u32) -> usize uses [alloc] panics never\n    let v = t.names(n)\n    let mut total = core.num.Wrapping.new(0usize)\n    let mut i = 0usize\n    while i < 6usize {\n        let g = v.get(i)\n        match g {\n            Some(s) => {\n                total = total + core.num.Wrapping.new(s.len())\n            }\n            None => {\n                total = total + core.num.Wrapping.new(100usize)\n            }\n        }\n        i = i + 1usize\n    }\n    total.get()\nend t.in_loop\n\nfn t.items(n: u32) -> std.vec.Vec<t.Item> uses [alloc] panics never\n    let mut v = std.vec.Vec.new()\n    let mut i = 0u32\n    while i < n {\n        let mut s = std.string.String.new()\n        core.mem.drop(s.push_str(\"ab\"))\n        core.mem.drop(v.push(t.Item {\n            name: s\n            v: i\n        }))\n        i = i + 1u32\n    }\n    v\nend t.items\n\nfn t.len_of(g: Option<&std.string.String>) -> usize uses [] panics never\n    match g {\n        Some(s) => s.len()\n        None => 77usize\n    }\nend t.len_of\n\nfn t.let_get(n: u32, i: usize) -> usize uses [alloc] panics never\n    let v = t.names(n)\n    let g = v.get(i)\n    match g {\n        Some(s) => s.len()\n        None => 99usize\n    }\nend t.let_get\n\nfn t.let_is_some(n: u32, i: usize) -> u32 uses [alloc] panics never\n    let v = t.names(n)\n    let g = v.get(i)\n    let mut r = core.num.Wrapping.new(0u32)\n    if g.is_some() {\n        r = r + core.num.Wrapping.new(1u32)\n    }\n    if g.is_none() {\n        r = r + core.num.Wrapping.new(10u32)\n    }\n    r.get()\nend t.let_is_some\n\nfn t.let_item(n: u32, i: usize) -> usize uses [alloc] panics never\n    let v = t.items(n)\n    let g = v.get(i)\n    match g {\n        Some(it) => {\n            let w4 = core.num.Wrapping.new(it.name.len())\n            (w4 + core.num.Wrapping.new(usize.from_u32(it.v))).get()\n        }\n        None => 99usize\n    }\nend t.let_item\n\nfn t.let_struct_pat(n: u32, i: usize) -> u32 uses [alloc] panics never\n    let v = t.items(n)\n    let g = v.get(i)\n    match g {\n        Some(t.Item {\n            name: _\n            v: x\n        }) => *x\n        None => 99u32\n    }\nend t.let_struct_pat\n\nfn t.names(n: u32) -> std.vec.Vec<std.string.String> uses [alloc] panics never\n    let mut v = std.vec.Vec.new()\n    let mut i = 0u32\n    while i < n {\n        let mut s = std.string.String.new()\n        core.mem.drop(s.push_str(\"abc\"))\n        core.mem.drop(v.push(s))\n        i = i + 1u32\n    }\n    v\nend t.names\n\nfn t.via_first(n: u32) -> usize uses [alloc] panics may\n    let v = t.names(n)\n    t.len_of(t.first(&v))\nend t.via_first\n\nfn t.via_fn(n: u32, i: usize) -> usize uses [alloc] panics never\n    let v = t.names(n)\n    match t.find(&v, i) {\n        Some(s) => s.len()\n        None => 99usize\n    }\nend t.via_fn\n\nfn t.via_item(n: u32, i: usize) -> u32 uses [alloc] panics never\n    let v = t.items(n)\n    let g = t.find_item(&v, i)\n    match g {\n        Some(it) => it.v\n        None => 99u32\n    }\nend t.via_item\n\nfn t.via_let_fn(n: u32, i: usize) -> usize uses [alloc] panics never\n    let v = t.names(n)\n    let g = t.find(&v, i)\n    let a = t.len_of(g)\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(t.len_of(t.find(&v, i)))).get()\nend t.via_let_fn\n";
 
 #[test]
 fn kir_let_get_of_owning_elems_matches_tree_walker() {
@@ -294,158 +155,7 @@ fn kir_let_get_of_owning_elems_matches_tree_walker() {
     }
 }
 
-const KIR_BORROW_FNS: &str = "type t.Item
-    name: alloc.string.String<std.alloc.System>
-    v: u32
-end t.Item
-
-fn t.word() -> alloc.string.String<std.alloc.System> uses [alloc] panics never
-    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
-    core.mem.drop(s.push_str(\"abc\"))
-    s
-end t.word
-
-fn t.names(n: u32) -> alloc.vec.Vec<alloc.string.String<std.alloc.System>, std.alloc.System> uses [alloc] panics never
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut i = 0u32
-    while i < n {
-        core.mem.drop(v.push(t.word()))
-        i = i + 1u32
-    }
-    v
-end t.names
-
-fn t.items(n: u32) -> alloc.vec.Vec<t.Item, std.alloc.System> uses [alloc] panics never
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut i = 0u32
-    while i < n {
-        core.mem.drop(v.push(t.Item { name: t.word(), v: i }))
-        i = i + 1u32
-    }
-    v
-end t.items
-
-fn t.get_str(n: u32, i: usize) -> usize uses [alloc] panics never
-    let v = t.names(n)
-    match v.get(i) {
-        Some(s) => s.len()
-        None => 99usize
-    }
-end t.get_str
-
-fn t.get_item(n: u32, i: usize) -> usize uses [alloc] panics never
-    let v = t.items(n)
-    match v.get(i) {
-        Some(it) => it.name.len().wrapping_add(usize.from_u32(it.v))
-        None => 99usize
-    }
-end t.get_item
-
-fn t.sum_names(n: u32) -> usize uses [alloc] panics never
-    let v = t.names(n)
-    let mut total = 0usize
-    for s in &v {
-        total = total.wrapping_add(s.len())
-    }
-    total
-end t.sum_names
-
-fn t.sum_names_iter(n: u32) -> usize uses [alloc] panics never
-    let v = t.names(n)
-    let mut total = 0usize
-    for s in v.iter() {
-        total = total.wrapping_add(s.len())
-    }
-    total
-end t.sum_names_iter
-
-fn t.sum_items(n: u32) -> usize uses [alloc] panics never
-    let v = t.items(n)
-    let mut total = 0usize
-    for it in &v {
-        total = total.wrapping_add(it.name.len())
-    }
-    total
-end t.sum_items
-
-fn t.sum_scalar(n: u32) -> u32 uses [alloc] panics never
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut i = 0u32
-    while i < n {
-        core.mem.drop(v.push(i))
-        i = i + 1u32
-    }
-    let mut total = 0u32
-    for x in &v {
-        total = total.wrapping_add(*x)
-    }
-    total
-end t.sum_scalar
-
-fn t.name_len(s: &alloc.string.String<std.alloc.System>) -> usize uses [] panics never
-    s.len()
-end t.name_len
-
-fn t.item_len(i: &t.Item) -> usize uses [] panics never
-    i.name.len()
-end t.item_len
-
-fn t.idx_str(n: u32, i: usize) -> usize uses [alloc] panics may
-    let v = t.names(n)
-    v[i].len()
-end t.idx_str
-
-fn t.idx_item(n: u32, i: usize) -> usize uses [alloc] panics may
-    let v = t.items(n)
-    v[i].name.len().wrapping_add(usize.from_u32(v[i].v))
-end t.idx_item
-
-fn t.idx_ref(n: u32, i: usize) -> usize uses [alloc] panics may
-    let v = t.items(n)
-    let w = t.names(n)
-    t.item_len(&v[i]).wrapping_add(t.name_len(&w[i]))
-end t.idx_ref
-
-fn t.get_loop(n: u32) -> usize uses [alloc] panics never
-    let v = t.items(n)
-    let mut total = 0usize
-    let mut i = 0usize
-    while i < usize.from_u32(n).wrapping_add(2usize) {
-        match v.get(i) {
-            Some(it) => {
-                total = total.wrapping_add(it.name.len())
-            }
-            None => {
-                total = total.wrapping_add(100usize)
-            }
-        }
-        i = i + 1usize
-    }
-    total
-end t.get_loop
-
-fn t.mutate_ok(n: u32) -> usize uses [alloc] panics never
-    let mut v = t.names(n)
-    let a = match v.get(0usize) {
-        Some(s) => s.len()
-        None => 0usize
-    }
-    core.mem.drop(v.push(t.word()))
-    a.wrapping_add(v.len())
-end t.mutate_ok
-
-fn t.nested(n: u32) -> usize uses [alloc] panics never
-    let v = t.names(n)
-    let mut total = 0usize
-    for a in &v {
-        for b in v.iter() {
-            total = total.wrapping_add(a.len()).wrapping_add(b.len())
-        }
-    }
-    total
-end t.nested
-
-";
+const KIR_BORROW_FNS: &str = "type t.Item\n    name: std.string.String\n    v: u32\nend t.Item\n\nfn t.get_item(n: u32, i: usize) -> usize uses [alloc] panics never\n    let v = t.items(n)\n    match v.get(i) {\n        Some(it) => {\n            let w6 = core.num.Wrapping.new(it.name.len())\n            (w6 + core.num.Wrapping.new(usize.from_u32(it.v))).get()\n        }\n        None => 99usize\n    }\nend t.get_item\n\nfn t.get_loop(n: u32) -> usize uses [alloc] panics never\n    let v = t.items(n)\n    let mut total = core.num.Wrapping.new(0usize)\n    let mut i = 0usize\n    while i < (core.num.Wrapping.new(usize.from_u32(n)) + core.num.Wrapping.new(2usize)).get() {\n        match v.get(i) {\n            Some(it) => {\n                total = total + core.num.Wrapping.new(it.name.len())\n            }\n            None => {\n                total = total + core.num.Wrapping.new(100usize)\n            }\n        }\n        i = i + 1usize\n    }\n    total.get()\nend t.get_loop\n\nfn t.get_str(n: u32, i: usize) -> usize uses [alloc] panics never\n    let v = t.names(n)\n    match v.get(i) {\n        Some(s) => s.len()\n        None => 99usize\n    }\nend t.get_str\n\nfn t.idx_item(n: u32, i: usize) -> usize uses [alloc] panics may\n    let v = t.items(n)\n    (core.num.Wrapping.new(v[i].name.len()) + core.num.Wrapping.new(usize.from_u32(v[i].v))).get()\nend t.idx_item\n\nfn t.idx_ref(n: u32, i: usize) -> usize uses [alloc] panics may\n    let v = t.items(n)\n    let w = t.names(n)\n    (core.num.Wrapping.new(t.item_len(&v[i])) + core.num.Wrapping.new(t.name_len(&w[i]))).get()\nend t.idx_ref\n\nfn t.idx_str(n: u32, i: usize) -> usize uses [alloc] panics may\n    let v = t.names(n)\n    v[i].len()\nend t.idx_str\n\nfn t.item_len(i: &t.Item) -> usize uses [] panics never\n    i.name.len()\nend t.item_len\n\nfn t.items(n: u32) -> std.vec.Vec<t.Item> uses [alloc] panics never\n    let mut v = std.vec.Vec.new()\n    let mut i = 0u32\n    while i < n {\n        core.mem.drop(v.push(t.Item {\n            name: t.word()\n            v: i\n        }))\n        i = i + 1u32\n    }\n    v\nend t.items\n\nfn t.mutate_ok(n: u32) -> usize uses [alloc] panics never\n    let mut v = t.names(n)\n    let a = match v.get(0usize) {\n        Some(s) => s.len()\n        None => 0usize\n    }\n    core.mem.drop(v.push(t.word()))\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(v.len())).get()\nend t.mutate_ok\n\nfn t.name_len(s: &std.string.String) -> usize uses [] panics never\n    s.len()\nend t.name_len\n\nfn t.names(n: u32) -> std.vec.Vec<std.string.String> uses [alloc] panics never\n    let mut v = std.vec.Vec.new()\n    let mut i = 0u32\n    while i < n {\n        core.mem.drop(v.push(t.word()))\n        i = i + 1u32\n    }\n    v\nend t.names\n\nfn t.nested(n: u32) -> usize uses [alloc] panics never\n    let v = t.names(n)\n    let mut total = core.num.Wrapping.new(0usize)\n    for a in &v {\n        for b in v.iter() {\n            total = total + core.num.Wrapping.new(a.len()) + core.num.Wrapping.new(b.len())\n        }\n    }\n    total.get()\nend t.nested\n\nfn t.sum_items(n: u32) -> usize uses [alloc] panics never\n    let v = t.items(n)\n    let mut total = core.num.Wrapping.new(0usize)\n    for it in &v {\n        total = total + core.num.Wrapping.new(it.name.len())\n    }\n    total.get()\nend t.sum_items\n\nfn t.sum_names(n: u32) -> usize uses [alloc] panics never\n    let v = t.names(n)\n    let mut total = core.num.Wrapping.new(0usize)\n    for s in &v {\n        total = total + core.num.Wrapping.new(s.len())\n    }\n    total.get()\nend t.sum_names\n\nfn t.sum_names_iter(n: u32) -> usize uses [alloc] panics never\n    let v = t.names(n)\n    let mut total = core.num.Wrapping.new(0usize)\n    for s in v.iter() {\n        total = total + core.num.Wrapping.new(s.len())\n    }\n    total.get()\nend t.sum_names_iter\n\nfn t.sum_scalar(n: u32) -> u32 uses [alloc] panics never\n    let mut v = std.vec.Vec.new()\n    let mut i = 0u32\n    while i < n {\n        core.mem.drop(v.push(i))\n        i = i + 1u32\n    }\n    let mut total = core.num.Wrapping.new(0u32)\n    for x in &v {\n        total = total + core.num.Wrapping.new(*x)\n    }\n    total.get()\nend t.sum_scalar\n\nfn t.word() -> std.string.String uses [alloc] panics never\n    let mut s = std.string.String.new()\n    core.mem.drop(s.push_str(\"abc\"))\n    s\nend t.word\n";
 
 #[test]
 fn kir_borrow_owned_elems_match_tree_walker() {
@@ -516,42 +226,43 @@ fn kir_own_dump_shows_moves_as_nulling_and_flags() {
 /// 木走査 (`ksn run` の `core.check.eq`) と、`--run` / `--native` の値が一致する。
 #[test]
 fn kir_as_str_and_as_slice_borrow_the_header() {
-    let src = r#"fn t.sum_bytes(s: &str) -> u32 uses [] panics never
-    let b = s.as_bytes()
-    let mut acc = 0u32
-    for x in b {
-        acc = acc.wrapping_add(u32.from_u8(*x))
+    let src = r#"fn t.go(n: u16) -> u32 uses [alloc] panics never
+    let mut v = std.vec.Vec.new()
+    let mut i = core.num.Wrapping.new(0u16)
+    while i.get() < n {
+        core.mem.drop(v.push(i.get()))
+        i = i + core.num.Wrapping.new(1u16)
     }
-    acc
-end t.sum_bytes
-
-fn t.sum_slice(v: &[u16]) -> u32 uses [] panics never
-    let mut acc = 0u32
-    for x in v {
-        acc = acc.wrapping_add(u32.from_u16(*x))
-    }
-    acc
-end t.sum_slice
-
-fn t.go(n: u16) -> u32 uses [alloc] panics never
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut i = 0u16
-    while i < n {
-        core.mem.drop(v.push(i))
-        i = i.wrapping_add(1u16)
-    }
-    let s = alloc.string.String.new(std.alloc.SYSTEM)
+    let s = std.string.String.new()
     let a = t.sum_slice(v.as_slice())
     let b = t.sum_bytes(s.as_str())
-    if s.as_str().len() == 0usize {
-        return a.wrapping_add(b).wrapping_add(1000u32)
+    if s.as_str().is_empty() {
+        let v29 = core.num.Wrapping.new(a)
+        return (v29 + core.num.Wrapping.new(b) + core.num.Wrapping.new(1000u32)).get()
     }
-    a.wrapping_add(b)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
 end t.go
 
 fn t.main() -> () uses [alloc] panics may
     core.check.eq(t.go(10u16), 1045u32)
 end t.main
+
+fn t.sum_bytes(s: &str) -> u32 uses [] panics never
+    let b = s.as_bytes()
+    let mut acc = core.num.Wrapping.new(0u32)
+    for x in b {
+        acc = acc + core.num.Wrapping.new(u32.from_u8(*x))
+    }
+    acc.get()
+end t.sum_bytes
+
+fn t.sum_slice(v: &[u16]) -> u32 uses [] panics never
+    let mut acc = core.num.Wrapping.new(0u32)
+    for x in v {
+        acc = acc + core.num.Wrapping.new(u32.from_u16(*x))
+    }
+    acc.get()
+end t.sum_slice
 "#;
     let t = Tmp::new("kir_as_str_slice", src);
     assert_eq!(run(&["run"], &t.0).status.code(), Some(0));
@@ -590,7 +301,7 @@ fn kir_closure_environment_is_passed_as_leading_arguments() {
 fn kir_closure_reports_unsupported_captures_with_a_reason() {
     // 解放の要る値の取り込み、move で取り込んだ値の変更、反復子の未対応の元は理由付きで拒否する。
     let mut cases: Vec<(&str, &str, &str)> = vec![
-        ("t.cap_mutate", "    let mut n = 1usize\n    let f = fn(x: usize) -> usize capture [move n] {\n        n = n.wrapping_add(x)\n        n\n    }\n    f(1usize)\n", "を本体が変更する形"),
+        ("t.cap_mutate", "    let mut n = 1usize\n    let f = fn(x: usize) -> usize capture [move n] {\n        n = (core.num.Wrapping.new(n) + core.num.Wrapping.new(x)).get()\n        n\n    }\n    f(1usize)\n", "を本体が変更する形"),
     ];
     // 反復子の元の拒否は標準ライブラリに残したアダプタ `core.iter.count` を通すので、隠しの切り替えの要る test-hooks の試験でだけ見る。
     #[cfg(feature = "test-hooks")]
@@ -702,45 +413,9 @@ fn t.Upto.next(self: &mut t.Upto) -> Option<u32> uses [] panics never impls core
         return None
     }
     let v = self.cur
-    self.cur = self.cur.wrapping_add(1u32)
+    self.cur = (core.num.Wrapping.new(self.cur) + core.num.Wrapping.new(1u32)).get()
     Some(v)
 end t.Upto.next
-
-fn t.sum(a: u32, b: u32) -> u32 uses [] panics never
-    let mut it = t.Upto { cur: a, stop: b }
-    let mut acc = 0u32
-    for n in it {
-        acc = acc.wrapping_add(n)
-    }
-    acc
-end t.sum
-
-fn t.sum_skip_break(a: u32, b: u32, k: u32) -> u32 uses [] panics never
-    let mut it = t.Upto { cur: a, stop: b }
-    let mut acc = 0u32
-    for n in it {
-        if n == k {
-            continue
-        }
-        if n > 20u32 {
-            break
-        }
-        acc = acc.wrapping_add(n)
-    }
-    acc
-end t.sum_skip_break
-
-fn t.nested(n: u32) -> u32 uses [] panics never
-    let mut it = t.Upto { cur: 0u32, stop: n }
-    let mut total = 0u32
-    for i in it {
-        let mut jt = t.Upto { cur: 0u32, stop: i }
-        for j in jt {
-            total = total.wrapping_add(j)
-        }
-    }
-    total
-end t.nested
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics may
     core.check.eq(t.sum(0u32, 4u32), 6u32)
@@ -749,6 +424,54 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics may
     core.check.eq(t.nested(4u32), 4u32)
     Ok(())
 end t.main
+
+fn t.nested(n: u32) -> u32 uses [] panics never
+    let mut it = t.Upto {
+        cur: 0u32
+        stop: n
+    }
+    let mut total = core.num.Wrapping.new(0u32)
+    for i in it {
+        let mut jt = t.Upto {
+            cur: 0u32
+            stop: i
+        }
+        for j in jt {
+            total = total + core.num.Wrapping.new(j)
+        }
+    }
+    total.get()
+end t.nested
+
+fn t.sum(a: u32, b: u32) -> u32 uses [] panics never
+    let mut it = t.Upto {
+        cur: a
+        stop: b
+    }
+    let mut acc = core.num.Wrapping.new(0u32)
+    for n in it {
+        acc = acc + core.num.Wrapping.new(n)
+    }
+    acc.get()
+end t.sum
+
+fn t.sum_skip_break(a: u32, b: u32, k: u32) -> u32 uses [] panics never
+    let mut it = t.Upto {
+        cur: a
+        stop: b
+    }
+    let mut acc = core.num.Wrapping.new(0u32)
+    for n in it {
+        if n == k {
+            continue
+        }
+        if n > 20u32 {
+            break
+        }
+        acc = acc + core.num.Wrapping.new(n)
+    }
+    acc.get()
+end t.sum_skip_break
 "#;
 
 #[test]
@@ -772,255 +495,269 @@ fn kir_user_iterator_for_matches_tree_walker() {
 
 // ---- HashMap (設計_KIR.md 16 章、kir/hashmap) ----
 
-const KIR_MAP_FNS: &str = r##"fn t.add_one(m: &mut alloc.collections.HashMap<u32, u32, std.alloc.System>, k: u32) -> bool uses [alloc] panics may
-    match m.insert(k, k.wrapping_mul(2u32)) {
-        Ok(Some(_old)) => false
+const KIR_MAP_FNS: &str = r##"fn t.add_one(m: &mut std.collections.HashMap<u32, u32>, k: u32) -> bool uses [alloc] panics may
+    match m.insert(k, (core.num.Wrapping.new(k) * core.num.Wrapping.new(2u32)).get()) {
+        Ok(Some(_)) => false
         Ok(None) => true
-        Err(_e) => core.panic.panic("oom")
+        Err(_) => core.panic.panic("oom")
     }
 end t.add_one
 
-fn t.build(n: u32) -> alloc.collections.HashMap<u32, u32, std.alloc.System> uses [alloc] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
-    let mut i = 0u32
-    while i < n {
-        core.mem.drop(t.add_one(&mut m, i % 40u32))
-        i = i.wrapping_add(1u32)
+fn t.build(n: u32) -> std.collections.HashMap<u32, u32> uses [alloc] panics may
+    let mut m = std.collections.HashMap.new()
+    let mut i = core.num.Wrapping.new(0u32)
+    while i.get() < n {
+        core.mem.drop(t.add_one(&mut m, i.get() % 40u32))
+        i = i + core.num.Wrapping.new(1u32)
     }
     m
 end t.build
 
 // 挿入と削除を繰り返す (墓標と作り直し)
 fn t.churn(n: u32) -> u32 uses [alloc] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
+    let mut m = std.collections.HashMap.new()
     let mut i = 0u32
-    let mut acc = 0u32
+    let mut acc = core.num.Wrapping.new(0u32)
     while i < n {
         core.mem.drop(match m.insert(i, i) {
-            Ok(_old) => 0u8
-            Err(_e) => core.panic.panic("oom")
+            Ok(_) => 0u8
+            Err(_) => core.panic.panic("oom")
         })
         if i >= 4u32 {
-            match m.remove(&(i.wrapping_sub(4u32))) {
+            match m.remove(&(core.num.Wrapping.new(i) - core.num.Wrapping.new(4u32)).get()) {
                 Some(v) => {
-                    acc = acc.wrapping_add(v)
+                    acc = acc + core.num.Wrapping.new(v)
                 }
                 None => core.panic.panic("missing")
             }
         }
-        i = i.wrapping_add(1u32)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()
     }
     for (k, _v) in m.iter() {
-        acc = acc.wrapping_mul(7u32).wrapping_add(*k)
+        acc = acc * core.num.Wrapping.new(7u32) + core.num.Wrapping.new(*k)
     }
-    acc
+    acc.get()
 end t.churn
 
 fn t.fill(n: u32) -> u32 uses [alloc] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
+    let mut m = std.collections.HashMap.new()
     let mut i = 0u32
     while i < n {
-        core.mem.drop(match m.insert(i, i.wrapping_mul(3u32).wrapping_add(1u32)) {
-            Ok(_old) => 0u8
-            Err(_e) => core.panic.panic("oom")
+        let v49 = core.num.Wrapping.new(i)
+        let w49 = (v49 * core.num.Wrapping.new(3u32) + core.num.Wrapping.new(1u32)).get()
+        core.mem.drop(match m.insert(i, w49) {
+            Ok(_) => 0u8
+            Err(_) => core.panic.panic("oom")
         })
-        i = i.wrapping_add(1u32)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()
     }
-    let mut acc = 0u32
+    let mut acc = core.num.Wrapping.new(0u32)
     let mut k = 0u32
-    while k < n.wrapping_mul(2u32) {
+    while k < (core.num.Wrapping.new(n) * core.num.Wrapping.new(2u32)).get() {
         match m.get(&k) {
             Some(v) => {
-                acc = acc.wrapping_add(*v)
+                acc = acc + core.num.Wrapping.new(*v)
             }
             None => {
-                acc = acc.wrapping_add(1000000u32)
+                acc = acc + core.num.Wrapping.new(1_000_000u32)
             }
         }
-        k = k.wrapping_add(1u32)
+        k = (core.num.Wrapping.new(k) + core.num.Wrapping.new(1u32)).get()
     }
-    acc
+    acc.get()
 end t.fill
 
 fn t.len_after(n: u32) -> usize uses [alloc] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
-    let mut i = 0u32
-    while i < n {
-        core.mem.drop(match m.insert(i % 7u32, i) {
-            Ok(_old) => 0u8
-            Err(_e) => core.panic.panic("oom")
+    let mut m = std.collections.HashMap.new()
+    let mut i = core.num.Wrapping.new(0u32)
+    while i.get() < n {
+        core.mem.drop(match m.insert(i.get() % 7u32, i.get()) {
+            Ok(_) => 0u8
+            Err(_) => core.panic.panic("oom")
         })
-        i = i.wrapping_add(1u32)
+        i = i + core.num.Wrapping.new(1u32)
     }
     m.len()
 end t.len_after
 
-
 fn t.missing(n: u32) -> u32 uses [alloc] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
-    let mut acc = 0u32
+    let mut m = std.collections.HashMap.new()
+    let mut acc = core.num.Wrapping.new(0u32)
     if m.is_empty() {
-        acc = 1u32
+        acc = core.num.Wrapping.new(1u32)
     }
     match m.remove(&5u32) {
-        Some(_v) => core.panic.panic("phantom")
+        Some(_) => core.panic.panic("phantom")
         None => {
-            acc = acc.wrapping_add(10u32)
+            acc = acc + core.num.Wrapping.new(10u32)
         }
     }
-    let mut i = 0u32
-    while i < n {
-        core.mem.drop(match m.insert(i, i) {
-            Ok(_old) => 0u8
-            Err(_e) => core.panic.panic("oom")
+    let mut i = core.num.Wrapping.new(0u32)
+    while i.get() < n {
+        core.mem.drop(match m.insert(i.get(), i.get()) {
+            Ok(_) => 0u8
+            Err(_) => core.panic.panic("oom")
         })
-        i = i.wrapping_add(1u32)
+        i = i + core.num.Wrapping.new(1u32)
     }
-    if m.contains_key(&(n.wrapping_add(3u32))) {
-        acc = acc.wrapping_add(100u32)
+    if m.contains_key(&(core.num.Wrapping.new(n) + core.num.Wrapping.new(3u32)).get()) {
+        acc = acc + core.num.Wrapping.new(100u32)
     }
     if m.contains_key(&2u32) {
-        acc = acc.wrapping_add(1000u32)
+        acc = acc + core.num.Wrapping.new(1000u32)
     }
     match m.get(&n) {
-        Some(_v) => core.panic.panic("phantom")
+        Some(_) => core.panic.panic("phantom")
         None => {
-            acc = acc.wrapping_add(10000u32)
+            acc = acc + core.num.Wrapping.new(10_000u32)
         }
     }
-    acc
+    acc.get()
 end t.missing
 
 fn t.moved(n: u32) -> u32 uses [alloc] panics may
     let m = t.build(n)
-    let mut acc = 0u32
+    let mut acc = core.num.Wrapping.new(0u32)
     for (k, v) in m.iter() {
-        acc = acc.wrapping_add(*k).wrapping_add(*v)
+        acc = acc + core.num.Wrapping.new(*k) + core.num.Wrapping.new(*v)
     }
-    acc
+    acc.get()
 end t.moved
 
 // 削除・再挿入・反復順 (挿入順、削除後も相対順を保つ、再挿入は末尾)
 fn t.order(n: u32) -> u32 uses [alloc] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
+    let mut m = std.collections.HashMap.new()
     let mut i = 0u32
     while i < n {
-        core.mem.drop(match m.insert(i.wrapping_mul(7919u32), i) {
-            Ok(_old) => 0u8
-            Err(_e) => core.panic.panic("oom")
+        let v134 = core.num.Wrapping.new(i)
+        let w134 = (v134 * core.num.Wrapping.new(7919u32)).get()
+        core.mem.drop(match m.insert(w134, i) {
+            Ok(_) => 0u8
+            Err(_) => core.panic.panic("oom")
         })
-        i = i.wrapping_add(1u32)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()
     }
     i = 0u32
     while i < n {
         if i % 3u32 == 0u32 {
-            match m.remove(&i.wrapping_mul(7919u32)) {
+            match m.remove(&(core.num.Wrapping.new(i) * core.num.Wrapping.new(7919u32)).get()) {
                 Some(v) => core.check.eq(v, i)
                 None => core.panic.panic("missing")
             }
         }
-        i = i.wrapping_add(1u32)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()
     }
     i = 0u32
     while i < n {
         if i % 6u32 == 0u32 {
-            match m.insert(i.wrapping_mul(7919u32), i.wrapping_add(1u32)) {
+            let v153 = core.num.Wrapping.new(i)
+            let w153 = (v153 * core.num.Wrapping.new(7919u32)).get()
+            match m.insert(w153, (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()) {
                 Ok(_old) => core.mem.drop(_old)
-                Err(_e) => core.panic.panic("oom")
+                Err(_) => core.panic.panic("oom")
             }
         }
-        i = i.wrapping_add(1u32)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()
     }
     let mut acc = 0u32
     for (k, v) in m.iter() {
-        acc = acc.wrapping_mul(31u32).wrapping_add(*k).wrapping_add(v.wrapping_mul(3u32))
+        let v162 = core.num.Wrapping.new(acc)
+        let v162a = v162 * core.num.Wrapping.new(31u32)
+        let v162b = v162a + core.num.Wrapping.new(*k)
+        let v171 = core.num.Wrapping.new(*v)
+        let w171 = (v171 * core.num.Wrapping.new(3u32)).get()
+        acc = (v162b + core.num.Wrapping.new(w171)).get()
     }
     acc
 end t.order
 
 fn t.overwrite(n: u32) -> u32 uses [alloc] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
-    let mut acc = 0u32
-    let mut i = 0u32
-    while i < n {
-        match m.insert(i % 5u32, i.wrapping_add(10u32)) {
+    let mut m = std.collections.HashMap.new()
+    let mut acc = core.num.Wrapping.new(0u32)
+    let mut i = core.num.Wrapping.new(0u32)
+    while i.get() < n {
+        match m.insert(i.get() % 5u32, (i + core.num.Wrapping.new(10u32)).get()) {
             Ok(Some(old)) => {
-                acc = acc.wrapping_add(old)
+                acc = acc + core.num.Wrapping.new(old)
             }
             Ok(None) => {
-                acc = acc.wrapping_add(1u32)
+                acc = acc + core.num.Wrapping.new(1u32)
             }
-            Err(_e) => core.panic.panic("oom")
+            Err(_) => core.panic.panic("oom")
         }
-        i = i.wrapping_add(1u32)
+        i = i + core.num.Wrapping.new(1u32)
     }
-    acc
+    acc.get()
 end t.overwrite
 
 fn t.signed(n: i32) -> i32 uses [alloc] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
+    let mut m = std.collections.HashMap.new()
     let mut i = 0i32
     while i < n {
-        core.mem.drop(match m.insert(0i32.wrapping_sub(i), i) {
-            Ok(_old) => 0u8
-            Err(_e) => core.panic.panic("oom")
+        let v190 = core.num.Wrapping.new(0i32)
+        let w190 = (v190 - core.num.Wrapping.new(i)).get()
+        core.mem.drop(match m.insert(w190, i) {
+            Ok(_) => 0u8
+            Err(_) => core.panic.panic("oom")
         })
-        i = i.wrapping_add(1i32)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1i32)).get()
     }
-    let mut acc = 0i32
+    let mut acc = core.num.Wrapping.new(0i32)
     i = 0i32
     while i < n {
-        match m.get(&(0i32.wrapping_sub(i))) {
+        match m.get(&(core.num.Wrapping.new(0i32) - core.num.Wrapping.new(i)).get()) {
             Some(v) => {
-                acc = acc.wrapping_add(*v)
+                acc = acc + core.num.Wrapping.new(*v)
             }
             None => core.panic.panic("missing")
         }
-        i = i.wrapping_add(1i32)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1i32)).get()
     }
-    acc
+    acc.get()
 end t.signed
 
 fn t.strs(_n: u32) -> u32 uses [alloc] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
+    let mut m = std.collections.HashMap.new()
     core.mem.drop(match m.insert("alpha", 1u32) {
-        Ok(_old) => 0u8
-        Err(_e) => core.panic.panic("oom")
+        Ok(_) => 0u8
+        Err(_) => core.panic.panic("oom")
     })
     core.mem.drop(match m.insert("beta", 2u32) {
-        Ok(_old) => 0u8
-        Err(_e) => core.panic.panic("oom")
+        Ok(_) => 0u8
+        Err(_) => core.panic.panic("oom")
     })
     core.mem.drop(match m.insert("alpha", 10u32) {
-        Ok(_old) => 0u8
-        Err(_e) => core.panic.panic("oom")
+        Ok(_) => 0u8
+        Err(_) => core.panic.panic("oom")
     })
-    let mut acc = 0u32
+    let mut acc = core.num.Wrapping.new(0u32)
     match m.get(&"alpha") {
         Some(v) => {
-            acc = acc.wrapping_add(*v)
+            acc = acc + core.num.Wrapping.new(*v)
         }
         None => core.panic.panic("missing")
     }
     match m.get(&"gamma") {
-        Some(_v) => core.panic.panic("phantom")
+        Some(_) => core.panic.panic("phantom")
         None => {
-            acc = acc.wrapping_add(100u32)
+            acc = acc + core.num.Wrapping.new(100u32)
         }
     }
     if m.contains_key(&"beta") {
-        acc = acc.wrapping_add(1000u32)
+        acc = acc + core.num.Wrapping.new(1000u32)
     }
     match m.remove(&"beta") {
         Some(v) => {
-            acc = acc.wrapping_add(v.wrapping_mul(10000u32))
+            let v253 = core.num.Wrapping.new(v)
+            let w253 = (v253 * core.num.Wrapping.new(10_000u32)).get()
+            acc = acc + core.num.Wrapping.new(w253)
         }
         None => core.panic.panic("missing")
     }
     for (_k, v) in m.iter() {
-        acc = acc.wrapping_add(*v)
+        acc = acc + core.num.Wrapping.new(*v)
     }
-    acc
+    acc.get()
 end t.strs
 "##;
 
@@ -1072,29 +809,7 @@ fn kir_map_values_match_tree_walker() {
 fn kir_map_get_mut_in_a_match_lowers_and_writes_through() {
     // 旧: `HashMap::get_mut は段階 1 の対象外` (型ごとの下ろし)。段 2 (Kasane 版の `HashMap`) で `get_mut` は下りる。
     // `match m.get_mut(k)` の `Some(v)` が指す番地に書いた値が、マップに残ること (木走査と同じ) を確かめる。
-    let t = Tmp::new("kir_map_get_mut", "fn t.bump(n: u32) -> u32 uses [alloc] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
-    core.mem.drop(match m.insert(1u32, n) {
-        Ok(_old) => 0u8
-        Err(_e) => core.panic.panic(\"oom\")
-    })
-    match m.get_mut(&1u32) {
-        Some(v) => {
-            *v = n.wrapping_add(1u32)
-        }
-        None => core.panic.panic(\"none\")
-    }
-    match m.get(&1u32) {
-        Some(v) => *v
-        None => 0u32
-    }
-end t.bump
-
-fn t.main() -> Result<(), std.io.Error> uses [alloc] panics may
-    core.check.eq(t.bump(3u32), 4u32)
-    Ok(())
-end t.main
-");
+    let t = Tmp::new("kir_map_get_mut", "fn t.bump(n: u32) -> u32 uses [alloc] panics may\n    let mut m = std.collections.HashMap.new()\n    core.mem.drop(match m.insert(1u32, n) {\n        Ok(_) => 0u8\n        Err(_) => core.panic.panic(\"oom\")\n    })\n    match m.get_mut(&1u32) {\n        Some(v) => {\n            *v = (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()\n        }\n        None => core.panic.panic(\"none\")\n    }\n    match m.get(&1u32) {\n        Some(v) => *v\n        None => 0u32\n    }\nend t.bump\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc] panics may\n    core.check.eq(t.bump(3u32), 4u32)\n    Ok(())\nend t.main\n");
     let o = run(&["run", "--engine=tree"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let k = run(&["kir", "t.bump", "--run", "3"], &t.0);
@@ -1149,10 +864,10 @@ fn kir_review_from_str_radix_agrees_with_tree_walker() {
     // `core.num.<int>.from_str_radix` の KIR 下ろし (Op::ParseInt) が、木走査と Ok の値と
     // Err の kind を一致させる (符号・空文字列・範囲外・桁の誤り・radix 範囲)。
     let fns = [
-        "fn t.i64(case: u32) -> i64 uses [] panics never\n    let r = match case {\n        0u32 => i64.parse(\"-9223372036854775808\")\n        1u32 => i64.parse(\"9223372036854775808\")\n        _ => i64.parse(\"0\")\n    }\n    match r {\n        Ok(n) => n\n        Err(e) => i64.from_u8(e.kind).wrapping_add(1000)\n    }\nend t.i64",
-        "fn t.i8(case: u32) -> i32 uses [] panics never\n    let r = match case {\n        0u32 => i8.parse(\"-128\")\n        1u32 => i8.parse(\"128\")\n        _ => i8.parse(\"0\")\n    }\n    match r {\n        Ok(n) => i32.from_i8(n)\n        Err(e) => i32.from_u8(e.kind).wrapping_add(1000)\n    }\nend t.i8",
-        "fn t.u64(case: u32) -> u64 uses [] panics never\n    let r = match case {\n        0u32 => u64.parse(\"18446744073709551615\")\n        1u32 => u64.parse(\"18446744073709551616\")\n        _ => u64.parse(\"0\")\n    }\n    match r {\n        Ok(n) => n\n        Err(e) => u64.from_u8(e.kind).wrapping_add(1000u64)\n    }\nend t.u64",
-        "fn t.u8(case: u32) -> u32 uses [] panics never\n    let r = match case {\n        0u32 => u8.parse(\"\")\n        1u32 => u8.parse(\"0\")\n        2u32 => u8.parse(\"+5\")\n        3u32 => u8.parse(\"-5\")\n        4u32 => u8.parse(\"-\")\n        5u32 => u8.from_str_radix(\"ff\", 16u32)\n        6u32 => u8.parse(\"ff\")\n        7u32 => u8.from_str_radix(\"FF\", 16u32)\n        8u32 => u8.from_str_radix(\"z\", 36u32)\n        9u32 => u8.parse(\"255\")\n        10u32 => u8.parse(\"256\")\n        11u32 => u8.parse(\" 1\")\n        12u32 => u8.parse(\"1_0\")\n        _ => u8.parse(\"\")\n    }\n    match r {\n        Ok(n) => u32.from_u8(n)\n        Err(e) => 1000u32.wrapping_add(u32.from_u8(e.kind))\n    }\nend t.u8",
+        "fn t.i64(case: u32) -> i64 uses [] panics never\n    let r = match case {\n        0u32 => i64.parse(\"-9223372036854775808\")\n        1u32 => i64.parse(\"9223372036854775808\")\n        _ => i64.parse(\"0\")\n    }\n    match r {\n        Ok(n) => n\n        Err(e) => {\n            (core.num.Wrapping.new(i64.from_u8(e.kind)) + core.num.Wrapping.new(1000i64)).get()\n        }\n    }\nend t.i64\n",
+        "fn t.i8(case: u32) -> i32 uses [] panics never\n    let r = match case {\n        0u32 => i8.parse(\"-128\")\n        1u32 => i8.parse(\"128\")\n        _ => i8.parse(\"0\")\n    }\n    match r {\n        Ok(n) => i32.from_i8(n)\n        Err(e) => {\n            (core.num.Wrapping.new(i32.from_u8(e.kind)) + core.num.Wrapping.new(1000i32)).get()\n        }\n    }\nend t.i8\n",
+        "fn t.u64(case: u32) -> u64 uses [] panics never\n    let r = match case {\n        0u32 => u64.parse(\"18446744073709551615\")\n        1u32 => u64.parse(\"18446744073709551616\")\n        _ => u64.parse(\"0\")\n    }\n    match r {\n        Ok(n) => n\n        Err(e) => {\n            (core.num.Wrapping.new(u64.from_u8(e.kind)) + core.num.Wrapping.new(1000u64)).get()\n        }\n    }\nend t.u64\n",
+        "fn t.u8(case: u32) -> u32 uses [] panics never\n    let r = match case {\n        0u32 => u8.parse(\"\")\n        1u32 => u8.parse(\"0\")\n        2u32 => u8.parse(\"+5\")\n        3u32 => u8.parse(\"-5\")\n        4u32 => u8.parse(\"-\")\n        5u32 => u8.from_str_radix(\"ff\", 16u32)\n        6u32 => u8.parse(\"ff\")\n        7u32 => u8.from_str_radix(\"FF\", 16u32)\n        8u32 => u8.from_str_radix(\"z\", 36u32)\n        9u32 => u8.parse(\"255\")\n        10u32 => u8.parse(\"256\")\n        11u32 => u8.parse(\" 1\")\n        12u32 => u8.parse(\"1_0\")\n        _ => u8.parse(\"\")\n    }\n    match r {\n        Ok(n) => u32.from_u8(n)\n        Err(e) => {\n            (core.num.Wrapping.new(1000u32) + core.num.Wrapping.new(u32.from_u8(e.kind))).get()\n        }\n    }\nend t.u8\n",
     ].join("\n\n");
     kir_review_cases("pi_u8", &fns, "t.u8", &[
         (&["0"], "t.u8(0u32)", "1000u32", "1000"), // 空文字列 → kind 0
@@ -1188,10 +903,8 @@ fn kir_review_user_iterator_advance_crosses_outer_joins() {
     // 利用者の反復子の `for x in it` が進めたスロットは、外側の `while` / `if` / `match` の合流にも渡る
     // (前は `scan_mut` が `For` を見ず、外側の合流が古い `it` を使い続けた)。
     let fns = format!(
-        "{}\nfn t.outer(rounds: u32) -> u32 uses [] panics may\n    let mut it = t.Upto {{ cur: 0u32, stop: 100u32 }}\n    let mut acc = 0u32\n    let mut r = 0u32\n    while r < rounds {{\n        for x in it {{\n            acc = acc.wrapping_add(x)\n            if x % 4u32 == 3u32 {{\n                break\n            }}\n        }}\n        r = r.wrapping_add(1u32)\n    }}\n    acc\nend t.outer\n\n\
-fn t.cond(c: bool) -> u32 uses [] panics never\n    let mut it = t.Upto {{ cur: 0u32, stop: 6u32 }}\n    let mut acc = 0u32\n    if c {{\n        for x in it {{\n            if x == 2u32 {{\n                break\n            }}\n            acc = acc.wrapping_add(x)\n        }}\n    }}\n    for y in it {{\n        acc = acc.wrapping_add(y.wrapping_mul(10u32))\n    }}\n    acc\nend t.cond\n\n\
-fn t.sel(k: u32) -> u32 uses [] panics never\n    let mut it = t.Upto {{ cur: 0u32, stop: 6u32 }}\n    let mut acc = 0u32\n    match k {{\n        0u32 => {{\n            for x in it {{\n                if x == 1u32 {{\n                    break\n                }}\n                acc = acc.wrapping_add(1u32)\n            }}\n        }}\n        _ => {{\n            ()\n        }}\n    }}\n    for y in it {{\n        acc = acc.wrapping_add(y)\n    }}\n    acc\nend t.sel\n",
-        USER_ITER_SRC.split("fn t.sum(").next().unwrap()
+        "{}\nfn t.outer(rounds: u32) -> u32 uses [] panics may\n    let mut it = t.Upto {{ cur: 0u32, stop: 100u32 }}\n    let mut acc = 0u32\n    let mut r = 0u32\n    while r < rounds {{\n        for x in it {{\n            acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(x)).get()\n            if x % 4u32 == 3u32 {{\n                break\n            }}\n        }}\n        r = (core.num.Wrapping.new(r) + core.num.Wrapping.new(1u32)).get()\n    }}\n    acc\nend t.outer\n\nfn t.cond(c: bool) -> u32 uses [] panics never\n    let mut it = t.Upto {{ cur: 0u32, stop: 6u32 }}\n    let mut acc = 0u32\n    if c {{\n        for x in it {{\n            if x == 2u32 {{\n                break\n            }}\n            acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(x)).get()\n        }}\n    }}\n    for y in it {{\n        let w17 = (core.num.Wrapping.new(y) * core.num.Wrapping.new(10u32)).get()\n        let w22 = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(w17)).get()\n        acc = w22\n    }}\n    acc\nend t.cond\n\nfn t.sel(k: u32) -> u32 uses [] panics never\n    let mut it = t.Upto {{ cur: 0u32, stop: 6u32 }}\n    let mut acc = 0u32\n    match k {{\n        0u32 => {{\n            for x in it {{\n                if x == 1u32 {{\n                    break\n                }}\n                acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(1u32)).get()\n            }}\n        }}\n        _ => {{\n            ()\n        }}\n    }}\n    for y in it {{\n        acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(y)).get()\n    }}\n    acc\nend t.sel\n",
+        USER_ITER_SRC.split("fn t.main(").next().unwrap()
     );
     kir_review_cases("uiter_outer", &fns, "t.outer", &[(&["2"], "t.outer(2u32)", "28u32", "28"), (&["3"], "t.outer(3u32)", "66u32", "66")]);
     kir_review_cases("uiter_cond", &fns, "t.cond", &[(&["true"], "t.cond(true)", "121u32", "121"), (&["false"], "t.cond(false)", "150u32", "150")]);
@@ -1201,11 +914,7 @@ fn t.sel(k: u32) -> u32 uses [] panics never\n    let mut it = t.Upto {{ cur: 0u
 #[test]
 fn kir_review_user_iterator_owned_items_are_freed() {
     // 利用者の反復子が所有物 (Vec) を返すとき、`for` の変数が所有して 1 周ごとに解放する (前は漏れた)。`for _ in it` も解放する。
-    let fns = "type t.Gen pub\n    cur: u32\n    stop: u32\nend t.Gen\n\n\
-impl core.iter.Iterator<alloc.vec.Vec<u32, std.alloc.System>, [alloc], may> for t.Gen\n\
-fn t.Gen.next(self: &mut t.Gen) -> Option<alloc.vec.Vec<u32, std.alloc.System>> uses [alloc] panics may impls core.iter.Iterator<alloc.vec.Vec<u32, std.alloc.System>, [alloc], may>\n    if self.cur >= self.stop {\n        return None\n    }\n    let mut v: alloc.vec.Vec<u32, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)\n    core.mem.drop(v.push(self.cur))\n    self.cur = self.cur.wrapping_add(1u32)\n    Some(v)\nend t.Gen.next\n\n\
-fn t.run(n: u32) -> usize uses [alloc] panics may\n    let mut g = t.Gen { cur: 0u32, stop: n }\n    let mut total = 0usize\n    for v in g {\n        total = total + v.len()\n    }\n    total\nend t.run\n\n\
-fn t.run_wild(n: u32) -> usize uses [alloc] panics may\n    let mut g = t.Gen { cur: 0u32, stop: n }\n    let mut total = 0usize\n    for _ in g {\n        total = total + 1usize\n    }\n    total\nend t.run_wild\n";
+    let fns = "type t.Gen pub\n    cur: u32\n    stop: u32\nend t.Gen\n\nimpl core.iter.Iterator<std.vec.Vec<u32>, [alloc], may> for t.Gen\nfn t.Gen.next(self: &mut t.Gen) -> Option<std.vec.Vec<u32>> uses [alloc] panics may impls core.iter.Iterator<std.vec.Vec<u32>, [alloc], may>\n    if self.cur >= self.stop {\n        return None\n    }\n    let mut v: std.vec.Vec<u32> = std.vec.Vec.new()\n    core.mem.drop(v.push(self.cur))\n    self.cur = (core.num.Wrapping.new(self.cur) + core.num.Wrapping.new(1u32)).get()\n    Some(v)\nend t.Gen.next\n\nfn t.run(n: u32) -> usize uses [alloc] panics may\n    let mut g = t.Gen {\n        cur: 0u32\n        stop: n\n    }\n    let mut total = 0usize\n    for v in g {\n        total = total + v.len()\n    }\n    total\nend t.run\n\nfn t.run_wild(n: u32) -> usize uses [alloc] panics may\n    let mut g = t.Gen {\n        cur: 0u32\n        stop: n\n    }\n    let mut total = 0usize\n    for _ in g {\n        total = total + 1usize\n    }\n    total\nend t.run_wild\n";
     kir_review_cases("uiter_own", fns, "t.run", &[(&["4"], "t.run(4u32)", "4usize", "4"), (&["0"], "t.run(0u32)", "0usize", "0")]);
     kir_review_cases("uiter_wild", fns, "t.run_wild", &[(&["3"], "t.run_wild(3u32)", "3usize", "3")]);
 }
@@ -1367,17 +1076,65 @@ fn kir_net_roundtrip() {
 /// 読んだ長さと先頭バイトを返す。`?` の失敗の型は `std.net.Error` (listen / accept / local_port / close)。木走査と一致する値は 5104 (5 バイト、先頭 'h' = 104)。
 #[test]
 fn kir_net_refs_pass_sockets_by_reference() {
-    let fns = r#"fn t.port_of(l: &std.net.TcpListener) -> Result<u16, std.net.Error> uses [io.handle] panics never
-    l.local_port()
-end t.port_of
+    let fns = r#"fn t.bad_listen() -> Result<usize, std.net.Error> uses [io.net.listen] panics never
+    let l = std.net.listen("not an address")?
+    match l.close() {
+        Ok(_) => Ok(1usize)
+        Err(e) => Err(e)
+    }
+end t.bad_listen
 
-fn t.send(s: &mut std.net.TcpStream, data: &[u8]) -> Result<usize, std.io.Error> uses [io.handle] panics never
-    s.write(data)
-end t.send
-
-fn t.recv(s: &mut std.net.TcpStream, buf: &mut [u8]) -> Result<usize, std.io.Error> uses [io.handle] panics never
-    s.read(buf)
-end t.recv
+fn t.exchange() -> usize uses [alloc, io.net.connect, io.net.listen] panics may
+    let mut address = std.string.String.new()
+    let listener = match std.net.listen("127.0.0.1:0") {
+        Ok(l) => l
+        Err(_) => core.panic.panic("listen")
+    }
+    let port = match t.port_of(&listener) {
+        Ok(p) => p
+        Err(_) => core.panic.panic("port")
+    }
+    match address.push_str("127.0.0.1:") {
+        Ok(_) => ()
+        Err(_) => core.panic.panic("push")
+    }
+    match address.push_u64(u64.from_u16(port)) {
+        Ok(_) => ()
+        Err(_) => core.panic.panic("push_u64")
+    }
+    let mut client = match std.net.connect(address.as_str()) {
+        Ok(c) => c
+        Err(_) => core.panic.panic("connect")
+    }
+    match t.send(&mut client, "hello".as_bytes()) {
+        Ok(_) => ()
+        Err(_) => core.panic.panic("send")
+    }
+    match client.close() {
+        Ok(_) => ()
+        Err(_) => core.panic.panic("close client")
+    }
+    let mut server = match listener.accept() {
+        Ok(s) => s
+        Err(_) => core.panic.panic("accept")
+    }
+    let mut chunk = [0u8; 8]
+    let n = match t.recv(&mut server, &mut chunk) {
+        Ok(k) => k
+        Err(_) => core.panic.panic("recv")
+    }
+    let first = t.first_byte(&chunk)
+    match server.close() {
+        Ok(_) => ()
+        Err(_) => core.panic.panic("close server")
+    }
+    match listener.close() {
+        Ok(_) => ()
+        Err(_) => core.panic.panic("close listener")
+    }
+    let v68 = core.num.Wrapping.new(n)
+    (v68 * core.num.Wrapping.new(1000usize) + core.num.Wrapping.new(first)).get()
+end t.exchange
 
 fn t.first_byte(buf: &[u8]) -> usize uses [] panics never
     match buf.get(0usize) {
@@ -1386,64 +1143,17 @@ fn t.first_byte(buf: &[u8]) -> usize uses [] panics never
     }
 end t.first_byte
 
-fn t.exchange() -> usize uses [alloc, io.net.connect, io.net.listen] panics may
-    let mut address = alloc.string.String.new(std.alloc.SYSTEM)
-    let listener = match std.net.listen("127.0.0.1:0") {
-        Ok(l) => l
-        Err(_e) => core.panic.panic("listen")
-    }
-    let port = match t.port_of(&listener) {
-        Ok(p) => p
-        Err(_e) => core.panic.panic("port")
-    }
-    match address.push_str("127.0.0.1:") {
-        Ok(_u) => ()
-        Err(_e) => core.panic.panic("push")
-    }
-    match address.push_u64(u64.from_u16(port)) {
-        Ok(_u) => ()
-        Err(_e) => core.panic.panic("push_u64")
-    }
-    let mut client = match std.net.connect(address.as_str()) {
-        Ok(c) => c
-        Err(_e) => core.panic.panic("connect")
-    }
-    match t.send(&mut client, "hello".as_bytes()) {
-        Ok(_n) => ()
-        Err(_e) => core.panic.panic("send")
-    }
-    match client.close() {
-        Ok(_u) => ()
-        Err(_e) => core.panic.panic("close client")
-    }
-    let mut server = match listener.accept() {
-        Ok(s) => s
-        Err(_e) => core.panic.panic("accept")
-    }
-    let mut chunk = [0u8; 8]
-    let n = match t.recv(&mut server, &mut chunk) {
-        Ok(k) => k
-        Err(_e) => core.panic.panic("recv")
-    }
-    let first = t.first_byte(&chunk)
-    match server.close() {
-        Ok(_u) => ()
-        Err(_e) => core.panic.panic("close server")
-    }
-    match listener.close() {
-        Ok(_u) => ()
-        Err(_e) => core.panic.panic("close listener")
-    }
-    n.wrapping_mul(1000usize).wrapping_add(first)
-end t.exchange
+fn t.port_of(l: &std.net.TcpListener) -> Result<u16, std.net.Error> uses [io.handle] panics never
+    l.local_port()
+end t.port_of
 
-fn t.bad_listen() -> Result<usize, std.net.Error> uses [io.net.listen] panics never
-    let l = std.net.listen("not an address")?
-    match l.close() {
-        Ok(_u) => Ok(1usize)
-        Err(e) => Err(e)
-    }
-end t.bad_listen
+fn t.recv(s: &mut std.net.TcpStream, buf: &mut [u8]) -> Result<usize, std.io.Error> uses [io.handle] panics never
+    s.read(buf)
+end t.recv
+
+fn t.send(s: &mut std.net.TcpStream, data: &[u8]) -> Result<usize, std.io.Error> uses [io.handle] panics never
+    s.write(data)
+end t.send
 "#;
     let main = "fn t.main() -> () uses [alloc, io.net] panics may\n    core.check.eq(t.exchange(), 5104usize)\n    match t.bad_listen() {\n        Ok(_n) => core.panic.panic(\"listen should fail\")\n        Err(_e) => ()\n    }\nend t.main\n";
     let t = Tmp::new("kir_net_refs", &format!("{}\n{}", fns, main));
@@ -1465,13 +1175,13 @@ fn kir_array_rep_matches_tree_walker() {
         Some(b) => core.mem.drop(*b)
         None => core.mem.drop(false)
     }
-    let mut n = 0usize
+    let mut n = core.num.Wrapping.new(0usize)
     for b in bs {
         if !b {
-            n = n.wrapping_add(1usize)
+            n = n + core.num.Wrapping.new(1usize)
         }
     }
-    n
+    n.get()
 end t.count_true
 
 fn t.fill_len(buf: &mut [u32]) -> usize uses [] panics never
@@ -1480,15 +1190,15 @@ end t.fill_len
 
 fn t.sum_arr() -> u32 uses [] panics never
     let a = [3u32; 5]
-    let mut s = 0u32
+    let mut s = core.num.Wrapping.new(0u32)
     for x in a {
-        s = s.wrapping_add(x)
+        s = s + core.num.Wrapping.new(x)
     }
     let b = [1u32; 0]
     for y in b {
-        s = s.wrapping_add(y)
+        s = s + core.num.Wrapping.new(y)
     }
-    s
+    s.get()
 end t.sum_arr
 "#;
     let main = "fn t.main() -> () uses [] panics may\n    core.check.eq(t.sum_arr(), 15u32)\n    core.check.eq(t.count_true(), 4usize)\nend t.main\n";
@@ -1603,7 +1313,7 @@ fn kasane_lang_py_float(f: f64) -> String {
 /// `String.push_u64` の KIR の下ろし: 0 は "0" (最下位の桁は必ず書く)、u64 の最大値まで、2 回続けて書く。
 #[test]
 fn kir_push_u64_matches_tree_walker() {
-    let fns = "fn t.f(x: u64) -> usize uses [alloc] panics never\n    let mut s = alloc.string.String.new(std.alloc.SYSTEM)\n    core.mem.drop(s.push_str(\"a\"))\n    core.mem.drop(s.push_u64(x))\n    core.mem.drop(s.push_u64(x))\n    let mut h = 0usize\n    for c in s.as_str().chars() {\n        h = h.wrapping_mul(13usize)\n        if c == '0' {\n            h = h.wrapping_add(1usize)\n        }\n        if c == '9' {\n            h = h.wrapping_add(2usize)\n        }\n        if c == '1' {\n            h = h.wrapping_add(3usize)\n        }\n        if c == '5' {\n            h = h.wrapping_add(4usize)\n        }\n    }\n    h.wrapping_mul(100usize).wrapping_add(s.len())\nend t.f\n\n";
+    let fns = "fn t.f(x: u64) -> usize uses [alloc] panics never\n    let mut s = std.string.String.new()\n    core.mem.drop(s.push_str(\"a\"))\n    core.mem.drop(s.push_u64(x))\n    core.mem.drop(s.push_u64(x))\n    let mut h = core.num.Wrapping.new(0usize)\n    for c in s.as_str().chars() {\n        h = h * core.num.Wrapping.new(13usize)\n        if c == '0' {\n            h = h + core.num.Wrapping.new(1usize)\n        }\n        if c == '9' {\n            h = h + core.num.Wrapping.new(2usize)\n        }\n        if c == '1' {\n            h = h + core.num.Wrapping.new(3usize)\n        }\n        if c == '5' {\n            h = h + core.num.Wrapping.new(4usize)\n        }\n    }\n    (h * core.num.Wrapping.new(100usize) + core.num.Wrapping.new(s.len())).get()\nend t.f\n";
     kir_review_cases("push_u64", fns, "t.f", &[
         (&["0"], "t.f(0u64)", "1403usize", "1403"),
         (&["10"], "t.f(10u64)", "680005usize", "680005"),
@@ -1683,76 +1393,7 @@ fn t.tf_u32_u8(x: u32) -> u16 uses [] panics never\n    match u8.try_from_u32(x)
     ]);
 }
 
-const KIR_OWNFOR_FNS: &str = "fn t.for_names(n: u32) -> usize uses [alloc] panics never
-    let v = t.names(n)
-    let mut total = 0usize
-    for s in v {
-        total = total.wrapping_add(s.len())
-    }
-    total
-end t.for_names
-
-fn t.for_items(n: u32) -> usize uses [alloc] panics never
-    let v = t.items(n)
-    let mut total = 0usize
-    for it in v {
-        total = total.wrapping_add(it.name.len()).wrapping_add(usize.from_u32(it.v))
-    }
-    total
-end t.for_items
-
-fn t.for_move(n: u32) -> usize uses [alloc] panics never
-    let v = t.names(n)
-    let mut out = t.names(0u32)
-    for s in v {
-        core.mem.drop(out.push(s))
-    }
-    out.len()
-end t.for_move
-
-fn t.for_break(n: u32, k: usize) -> usize uses [alloc] panics never
-    let v = t.items(n)
-    let mut seen = 0usize
-    for it in v {
-        if seen >= k {
-            break
-        }
-        seen = (seen + 1usize).wrapping_add(it.name.len())
-    }
-    seen
-end t.for_break
-
-fn t.for_ret(n: u32, k: u32) -> usize uses [alloc] panics never
-    let v = t.items(n)
-    for it in v {
-        if it.v == k {
-            return it.name.len()
-        }
-    }
-    77usize
-end t.for_ret
-
-fn t.for_wild(n: u32) -> usize uses [alloc] panics never
-    let v = t.names(n)
-    let mut c = 0usize
-    for _ in v {
-        c = c.wrapping_add(1usize)
-    }
-    c
-end t.for_wild
-
-fn t.for_nested(n: u32) -> usize uses [alloc] panics never
-    let v = t.names(n)
-    let mut c = 0usize
-    for s in v {
-        let w = t.names(2u32)
-        for q in w {
-            c = c.wrapping_add(q.len()).wrapping_add(s.len())
-        }
-    }
-    c
-end t.for_nested
-";
+const KIR_OWNFOR_FNS: &str = "fn t.for_break(n: u32, k: usize) -> usize uses [alloc] panics never\n    let v = t.items(n)\n    let mut seen = 0usize\n    for it in v {\n        if seen >= k {\n            break\n        }\n        seen = (core.num.Wrapping.new(seen + 1usize) + core.num.Wrapping.new(it.name.len())).get()\n    }\n    seen\nend t.for_break\n\nfn t.for_items(n: u32) -> usize uses [alloc] panics never\n    let v = t.items(n)\n    let mut total = 0usize\n    for it in v {\n        let v14 = core.num.Wrapping.new(total)\n        let v14a = v14 + core.num.Wrapping.new(it.name.len())\n        total = (v14a + core.num.Wrapping.new(usize.from_u32(it.v))).get()\n    }\n    total\nend t.for_items\n\nfn t.for_move(n: u32) -> usize uses [alloc] panics never\n    let v = t.names(n)\n    let mut out = t.names(0u32)\n    for s in v {\n        core.mem.drop(out.push(s))\n    }\n    out.len()\nend t.for_move\n\nfn t.for_names(n: u32) -> usize uses [alloc] panics never\n    let v = t.names(n)\n    let mut total = core.num.Wrapping.new(0usize)\n    for s in v {\n        total = total + core.num.Wrapping.new(s.len())\n    }\n    total.get()\nend t.for_names\n\nfn t.for_nested(n: u32) -> usize uses [alloc] panics never\n    let v = t.names(n)\n    let mut c = core.num.Wrapping.new(0usize)\n    for s in v {\n        let w = t.names(2u32)\n        for q in w {\n            c = c + core.num.Wrapping.new(q.len()) + core.num.Wrapping.new(s.len())\n        }\n    }\n    c.get()\nend t.for_nested\n\nfn t.for_ret(n: u32, k: u32) -> usize uses [alloc] panics never\n    let v = t.items(n)\n    for it in v {\n        if it.v == k {\n            return it.name.len()\n        }\n    }\n    77usize\nend t.for_ret\n\nfn t.for_wild(n: u32) -> usize uses [alloc] panics never\n    let v = t.names(n)\n    let mut c = core.num.Wrapping.new(0usize)\n    for _ in v {\n        c = c + core.num.Wrapping.new(1usize)\n    }\n    c.get()\nend t.for_wild\n";
 
 #[test]
 fn kir_for_by_value_over_owning_elems_matches_tree_walker() {
@@ -1791,95 +1432,7 @@ fn kir_for_by_value_over_owning_elems_matches_tree_walker() {
     }
 }
 
-const KIR_OWNMUT_FNS: &str = "fn t.mut_for_str(n: u32) -> usize uses [alloc] panics never
-    let mut v = t.names(n)
-    let mut total = 0usize
-    for s in &mut v {
-        total = total.wrapping_add(s.len())
-    }
-    for s in &v {
-        total = total.wrapping_add(s.len())
-    }
-    total
-end t.mut_for_str
-
-fn t.mut_for_item(n: u32) -> usize uses [alloc] panics never
-    let mut v = t.items(n)
-    for it in &mut v {
-        it.v = it.v.wrapping_add(10u32)
-        it.name = t.word()
-    }
-    let mut total = 0usize
-    for it in &v {
-        total = total.wrapping_add(it.name.len()).wrapping_add(usize.from_u32(it.v))
-    }
-    total
-end t.mut_for_item
-
-fn t.bump_all(v: &mut alloc.vec.Vec<t.Item, std.alloc.System>) -> usize uses [alloc] panics never
-    let mut c = 0usize
-    for it in v {
-        it.v = it.v.wrapping_add(1u32)
-        if it.v > 3u32 {
-            break
-        }
-        c = c.wrapping_add(1usize)
-    }
-    c
-end t.bump_all
-
-fn t.mut_for_param(n: u32) -> usize uses [alloc] panics never
-    let mut v = t.items(n)
-    let c = t.bump_all(&mut v)
-    let mut total = c
-    for it in &v {
-        total = total.wrapping_add(usize.from_u32(it.v))
-    }
-    total
-end t.mut_for_param
-
-fn t.idx_push(n: u32, i: usize) -> usize uses [alloc] panics may
-    let mut v = t.names(n)
-    core.mem.drop(v[i].push_str(\"zz\"))
-    v[i].len()
-end t.idx_push
-
-fn t.idx_field(n: u32, i: usize) -> usize uses [alloc] panics may
-    let mut v = t.items(n)
-    core.mem.drop(v[i].name.push_str(\"zz\"))
-    v[i].v = 40u32
-    v[i].name = t.word()
-    v[i].name.len().wrapping_add(usize.from_u32(v[i].v))
-end t.idx_field
-
-fn t.idx_assign(n: u32, i: usize) -> usize uses [alloc] panics may
-    let mut v = t.items(n)
-    v[i] = t.Item { name: t.word(), v: 7u32 }
-    v[i].name.len().wrapping_add(usize.from_u32(v[i].v))
-end t.idx_assign
-
-fn t.idx_assign_str(n: u32, i: usize) -> usize uses [alloc] panics may
-    let mut v = t.names(n)
-    v[i] = t.word()
-    v[i].len()
-end t.idx_assign_str
-
-fn t.get_destr(n: u32, i: usize) -> u32 uses [alloc] panics never
-    let v = t.items(n)
-    match v.get(i) {
-        None => 0u32
-        Some(t.Item { name: _, v: x }) => *x
-    }
-end t.get_destr
-
-fn t.get_destr_str(n: u32, i: usize) -> usize uses [alloc] panics never
-    let v = t.items(n)
-    match v.get(i) {
-        None => 99usize
-        Some(t.Item { name: s, v: x }) => s.len().wrapping_add(usize.from_u32(*x))
-    }
-end t.get_destr_str
-";
+const KIR_OWNMUT_FNS: &str = "fn t.bump_all(v: &mut std.vec.Vec<t.Item>) -> usize uses [alloc] panics never\n    let mut c = core.num.Wrapping.new(0usize)\n    for it in v {\n        it.v = (core.num.Wrapping.new(it.v) + core.num.Wrapping.new(1u32)).get()\n        if it.v > 3u32 {\n            break\n        }\n        c = c + core.num.Wrapping.new(1usize)\n    }\n    c.get()\nend t.bump_all\n\nfn t.get_destr(n: u32, i: usize) -> u32 uses [alloc] panics never\n    let v = t.items(n)\n    match v.get(i) {\n        None => 0u32\n        Some(t.Item {\n            name: _\n            v: x\n        }) => *x\n    }\nend t.get_destr\n\nfn t.get_destr_str(n: u32, i: usize) -> usize uses [alloc] panics never\n    let v = t.items(n)\n    match v.get(i) {\n        None => 99usize\n        Some(t.Item {\n            name: s\n            v: x\n        }) => (core.num.Wrapping.new(s.len()) + core.num.Wrapping.new(usize.from_u32(*x))).get()\n    }\nend t.get_destr_str\n\nfn t.idx_assign(n: u32, i: usize) -> usize uses [alloc] panics may\n    let mut v = t.items(n)\n    v[i] = t.Item {\n        name: t.word()\n        v: 7u32\n    }\n    (core.num.Wrapping.new(v[i].name.len()) + core.num.Wrapping.new(usize.from_u32(v[i].v))).get()\nend t.idx_assign\n\nfn t.idx_assign_str(n: u32, i: usize) -> usize uses [alloc] panics may\n    let mut v = t.names(n)\n    v[i] = t.word()\n    v[i].len()\nend t.idx_assign_str\n\nfn t.idx_field(n: u32, i: usize) -> usize uses [alloc] panics may\n    let mut v = t.items(n)\n    core.mem.drop(v[i].name.push_str(\"zz\"))\n    v[i].v = 40u32\n    v[i].name = t.word()\n    (core.num.Wrapping.new(v[i].name.len()) + core.num.Wrapping.new(usize.from_u32(v[i].v))).get()\nend t.idx_field\n\nfn t.idx_push(n: u32, i: usize) -> usize uses [alloc] panics may\n    let mut v = t.names(n)\n    core.mem.drop(v[i].push_str(\"zz\"))\n    v[i].len()\nend t.idx_push\n\nfn t.mut_for_item(n: u32) -> usize uses [alloc] panics never\n    let mut v = t.items(n)\n    for it in &mut v {\n        it.v = (core.num.Wrapping.new(it.v) + core.num.Wrapping.new(10u32)).get()\n        it.name = t.word()\n    }\n    let mut total = 0usize\n    for it in &v {\n        let v21 = core.num.Wrapping.new(total)\n        let v21a = v21 + core.num.Wrapping.new(it.name.len())\n        total = (v21a + core.num.Wrapping.new(usize.from_u32(it.v))).get()\n    }\n    total\nend t.mut_for_item\n\nfn t.mut_for_param(n: u32) -> usize uses [alloc] panics never\n    let mut v = t.items(n)\n    let c = t.bump_all(&mut v)\n    let mut total = core.num.Wrapping.new(c)\n    for it in &v {\n        total = total + core.num.Wrapping.new(usize.from_u32(it.v))\n    }\n    total.get()\nend t.mut_for_param\n\nfn t.mut_for_str(n: u32) -> usize uses [alloc] panics never\n    let mut v = t.names(n)\n    let mut total = core.num.Wrapping.new(0usize)\n    for s in &mut v {\n        total = total + core.num.Wrapping.new(s.len())\n    }\n    for s in &v {\n        total = total + core.num.Wrapping.new(s.len())\n    }\n    total.get()\nend t.mut_for_str\n";
 
 #[test]
 fn kir_mut_borrow_of_owning_elems_matches_tree_walker() {
@@ -1979,62 +1532,7 @@ fn kir_with_exits_match_tree_walker() {
 // ---- 型引数付きの関数・メソッドの単相化 (設計_KIR.md 20 章、kir/generic-method) ----
 
 /// 型引数付きの関数・メソッドを、2 つ以上の型で呼ぶ。推論と `::<..>` の明示の両方。
-const MONO_FNS: &str = "type t.Acc
-    total: u64
-end t.Acc
-
-type t.Pair
-    a: u32
-    b: u32
-end t.Pair
-
-fn t.Acc.put[T](self: &mut t.Acc, v: T) -> T uses [] panics never
-    self.total = self.total.wrapping_add(1u64)
-    v
-end t.Acc.put
-
-fn t.ann[T](x: T) -> T uses [] panics never
-    let y = x
-    y
-end t.ann
-
-fn t.first[A, B](a: A, b: B) -> A uses [] panics never
-    let _unused = b
-    a
-end t.first
-
-fn t.id[T](x: T) -> T uses [] panics never
-    x
-end t.id
-
-fn t.make[T](x: T) -> T uses [] panics never
-    t.id(x)
-end t.make
-
-fn t.pair2[T](a: T, b: T) -> (T, T) uses [] panics never
-    (a, b)
-end t.pair2
-
-fn t.w() -> u32 uses [] panics may
-    core.check.eq(t.id(5u32), 5u32)
-    core.check.eq(t.id(7u8), 7u8)
-    core.check.eq(t.id::<i64>(9i64), 9i64)
-    core.check.eq(t.first(1u32, 2u8), 1u32)
-    core.check.eq(t.first(3u8, true), 3u8)
-    core.check.eq(t.make(11u16), 11u16)
-    core.check.eq(t.ann(5u8), 5u8)
-    let p = t.id(t.Pair { a: 1u32, b: 2u32 })
-    core.check.eq(p.b, 2u32)
-    let (x, y) = t.pair2(1u32, 2u32)
-    let mut acc = t.Acc { total: 0u64 }
-    core.check.eq(acc.put(4u32), 4u32)
-    core.check.eq(acc.put(5u8), 5u8)
-    core.check.eq(acc.put::<i16>(6i16), 6i16)
-    core.check.eq(acc.total, 3u64)
-    t.id(x.wrapping_add(y).wrapping_add(39u32))
-end t.w
-
-";
+const MONO_FNS: &str = "type t.Acc\n    total: u64\nend t.Acc\n\ntype t.Pair\n    a: u32\n    b: u32\nend t.Pair\n\nfn t.Acc.put[T](self: &mut t.Acc, v: T) -> T uses [] panics never\n    self.total = (core.num.Wrapping.new(self.total) + core.num.Wrapping.new(1u64)).get()\n    v\nend t.Acc.put\n\nfn t.ann[T](x: T) -> T uses [] panics never\n    x\nend t.ann\n\nfn t.first[A, B](a: A, b: B) -> A uses [] panics never\n    let _unused = b\n    a\nend t.first\n\nfn t.id[T](x: T) -> T uses [] panics never\n    x\nend t.id\n\nfn t.make[T](x: T) -> T uses [] panics never\n    t.id(x)\nend t.make\n\nfn t.pair2[T](a: T, b: T) -> (T, T) uses [] panics never\n    (a, b)\nend t.pair2\n\nfn t.w() -> u32 uses [] panics may\n    core.check.eq(t.id(5u32), 5u32)\n    core.check.eq(t.id(7u8), 7u8)\n    core.check.eq(t.id::<i64>(9i64), 9i64)\n    core.check.eq(t.first(1u32, 2u8), 1u32)\n    core.check.eq(t.first(3u8, true), 3u8)\n    core.check.eq(t.make(11u16), 11u16)\n    core.check.eq(t.ann(5u8), 5u8)\n    let p = t.id(t.Pair {\n        a: 1u32\n        b: 2u32\n    })\n    core.check.eq(p.b, 2u32)\n    let (x, y) = t.pair2(1u32, 2u32)\n    let mut acc = t.Acc {\n        total: 0u64\n    }\n    core.check.eq(acc.put(4u32), 4u32)\n    core.check.eq(acc.put(5u8), 5u8)\n    core.check.eq(acc.put::<i16>(6i16), 6i16)\n    core.check.eq(acc.total, 3u64)\n    t.id((core.num.Wrapping.new(x) + core.num.Wrapping.new(y) + core.num.Wrapping.new(39u32)).get())\nend t.w\n";
 
 #[test]
 fn kir_generic_functions_and_methods_are_monomorphized() {
@@ -2076,76 +1574,107 @@ end t.w
 const KIR_DYN_FNS: &str = r#"import alloc.boxed
 import alloc.vec
 
+type t.Rect
+    w: u32
+    h: u32
+    tag: std.string.String
+end t.Rect
+
 trait t.Shape[E: uses, P: panics] pub
     fn area(self: &Self) -> u32 uses [E] panics P
     fn grow(self: &mut Self, by: u32) -> u32 uses [E] panics P
 end t.Shape
 
+type t.Slot
+    h: std.boxed.Box<dyn t.Shape<[], never> + 'static>
+end t.Slot
+
 type t.Sq
     s: u32
 end t.Sq
 
-type t.Rect
-    w: u32
-    h: u32
-    tag: alloc.string.String
-end t.Rect
-
-type t.Slot
-    h: alloc.boxed.Box<dyn t.Shape<[], never> + 'static, std.alloc.System>
-end t.Slot
-
-impl t.Shape<[], never> for t.Sq
-fn t.Sq.area(self: &t.Sq) -> u32 uses [] panics never impls t.Shape<[], never>
-    self.s.wrapping_mul(self.s)
-end t.Sq.area
-fn t.Sq.grow(self: &mut t.Sq, by: u32) -> u32 uses [] panics never impls t.Shape<[], never>
-    self.s = self.s.wrapping_add(by)
-    self.s
-end t.Sq.grow
-
 impl t.Shape<[], never> for t.Rect
 fn t.Rect.area(self: &t.Rect) -> u32 uses [] panics never impls t.Shape<[], never>
-    self.w.wrapping_mul(self.h)
+    (core.num.Wrapping.new(self.w) * core.num.Wrapping.new(self.h)).get()
 end t.Rect.area
+
 fn t.Rect.grow(self: &mut t.Rect, by: u32) -> u32 uses [] panics never impls t.Shape<[], never>
-    self.w = self.w.wrapping_add(by)
+    self.w = (core.num.Wrapping.new(self.w) + core.num.Wrapping.new(by)).get()
     self.w
 end t.Rect.grow
 
-fn t.box_u32(n: u32) -> u32 uses [alloc] panics may
-    match boxed.Box.new(std.alloc.SYSTEM, n) {
-        Ok(bx) => {
-            let r = *bx.as_ref()
-            r.wrapping_add(1u32)
-        }
-        Err(_e) => 0u32
-    }
-end t.box_u32
+impl t.Shape<[], never> for t.Sq
+fn t.Sq.area(self: &t.Sq) -> u32 uses [] panics never impls t.Shape<[], never>
+    (core.num.Wrapping.new(self.s) * core.num.Wrapping.new(self.s)).get()
+end t.Sq.area
+
+fn t.Sq.grow(self: &mut t.Sq, by: u32) -> u32 uses [] panics never impls t.Shape<[], never>
+    self.s = (core.num.Wrapping.new(self.s) + core.num.Wrapping.new(by)).get()
+    self.s
+end t.Sq.grow
 
 fn t.box_inner(n: u32) -> u32 uses [alloc] panics may
     match boxed.Box.new(std.alloc.SYSTEM, n) {
         Ok(bx) => bx.into_inner()
-        Err(_e) => 0u32
+        Err(_) => 0u32
     }
 end t.box_inner
 
-fn t.box_mut_r(n: u32) -> Result<u32, alloc.alloc.AllocError> uses [alloc] panics never
-    let mut bx = boxed.Box.new(std.alloc.SYSTEM, n)?
-    let r = bx.as_mut()
-    *r = r.wrapping_add(10u32)
-    Ok(*bx.as_ref())
-end t.box_mut_r
+fn t.box_move(n: u32) -> u32 uses [alloc] panics never
+    match t.box_move_r(n) {
+        Ok(v) => v
+        Err(_) => 0u32
+    }
+end t.box_move
+
+fn t.box_move_r(n: u32) -> Result<u32, alloc.alloc.AllocError> uses [alloc] panics never
+    let b = t.make_box(n)?
+    let c = t.make_box((core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get())?
+    let first = t.consume(b)
+    Ok((core.num.Wrapping.new(first) + core.num.Wrapping.new(*c.as_ref())).get())
+end t.box_move_r
 
 fn t.box_mut(n: u32) -> u32 uses [alloc] panics never
     match t.box_mut_r(n) {
         Ok(v) => v
-        Err(_e) => 0u32
+        Err(_) => 0u32
     }
 end t.box_mut
 
+fn t.box_mut_r(n: u32) -> Result<u32, alloc.alloc.AllocError> uses [alloc] panics never
+    let mut bx = boxed.Box.new(std.alloc.SYSTEM, n)?
+    let r = bx.as_mut()
+    *r = (core.num.Wrapping.new(*r) + core.num.Wrapping.new(10u32)).get()
+    Ok(*bx.as_ref())
+end t.box_mut_r
+
+fn t.box_rect(w: u32) -> u32 uses [alloc] panics never
+    match t.box_rect_r(w) {
+        Ok(v) => v
+        Err(_) => 0u32
+    }
+end t.box_rect
+
+fn t.box_rect_r(w: u32) -> Result<u32, alloc.alloc.AllocError> uses [alloc] panics never
+    let mut tag = std.string.String.new()
+    tag.push_str("hello")?
+    let b = boxed.Box.new(std.alloc.SYSTEM, t.Rect {
+        w: w
+        h: 2u32
+        tag: tag
+    })?
+    Ok(b.as_ref().w)
+end t.box_rect_r
+
+fn t.box_string(n: usize) -> usize uses [alloc] panics never
+    match t.box_string_r(n) {
+        Ok(v) => v
+        Err(_) => 0usize
+    }
+end t.box_string
+
 fn t.box_string_r(n: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never
-    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
+    let mut s = std.string.String.new()
     let mut i = 0usize
     while i < n {
         s.push_str("ab")?
@@ -2155,43 +1684,61 @@ fn t.box_string_r(n: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc
     Ok(bx.as_ref().len())
 end t.box_string_r
 
-fn t.box_string(n: usize) -> usize uses [alloc] panics never
-    match t.box_string_r(n) {
+fn t.box_struct(s: u32) -> u32 uses [alloc] panics never
+    match t.box_struct_r(s) {
         Ok(v) => v
-        Err(_e) => 0usize
+        Err(_) => 0u32
     }
-end t.box_string
+end t.box_struct
 
-fn t.slot_sq(s: u32) -> Result<t.Slot, alloc.alloc.AllocError> uses [alloc] panics never
-    let b = boxed.Box.new(std.alloc.SYSTEM, t.Sq { s: s })?
-    Ok(t.Slot { h: boxed.Box.into_dyn(b) })
-end t.slot_sq
+fn t.box_struct_r(s: u32) -> Result<u32, alloc.alloc.AllocError> uses [alloc] panics never
+    let b = boxed.Box.new(std.alloc.SYSTEM, t.Sq {
+        s: s
+    })?
+    let sq = b.into_inner()
+    Ok(sq.s)
+end t.box_struct_r
 
-fn t.slot_rect(w: u32) -> Result<t.Slot, alloc.alloc.AllocError> uses [alloc] panics never
-    let tag = alloc.string.String.new(std.alloc.SYSTEM)
-    let b = boxed.Box.new(std.alloc.SYSTEM, t.Rect { w: w, h: 2u32, tag: tag })?
-    Ok(t.Slot { h: boxed.Box.into_dyn(b) })
-end t.slot_rect
-
-fn t.dyn_one_r(pick: bool) -> Result<u32, alloc.alloc.AllocError> uses [alloc] panics never
-    let mut total = 0u32
-    if pick {
-        let mut s = t.slot_sq(3u32)?
-        total = total.wrapping_add(s.h.grow(1u32))
-        total = total.wrapping_add(s.h.area())
-    } else {
-        let s = t.slot_rect(5u32)?
-        total = total.wrapping_add(s.h.area())
+fn t.box_u32(n: u32) -> u32 uses [alloc] panics may
+    match boxed.Box.new(std.alloc.SYSTEM, n) {
+        Ok(bx) => {
+            let r = *bx.as_ref()
+            (core.num.Wrapping.new(r) + core.num.Wrapping.new(1u32)).get()
+        }
+        Err(_) => 0u32
     }
-    Ok(total)
-end t.dyn_one_r
+end t.box_u32
+
+fn t.consume(b: std.boxed.Box<u32>) -> u32 uses [] panics never
+    *b.as_ref()
+end t.consume
 
 fn t.dyn_one(pick: bool) -> u32 uses [alloc] panics never
     match t.dyn_one_r(pick) {
         Ok(v) => v
-        Err(_e) => 0u32
+        Err(_) => 0u32
     }
 end t.dyn_one
+
+fn t.dyn_one_r(pick: bool) -> Result<u32, alloc.alloc.AllocError> uses [alloc] panics never
+    let mut total = core.num.Wrapping.new(0u32)
+    if pick {
+        let mut s = t.slot_sq(3u32)?
+        total = total + core.num.Wrapping.new(s.h.grow(1u32))
+        total = total + core.num.Wrapping.new(s.h.area())
+    } else {
+        let s = t.slot_rect(5u32)?
+        total = total + core.num.Wrapping.new(s.h.area())
+    }
+    Ok(total.get())
+end t.dyn_one_r
+
+fn t.dyn_vec(n: u32) -> u32 uses [alloc] panics may
+    match t.dyn_vec_r(n) {
+        Ok(v) => v
+        Err(_) => 0u32
+    }
+end t.dyn_vec
 
 fn t.dyn_vec_r(n: u32) -> Result<u32, alloc.alloc.AllocError> uses [alloc] panics may
     let mut v = vec.Vec.new(std.alloc.SYSTEM)
@@ -2202,98 +1749,72 @@ fn t.dyn_vec_r(n: u32) -> Result<u32, alloc.alloc.AllocError> uses [alloc] panic
         } else {
             v.push(t.slot_rect(i)?)?
         }
-        i = i.wrapping_add(1u32)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u32)).get()
     }
-    let mut total = 0u32
-    let mut j = 0usize
-    while j < v.len() {
-        total = total.wrapping_add(v[j].h.area())
-        j = j.wrapping_add(1usize)
+    let mut total = core.num.Wrapping.new(0u32)
+    let mut j = core.num.Wrapping.new(0usize)
+    while j.get() < v.len() {
+        total = total + core.num.Wrapping.new(v[j.get()].h.area())
+        j = j + core.num.Wrapping.new(1usize)
     }
-    Ok(total)
+    Ok(total.get())
 end t.dyn_vec_r
 
-fn t.dyn_vec(n: u32) -> u32 uses [alloc] panics may
-    match t.dyn_vec_r(n) {
+fn t.make_box(n: u32) -> Result<std.boxed.Box<u32>, alloc.alloc.AllocError> uses [alloc] panics never
+    let b = boxed.Box.new(std.alloc.SYSTEM, n)?
+    Ok(b)
+end t.make_box
+
+fn t.rect_str(w: u32, n: usize) -> u32 uses [alloc] panics never
+    match t.rect_str_r(w, n) {
         Ok(v) => v
-        Err(_e) => 0u32
+        Err(_) => 0u32
     }
-end t.dyn_vec
+end t.rect_str
+
+fn t.rect_str_r(w: u32, n: usize) -> Result<u32, alloc.alloc.AllocError> uses [alloc] panics never
+    let mut s = t.slot_rect_tag(w, n)?
+    let g = s.h.grow(2u32)
+    Ok((core.num.Wrapping.new(g) + core.num.Wrapping.new(s.h.area())).get())
+end t.rect_str_r
+
+fn t.slot_rect(w: u32) -> Result<t.Slot, alloc.alloc.AllocError> uses [alloc] panics never
+    let tag = std.string.String.new()
+    let b = boxed.Box.new(std.alloc.SYSTEM, t.Rect {
+        w: w
+        h: 2u32
+        tag: tag
+    })?
+    Ok(t.Slot {
+        h: boxed.Box.into_dyn(b)
+    })
+end t.slot_rect
 
 fn t.slot_rect_tag(w: u32, n: usize) -> Result<t.Slot, alloc.alloc.AllocError> uses [alloc] panics never
-    let mut tag = alloc.string.String.new(std.alloc.SYSTEM)
+    let mut tag = std.string.String.new()
     let mut i = 0usize
     while i < n {
         tag.push_str("xy")?
         i = i + 1usize
     }
-    let b = boxed.Box.new(std.alloc.SYSTEM, t.Rect { w: w, h: 3u32, tag: tag })?
-    Ok(t.Slot { h: boxed.Box.into_dyn(b) })
+    let b = boxed.Box.new(std.alloc.SYSTEM, t.Rect {
+        w: w
+        h: 3u32
+        tag: tag
+    })?
+    Ok(t.Slot {
+        h: boxed.Box.into_dyn(b)
+    })
 end t.slot_rect_tag
 
-fn t.rect_str_r(w: u32, n: usize) -> Result<u32, alloc.alloc.AllocError> uses [alloc] panics never
-    let mut s = t.slot_rect_tag(w, n)?
-    let g = s.h.grow(2u32)
-    Ok(g.wrapping_add(s.h.area()))
-end t.rect_str_r
-
-fn t.rect_str(w: u32, n: usize) -> u32 uses [alloc] panics never
-    match t.rect_str_r(w, n) {
-        Ok(v) => v
-        Err(_e) => 0u32
-    }
-end t.rect_str
-
-fn t.consume(b: alloc.boxed.Box<u32, std.alloc.System>) -> u32 uses [] panics never
-    *b.as_ref()
-end t.consume
-
-fn t.make_box(n: u32) -> Result<alloc.boxed.Box<u32, std.alloc.System>, alloc.alloc.AllocError> uses [alloc] panics never
-    let b = boxed.Box.new(std.alloc.SYSTEM, n)?
-    Ok(b)
-end t.make_box
-
-fn t.box_move_r(n: u32) -> Result<u32, alloc.alloc.AllocError> uses [alloc] panics never
-    let b = t.make_box(n)?
-    let c = t.make_box(n.wrapping_add(1u32))?
-    let first = t.consume(b)
-    Ok(first.wrapping_add(*c.as_ref()))
-end t.box_move_r
-
-fn t.box_move(n: u32) -> u32 uses [alloc] panics never
-    match t.box_move_r(n) {
-        Ok(v) => v
-        Err(_e) => 0u32
-    }
-end t.box_move
-
-fn t.box_struct_r(s: u32) -> Result<u32, alloc.alloc.AllocError> uses [alloc] panics never
-    let b = boxed.Box.new(std.alloc.SYSTEM, t.Sq { s: s })?
-    let sq = b.into_inner()
-    Ok(sq.s)
-end t.box_struct_r
-
-fn t.box_struct(s: u32) -> u32 uses [alloc] panics never
-    match t.box_struct_r(s) {
-        Ok(v) => v
-        Err(_e) => 0u32
-    }
-end t.box_struct
-
-fn t.box_rect_r(w: u32) -> Result<u32, alloc.alloc.AllocError> uses [alloc] panics never
-    let mut tag = alloc.string.String.new(std.alloc.SYSTEM)
-    tag.push_str("hello")?
-    let b = boxed.Box.new(std.alloc.SYSTEM, t.Rect { w: w, h: 2u32, tag: tag })?
-    Ok(b.as_ref().w)
-end t.box_rect_r
-
-fn t.box_rect(w: u32) -> u32 uses [alloc] panics never
-    match t.box_rect_r(w) {
-        Ok(v) => v
-        Err(_e) => 0u32
-    }
-end t.box_rect
-
+fn t.slot_sq(s: u32) -> Result<t.Slot, alloc.alloc.AllocError> uses [alloc] panics never
+    let b = boxed.Box.new(std.alloc.SYSTEM, t.Sq {
+        s: s
+    })?
+    Ok(t.Slot {
+        h: boxed.Box.into_dyn(b)
+    })
+end t.slot_sq
 "#;
 
 #[test]
@@ -2643,60 +2164,107 @@ fn t.area(p: t.Point) -> u32 uses [] panics may
 end t.area
 
 fn t.field_at(n: usize) -> u32 uses [] panics may
-    let a = [t.Point { x: 1u32, y: 2u32 }, t.Point { x: 10u32, y: 20u32 }]
+    let a = [t.Point {
+        x: 1u32
+        y: 2u32
+    }, t.Point {
+        x: 10u32
+        y: 20u32
+    }]
     a[n].x + a[n].y
 end t.field_at
 
-fn t.whole_at(n: usize) -> u32 uses [] panics may
-    let a = [t.Point { x: 1u32, y: 2u32 }, t.Point { x: 10u32, y: 20u32 }]
-    let b = a[n]
-    b.x * b.y
-end t.whole_at
+fn t.loop_sum(n: usize) -> u32 uses [] panics may
+    let a = [t.Point {
+        x: 1u32
+        y: 2u32
+    }, t.Point {
+        x: 10u32
+        y: 20u32
+    }]
+    let mut s = core.num.Wrapping.new(0u32)
+    for i in core.iter.range(0usize, n) {
+        s = s + core.num.Wrapping.new(a[i].x)
+    }
+    s.get()
+end t.loop_sum
 
 fn t.nested_at(n: usize) -> u32 uses [] panics may
     let s = [
-        t.Seg { p: t.Point { x: 3u32, y: 4u32 }, n: 5u32 },
-        t.Seg { p: t.Point { x: 6u32, y: 7u32 }, n: 8u32 },
+        t.Seg {
+            p: t.Point {
+                x: 3u32
+                y: 4u32
+            }
+            n: 5u32
+        },
+        t.Seg {
+            p: t.Point {
+                x: 6u32
+                y: 7u32
+            }
+            n: 8u32
+        },
     ]
     s[n].p.y + s[n].n
 end t.nested_at
 
 fn t.pass_at(n: usize) -> u32 uses [] panics may
-    let a = [t.Point { x: 2u32, y: 3u32 }, t.Point { x: 4u32, y: 5u32 }]
+    let a = [t.Point {
+        x: 2u32
+        y: 3u32
+    }, t.Point {
+        x: 4u32
+        y: 5u32
+    }]
     t.area(a[n])
 end t.pass_at
 
-fn t.vec_at(n: usize) -> u32 uses [alloc] panics may
-    let mut v: alloc.vec.Vec<t.Point, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let p = t.Point { x: 5u32, y: 6u32 }
-    core.mem.drop(v.push(p))
-    let q = t.Point { x: 7u32, y: 8u32 }
-    core.mem.drop(v.push(q))
-    v[n].x + v[n].y
-end t.vec_at
-
-fn t.sum_ref(v: &alloc.vec.Vec<t.Point, std.alloc.System>, n: usize) -> u32 uses [] panics may
-    v[n].x + v[n].y
-end t.sum_ref
-
 fn t.ref_at(n: usize) -> u32 uses [alloc] panics may
-    let mut v: alloc.vec.Vec<t.Point, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let p = t.Point { x: 5u32, y: 6u32 }
+    let mut v: std.vec.Vec<t.Point> = std.vec.Vec.new()
+    let p = t.Point {
+        x: 5u32
+        y: 6u32
+    }
     core.mem.drop(v.push(p))
-    let q = t.Point { x: 7u32, y: 8u32 }
+    let q = t.Point {
+        x: 7u32
+        y: 8u32
+    }
     core.mem.drop(v.push(q))
     t.sum_ref(&v, n)
 end t.ref_at
 
-fn t.loop_sum(n: usize) -> u32 uses [] panics may
-    let a = [t.Point { x: 1u32, y: 2u32 }, t.Point { x: 10u32, y: 20u32 }]
-    let mut s = 0u32
-    for i in core.iter.range(0usize, n) {
-        s = s.wrapping_add(a[i].x)
-    }
-    s
-end t.loop_sum
+fn t.sum_ref(v: &std.vec.Vec<t.Point>, n: usize) -> u32 uses [] panics may
+    v[n].x + v[n].y
+end t.sum_ref
 
+fn t.vec_at(n: usize) -> u32 uses [alloc] panics may
+    let mut v: std.vec.Vec<t.Point> = std.vec.Vec.new()
+    let p = t.Point {
+        x: 5u32
+        y: 6u32
+    }
+    core.mem.drop(v.push(p))
+    let q = t.Point {
+        x: 7u32
+        y: 8u32
+    }
+    core.mem.drop(v.push(q))
+    v[n].x + v[n].y
+end t.vec_at
+
+fn t.whole_at(n: usize) -> u32 uses [] panics may
+    let a = [t.Point {
+        x: 1u32
+        y: 2u32
+    }, t.Point {
+        x: 10u32
+        y: 20u32
+    }]
+    let b = a[n]
+    b.x * b.y
+end t.whole_at
 "#;
 
 #[test]
@@ -2856,7 +2424,7 @@ fn kir_borrowck_agreement_on_unsound_does_not_drop() {
 /// 参照実行器・最適化後・LLVM のネイティブの結果が同じ (往復と検査は `ksn kir` が毎回行う)。
 #[test]
 fn kir_borrow_annotations_do_not_change_execution() {
-    let src = "fn t.f(n: u32) -> usize uses [alloc] panics never\n    let mut s = alloc.string.String.new(std.alloc.SYSTEM)\n    core.mem.drop(s.push_str(\"hello\"))\n    let r = &s\n    let k = t.peek(r)\n    let mut x = n\n    {\n        let y = &mut x\n        *y = 7u32\n    }\n    k.wrapping_add(t.peek(r))\nend t.f\n\nfn t.peek(s: &alloc.string.String) -> usize uses [] panics never\n    s.len()\nend t.peek\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n";
+    let src = "fn t.f(n: u32) -> usize uses [alloc] panics never\n    let mut s = std.string.String.new()\n    core.mem.drop(s.push_str(\"hello\"))\n    let r = &s\n    let k = t.peek(r)\n    let mut x = n\n    {\n        let y = &mut x\n        *y = 7u32\n    }\n    (core.num.Wrapping.new(k) + core.num.Wrapping.new(t.peek(r))).get()\nend t.f\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n\nfn t.peek(s: &std.string.String) -> usize uses [] panics never\n    s.len()\nend t.peek\n";
     let t = Tmp::new("kir_annot", src);
     let txt = text(&run(&["kir", "t.f"], &t.0).stdout);
     assert!(txt.contains("borrow.shared") && txt.contains("scope.end"), "annotations missing:\n{}", txt);

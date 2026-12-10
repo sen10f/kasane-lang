@@ -40,13 +40,15 @@ pub enum Node {
 #[stack(4096)]
 fn array(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
     let mut items = std::vec::Vec::new();
-    let mut i = skip_ws(src, pos.wrapping_add(1usize));
+    let v26 = core::num::Wrapping::new(pos);
+    let w26 = (v26 + core::num::Wrapping::new(1usize)).get();
+    let mut i = skip_ws(src, w26);
     if src.get(i) == Some(&b']') {
         let at = push_node(doc, Node::Array {
             first: doc.links.len(),
             count: 0usize,
         })?;
-        return Ok((at, i.wrapping_add(1usize)))
+        return Ok((at, (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()))
     }
     let mut close = 0usize;
     loop {
@@ -55,7 +57,9 @@ fn array(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error>
         let j = skip_ws(src, after);
         match src.get(j) {
             Some(b',') => {
-                i = skip_ws(src, j.wrapping_add(1usize))
+                let v38 = core::num::Wrapping::new(j);
+                let w38 = (v38 + core::num::Wrapping::new(1usize)).get();
+                i = skip_ws(src, w38)
             },
             Some(b']') => {
                 close = j;
@@ -72,7 +76,7 @@ fn array(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error>
         first: first,
         count: count,
     })?;
-    Ok((at, close.wrapping_add(1usize)))
+    Ok((at, (core::num::Wrapping::new(close) + core::num::Wrapping::new(1usize)).get()))
 }
 
 #[uses(alloc)]
@@ -85,28 +89,28 @@ fn compact(text: &str) -> Result<std::string::String, Error> {
 }
 
 fn digits(src: &[u8], pos: usize) -> usize {
-    let mut i = pos;
+    let mut i = core::num::Wrapping::new(pos);
     loop {
-        match src.get(i) {
+        match src.get(i.get()) {
             Some(c) => if *c >= b'0' && *c <= b'9' {
-                i = i.wrapping_add(1usize)
+                i = i + core::num::Wrapping::new(1usize)
             } else {
                 break
             },
             None => break,
         }
     }
-    i
+    i.get()
 }
 
 #[uses()]
 #[panics(never)]
 fn escape(src: &[u8], pos: usize) -> Result<usize, Error> {
-    match src.get(pos.wrapping_add(1usize)) {
+    match src.get((core::num::Wrapping::new(pos) + core::num::Wrapping::new(1usize)).get()) {
         None => Err(Error::Eof),
         Some(b'u') => {
-            let mut k = pos.wrapping_add(2usize);
-            let stop = pos.wrapping_add(6usize);
+            let mut k = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(2usize)).get();
+            let stop = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(6usize)).get();
             loop {
                 if k >= stop {
                     break
@@ -122,7 +126,7 @@ fn escape(src: &[u8], pos: usize) -> Result<usize, Error> {
             Ok(stop)
         },
         Some(c) => if *c == b'"' || *c == b'\\' || *c == b'/' || *c == b'b' || *c == b'f' || *c == b'n' || *c == b'r' || *c == b't' {
-            Ok(pos.wrapping_add(2usize))
+            Ok((core::num::Wrapping::new(pos) + core::num::Wrapping::new(2usize)).get())
         } else {
             Err(Error::BadEscape(pos))
         },
@@ -146,7 +150,7 @@ fn is_hex(c: u8) -> bool {
 
 fn literal(doc: &mut Doc, src: &[u8], pos: usize, word: &str, node: Node) -> Result<(usize, usize), Error> {
     let want = word.as_bytes();
-    let stop = pos.wrapping_add(want.len());
+    let stop = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(want.len())).get();
     match src.sub(pos, stop) {
         Some(got) => if got == want {
             let at = push_node(doc, node)?;
@@ -172,7 +176,7 @@ fn main() -> Result<(), Error> {
 fn number(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
     let mut i = pos;
     if src.get(i) == Some(&b'-') {
-        i = i.wrapping_add(1usize)
+        i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
     }
     let int_end = digits(src, i);
     if int_end == i {
@@ -180,18 +184,20 @@ fn number(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error
     }
     i = int_end;
     if src.get(i) == Some(&b'.') {
-        let frac_end = digits(src, i.wrapping_add(1usize));
-        if frac_end == i.wrapping_add(1usize) {
+        let v154 = core::num::Wrapping::new(i);
+        let w154 = (v154 + core::num::Wrapping::new(1usize)).get();
+        let frac_end = digits(src, w154);
+        if frac_end == (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get() {
             return Err(Error::BadNumber(pos))
         }
         i = frac_end
     }
     let e = src.get(i);
     if e == Some(&b'e') || e == Some(&b'E') {
-        let mut k = i.wrapping_add(1usize);
+        let mut k = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get();
         let sign = src.get(k);
         if sign == Some(&b'+') || sign == Some(&b'-') {
-            k = k.wrapping_add(1usize)
+            k = (core::num::Wrapping::new(k) + core::num::Wrapping::new(1usize)).get()
         }
         let exp_end = digits(src, k);
         if exp_end == k {
@@ -211,13 +217,15 @@ fn number(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error
 #[stack(4096)]
 fn object(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
     let mut items = std::vec::Vec::new();
-    let mut i = skip_ws(src, pos.wrapping_add(1usize));
+    let v179 = core::num::Wrapping::new(pos);
+    let w179 = (v179 + core::num::Wrapping::new(1usize)).get();
+    let mut i = skip_ws(src, w179);
     if src.get(i) == Some(&b'}') {
         let at = push_node(doc, Node::Object {
             first: doc.links.len(),
             pairs: 0usize,
         })?;
-        return Ok((at, i.wrapping_add(1usize)))
+        return Ok((at, (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()))
     }
     let mut close = 0usize;
     loop {
@@ -229,13 +237,17 @@ fn object(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error
         if src.get(colon) != Some(&b':') {
             return Err(Error::Unexpected(colon))
         }
-        let (val, after_val) = value(doc, src, skip_ws(src, colon.wrapping_add(1usize)))?;
+        let v194 = core::num::Wrapping::new(colon);
+        let w194 = (v194 + core::num::Wrapping::new(1usize)).get();
+        let (val, after_val) = value(doc, src, skip_ws(src, w194))?;
         items.push(key)?;
         items.push(val)?;
         let j = skip_ws(src, after_val);
         match src.get(j) {
             Some(b',') => {
-                i = skip_ws(src, j.wrapping_add(1usize))
+                let v200 = core::num::Wrapping::new(j);
+                let w200 = (v200 + core::num::Wrapping::new(1usize)).get();
+                i = skip_ws(src, w200)
             },
             Some(b'}') => {
                 close = j;
@@ -246,13 +258,13 @@ fn object(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error
         }
     }
     let first = doc.links.len();
-    let pairs = items.len().wrapping_shr(1u32);
+    let pairs = (core::num::Wrapping::new(items.len()) >> 1u32).get();
     flush(doc, &items)?;
     let at = push_node(doc, Node::Object {
         first: first,
         pairs: pairs,
     })?;
-    Ok((at, close.wrapping_add(1usize)))
+    Ok((at, (core::num::Wrapping::new(close) + core::num::Wrapping::new(1usize)).get()))
 }
 
 #[uses(alloc)]
@@ -300,24 +312,24 @@ fn put(out: &mut std::string::String, text: &str) -> Result<(), Error> {
 }
 
 fn skip_ws(src: &[u8], pos: usize) -> usize {
-    let mut i = pos;
+    let mut i = core::num::Wrapping::new(pos);
     loop {
-        match src.get(i) {
+        match src.get(i.get()) {
             Some(c) => if *c == b' ' || *c == b'\n' || *c == b'\t' || *c == b'\r' {
-                i = i.wrapping_add(1usize)
+                i = i + core::num::Wrapping::new(1usize)
             } else {
                 break
             },
             None => break,
         }
     }
-    i
+    i.get()
 }
 
 #[uses(alloc)]
 #[panics(never)]
 fn string(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
-    let mut i = pos.wrapping_add(1usize);
+    let mut i = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(1usize)).get();
     loop {
         match src.get(i) {
             None => return Err(Error::Eof),
@@ -329,15 +341,15 @@ fn string(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error
                 if *c < 32u8 {
                     return Err(Error::Unexpected(i))
                 }
-                i = i.wrapping_add(1usize)
+                i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
             },
         }
     }
     let at = push_node(doc, Node::Str {
-        start: pos.wrapping_add(1usize),
+        start: (core::num::Wrapping::new(pos) + core::num::Wrapping::new(1usize)).get(),
         stop: i,
     })?;
-    Ok((at, i.wrapping_add(1usize)))
+    Ok((at, (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()))
 }
 
 #[uses(alloc)]
@@ -356,6 +368,8 @@ fn value(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error>
     }
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn write(doc: &Doc, src: &[u8], node: usize, out: &mut std::string::String) -> Result<(), Error> {
     match doc.nodes.get(node) {
@@ -385,7 +399,9 @@ fn write(doc: &Doc, src: &[u8], node: usize, out: &mut std::string::String) -> R
                 if k > 0usize {
                     out.push(',')?
                 }
-                write_link(doc, src, first.wrapping_add(k), out)?
+                let v327 = core::num::Wrapping::new(*first);
+                let w327 = (v327 + core::num::Wrapping::new(k)).get();
+                write_link(doc, src, w327, out)?
             }
             out.push(']')?;
             Ok(())
@@ -399,10 +415,14 @@ fn write(doc: &Doc, src: &[u8], node: usize, out: &mut std::string::String) -> R
                 if k > 0usize {
                     out.push(',')?
                 }
-                let at = first.wrapping_add(k.wrapping_mul(2usize));
+                let v338 = core::num::Wrapping::new(k);
+                let w338 = (v338 * core::num::Wrapping::new(2usize)).get();
+                let at = (core::num::Wrapping::new(*first) + core::num::Wrapping::new(w338)).get();
                 write_link(doc, src, at, out)?;
                 out.push(':')?;
-                write_link(doc, src, at.wrapping_add(1usize), out)?
+                let v359 = core::num::Wrapping::new(at);
+                let w359 = (v359 + core::num::Wrapping::new(1usize)).get();
+                write_link(doc, src, w359, out)?
             }
             out.push('}')?;
             Ok(())
@@ -410,6 +430,8 @@ fn write(doc: &Doc, src: &[u8], node: usize, out: &mut std::string::String) -> R
     }
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(4096)]
 fn write_link(doc: &Doc, src: &[u8], slot: usize, out: &mut std::string::String) -> Result<(), Error> {
     match doc.links.get(slot) {

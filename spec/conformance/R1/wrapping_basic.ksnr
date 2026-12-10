@@ -1,0 +1,34 @@
+fn main() -> Result<(), std::io::Error> {
+    core::check::eq(mix(250u8, 10u8), 12u8);
+    core::check::eq(sat_add(250u8, 10u8), 255u8);
+    core::check::eq(sat_sub(3u8, 10u8), 0u8);
+    core::check::eq(shift(1u32, 33u32), 2u32);
+    core::check::eq(rot(129u8), 3u8);
+    core::check::eq(neg(1u8), 255u8);
+    std::io::print_line("ok")
+}
+
+pub fn mix(a: u8, b: u8) -> u8 {
+    let w = core::num::Wrapping::new(a) + core::num::Wrapping::new(b);
+    (w * core::num::Wrapping::new(3u8)).get()
+}
+
+pub fn neg(a: u8) -> u8 {
+    (-core::num::Wrapping::new(a)).get()
+}
+
+pub fn rot(a: u8) -> u8 {
+    core::num::Wrapping::new(a).rotate_left(1u32).get()
+}
+
+pub fn sat_add(a: u8, b: u8) -> u8 {
+    (core::num::Saturating::new(a) + core::num::Saturating::new(b)).get()
+}
+
+pub fn sat_sub(a: u8, b: u8) -> u8 {
+    (core::num::Saturating::new(a) - core::num::Saturating::new(b)).get()
+}
+
+pub fn shift(a: u32, n: u32) -> u32 {
+    (core::num::Wrapping::new(a) << n | core::num::Wrapping::new(a) >> n).get()
+}

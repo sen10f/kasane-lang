@@ -70,57 +70,53 @@ fn struct_field_hashmap_of_structs_with_string_keys_runs_natively() {
         "field_map",
         r#"type t.Item pub
     count: u32
-    name: alloc.string.String<std.alloc.System>
+    name: std.string.String
 end t.Item
 
 type t.Store pub
-    map: alloc.collections.HashMap<alloc.string.String<std.alloc.System>, t.Item, std.alloc.System>
+    map: std.collections.HashMap<std.string.String, t.Item>
     hits: u32
 end t.Store
 
-fn t.Store.new() -> t.Store uses [] panics never pub
-    let m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
-    t.Store { map: m, hits: 0u32 }
-end t.Store.new
-
 fn t.Store.bump(self: &mut t.Store, key: &str) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
-    let k = alloc.string.String.from_str(std.alloc.SYSTEM, key)?
+    let k = std.string.String.from_str(key)?
     match self.map.get_mut_str(k.as_str()) {
         Some(item) => {
-            item.count = item.count.wrapping_add(1u32)
+            item.count = (core.num.Wrapping.new(item.count) + core.num.Wrapping.new(1u32)).get()
         }
         None => {
-            let name = alloc.string.String.from_str(std.alloc.SYSTEM, key)?
-            match self.map.insert(k, t.Item { count: 1u32, name: name }) {
+            let name = std.string.String.from_str(key)?
+            match self.map.insert(k, t.Item {
+                count: 1u32
+                name: name
+            }) {
                 Ok(_old) => {
                 }
-                Err(error) => {
-                    return Err(error)
-                }
+                Err(error) => return Err(error)
             }
         }
     }
-    self.hits = self.hits.wrapping_add(1u32)
+    self.hits = (core.num.Wrapping.new(self.hits) + core.num.Wrapping.new(1u32)).get()
     Ok(())
 end t.Store.bump
 
 fn t.Store.count(self: &t.Store, key: &str) -> u32 uses [alloc] panics never pub
-    match alloc.string.String.from_str(std.alloc.SYSTEM, key) {
-        Ok(kk) => {
-            match self.map.get_str(kk.as_str()) {
-                Some(item) => {
-                    item.count
-                }
-                None => {
-                    0u32
-                }
-            }
+    match std.string.String.from_str(key) {
+        Ok(kk) => match self.map.get_str(kk.as_str()) {
+            Some(item) => item.count
+            None => 0u32
         }
-        Err(_e) => {
-            0u32
-        }
+        Err(_) => 0u32
     }
 end t.Store.count
+
+fn t.Store.new() -> t.Store uses [] panics never pub
+    let m = std.collections.HashMap.new()
+    t.Store {
+        map: m
+        hits: 0u32
+    }
+end t.Store.new
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut s = t.Store.new()
@@ -130,9 +126,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
         match s.bump(words[i]) {
             Ok(_d) => {
             }
-            Err(_e) => {
-                core.panic.panic("alloc")
-            }
+            Err(_) => core.panic.panic("alloc")
         }
         i = i + 1usize
     }
@@ -153,42 +147,38 @@ fn get_mut_writes_back_and_iteration_keeps_insertion_order() {
     let out = same(
         "order",
         r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
+    let mut m = std.collections.HashMap.new()
     let mut k = 0u32
     while k < 12u32 {
-        match m.insert(k.wrapping_mul(5u32) % 13u32, k) {
+        match m.insert((core.num.Wrapping.new(k) * core.num.Wrapping.new(5u32)).get() % 13u32, k) {
             Ok(_o) => {
             }
-            Err(_e) => {
-                core.panic.panic("alloc")
-            }
+            Err(_) => core.panic.panic("alloc")
         }
-        k = k.wrapping_add(1u32)
+        k = (core.num.Wrapping.new(k) + core.num.Wrapping.new(1u32)).get()
     }
     k = 0u32
     while k < 12u32 {
         core.mem.drop(m.remove(&k))
-        k = k.wrapping_add(2u32)
+        k = (core.num.Wrapping.new(k) + core.num.Wrapping.new(2u32)).get()
     }
     match m.get_mut(&1u32) {
         Some(v) => {
             *v = 100u32
         }
-        None => {
-            core.check.eq(true, false)
-        }
+        None => core.check.eq(true, false)
     }
     core.check.eq(m.len(), 7usize)
     core.check.eq(m.get(&1u32), Some(&100u32))
     let want = [5u32, 7u32, 12u32, 9u32, 1u32, 11u32, 3u32]
     let vals = [1u32, 4u32, 5u32, 7u32, 100u32, 10u32, 11u32]
-    let mut idx = 0usize
+    let mut idx = core.num.Wrapping.new(0usize)
     for (key, val) in m.iter() {
-        core.check.eq(*key, want[idx])
-        core.check.eq(*val, vals[idx])
-        idx = idx.wrapping_add(1usize)
+        core.check.eq(*key, want[idx.get()])
+        core.check.eq(*val, vals[idx.get()])
+        idx = idx + core.num.Wrapping.new(1usize)
     }
-    core.check.eq(idx, 7usize)
+    core.check.eq(idx.get(), 7usize)
     core.mem.drop(std.io.print_line("order ok"))
     Ok(())
 end t.main
@@ -202,17 +192,15 @@ fn btreemap_of_integers_insert_get_remove_runs_natively() {
     let out = same(
         "btree",
         r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut b = alloc.collections.BtreeMap.new(std.alloc.SYSTEM)
-    let mut k = 0u32
-    while k < 20u32 {
-        match b.insert(k.wrapping_mul(7u32) % 23u32, k) {
+    let mut b = std.collections.BtreeMap.new()
+    let mut k = core.num.Wrapping.new(0u32)
+    while k.get() < 20u32 {
+        match b.insert((k * core.num.Wrapping.new(7u32)).get() % 23u32, k.get()) {
             Ok(_o) => {
             }
-            Err(_e) => {
-                core.panic.panic("alloc")
-            }
+            Err(_) => core.panic.panic("alloc")
         }
-        k = k.wrapping_add(1u32)
+        k = k + core.num.Wrapping.new(1u32)
     }
     core.check.eq(b.len(), 20usize)
     core.check.eq(b.get(&0u32), Some(&0u32))

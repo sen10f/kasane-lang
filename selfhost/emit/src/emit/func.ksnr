@@ -52,12 +52,12 @@ pub fn block_copy(g: &emit::G, k: usize) -> std::string::String {
 
 // (2) 本体: ブロックごとに命令を `g.buf.cur` へ書き、終わりに `g.flow.blocks` へ積む。到達できないブロックは中身を書かない。
 pub fn body(g: &mut emit::G, text: &str, starts: &std::vec::Vec<usize>, i: usize, j: usize) {
-    let mut k = i.wrapping_add(1usize);
+    let mut k = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get();
     let mut state = 0usize;
     while k < j {
         let l = emit::line_at(text, starts, k);
         state = body_line(g, l, state);
-        k = k.wrapping_add(1usize)
+        k = (core::num::Wrapping::new(k) + core::num::Wrapping::new(1usize)).get()
     }
     if state != 0usize {
         flush_block(g)
@@ -113,7 +113,7 @@ pub fn edge_at(g: &emit::G, e: usize) -> emit::Edge {
 // 1 関数 (`text` の `starts` で `i` 行目が `fn` 行、`j` 行目が `end` 行) を LLVM の関数として `g.outs.fns` へ足す。
 pub fn emit_fn(g: &mut emit::G, text: &str, starts: &std::vec::Vec<usize>, i: usize, j: usize) {
     emit::reset_fn(g);
-    g.misc.fidx = g.misc.fidx.wrapping_add(1usize);
+    g.misc.fidx = (core::num::Wrapping::new(g.misc.fidx) + core::num::Wrapping::new(1usize)).get();
     let head = emit::line_at(text, starts, i);
     store_key(g, head);
     store_ret(g, head);
@@ -157,7 +157,7 @@ pub fn key_of(l: &str) -> &str {
 
 // 引数 `q` (ブロック `k` の `q - q0` 番目) の phi 1 行。
 pub fn phi_one(g: &mut emit::G, k: usize, q0: usize, q: usize) {
-    let j = q.wrapping_sub(q0);
+    let j = (core::num::Wrapping::new(q) - core::num::Wrapping::new(q0)).get();
     let vid = match g.lay.bpar.get(q) {
         Some(val) => *val,
         None => 0usize,
@@ -178,9 +178,9 @@ pub fn phi_one(g: &mut emit::G, k: usize, q0: usize, q: usize) {
         emit::w(g, ", %go ]");
         first = false
     }
-    let mut e = 0usize;
-    while e < g.flow.edges.len() {
-        let ed = edge_at(g, e);
+    let mut e = core::num::Wrapping::new(0usize);
+    while e.get() < g.flow.edges.len() {
+        let ed = edge_at(g, e.get());
         if ed.to == k && ed.j == j {
             if !first {
                 emit::w(g, ", ")
@@ -192,7 +192,7 @@ pub fn phi_one(g: &mut emit::G, k: usize, q0: usize, q: usize) {
             emit::wfrom(g, ed.fromblk, ed.num);
             emit::w(g, " ]")
         }
-        e = e.wrapping_add(1usize)
+        e = e + core::num::Wrapping::new(1usize)
     }
     emit::w(g, "\n")
 }
@@ -203,7 +203,9 @@ pub fn phis(g: &mut emit::G, k: usize) {
         Some(val) => *val,
         None => 0usize,
     };
-    let q1 = match g.lay.bpst.get(k.wrapping_add(1usize)) {
+    let v191 = core::num::Wrapping::new(k);
+    let w191 = (v191 + core::num::Wrapping::new(1usize)).get();
+    let q1 = match g.lay.bpst.get(w191) {
         Some(val) => *val,
         None => 0usize,
     };
@@ -230,20 +232,20 @@ pub fn push_param(g: &mut emit::G, item: &str) {
 
 // ブロック `x` の後続を `stk` へ積む。
 pub fn push_succs(g: &mut emit::G, x: usize) {
-    let mut e = 0usize;
-    while e < g.flow.succ.len() {
-        let from = match g.flow.succ.get(e) {
+    let mut e = core::num::Wrapping::new(0usize);
+    while e.get() < g.flow.succ.len() {
+        let from = match g.flow.succ.get(e.get()) {
             Some(val) => *val,
             None => 0usize,
         };
-        let to = match g.flow.succ.get(e.wrapping_add(1usize)) {
+        let to = match g.flow.succ.get((e + core::num::Wrapping::new(1usize)).get()) {
             Some(val) => *val,
             None => 0usize,
         };
         if from == x {
             push_usize(&mut g.flow.stk, to)
         }
-        e = e.wrapping_add(2usize)
+        e = e + core::num::Wrapping::new(2usize)
     }
 }
 
@@ -293,15 +295,15 @@ pub fn ret_text(head: &str) -> &str {
 
 // (1) 走査: 値の型 (`vty`)、ブロックの引数 (`bpar` / `bpty` / `bpst`)、後続 (`succ`)。
 pub fn scan(g: &mut emit::G, text: &str, starts: &std::vec::Vec<usize>, i: usize, j: usize) {
-    let mut k = i.wrapping_add(1usize);
+    let mut k = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get();
     let mut cur = 0usize;
     while k < j {
         let l = emit::line_at(text, starts, k);
         cur = scan_line(g, l, cur);
-        k = k.wrapping_add(1usize)
+        k = (core::num::Wrapping::new(k) + core::num::Wrapping::new(1usize)).get()
     }
     push_usize(&mut g.lay.bpst, g.lay.bpar.len());
-    g.misc.nblk = g.lay.bpst.len().wrapping_sub(1usize)
+    g.misc.nblk = (core::num::Wrapping::new(g.lay.bpst.len()) - core::num::Wrapping::new(1usize)).get()
 }
 
 // `br_if %c, bA(..), bB(..)` の後続。
@@ -347,7 +349,9 @@ pub fn scan_line(g: &mut emit::G, l: &str, cur: usize) -> usize {
 
 // 見出し `bN(%1: T, %2: U):` の引数を登録する。
 pub fn scan_params(g: &mut emit::G, l: &str) {
-    let r = emit::util::after(l, emit::util::open_pos(l).wrapping_add(1usize));
+    let v326 = core::num::Wrapping::new(emit::util::open_pos(l));
+    let w326 = (v326 + core::num::Wrapping::new(1usize)).get();
+    let r = emit::util::after(l, w326);
     let inner = match r.strip_suffix("):") {
         Some(x) => x,
         None => core::panic::panic("internal: block header"),
@@ -393,6 +397,6 @@ pub fn write_params(g: &mut emit::G, p0: usize, p1: usize) {
         };
         emit::ty::wlty(g, tid);
         emit::w(g, " %arg");
-        emit::wn(g, p.wrapping_sub(p0))
+        emit::wn(g, (core::num::Wrapping::new(p) - core::num::Wrapping::new(p0)).get())
     }
 }

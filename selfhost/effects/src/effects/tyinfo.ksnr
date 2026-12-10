@@ -8,10 +8,12 @@ pub fn fill(acc: &mut effects::walk::Acc, tout: &types::export::Out, fs: &effect
         if types::rec::ck_of(&tout.cx.rec, file, k) == 2usize {
             let it = types::rec::callee_of(&tout.cx.rec, file, k);
             if it != 0usize {
-                match tout.env.tab.items.as_slice().get(it.wrapping_sub(1usize)) {
+                let v8 = core::num::Wrapping::new(it);
+                let w8 = (v8 - core::num::Wrapping::new(1usize)).get();
+                match tout.env.tab.items.as_slice().get(w8) {
                     Some(item) => match effects::fns::lookup(fs, item.fqn.as_str())? {
                         Some(ix) => {
-                            v = ix.wrapping_add(1usize)
+                            v = (core::num::Wrapping::new(ix) + core::num::Wrapping::new(1usize)).get()
                         },
                         None => core::mem::drop(0u8),
                     },

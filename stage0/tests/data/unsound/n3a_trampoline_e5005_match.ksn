@@ -4,7 +4,7 @@ fn t.go(k: i64) -> () uses [] panics may
     let mut n = 0i64
     let mut cb = match k {
         0 => fn(x: i64) -> () capture [&mut n] {
-            n = n.wrapping_add(x)
+            n = (core.num.Wrapping.new(*n) + core.num.Wrapping.new(x)).get()
         }
         _ => fn(x: i64) -> () capture [&mut n] {
             core.panic.panic("boom")

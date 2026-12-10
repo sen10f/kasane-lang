@@ -10,28 +10,7 @@ use common::{run, text, Tmp};
 
 /// 下ろせるテスト (整数の演算) と、連鎖した `std.io.stdout().flush()` を含むため下ろせないテスト。
 /// `ksn fmt` の出力と同じ形で書く (E0020 にならないように)。
-const MIXED: &str = "fn t.add(a: i32, b: i32) -> i32 uses [] panics never
-    a.wrapping_add(b)
-end t.add
-
-fn t.main() -> Result<(), std.io.Error> uses [] panics never
-    let _ = t.add(1i32, 2i32)
-    Ok(())
-end t.main
-
-fn t.nap() -> Result<(), std.io.Error> uses [io.console.out] panics never
-    std.io.stdout().flush()?
-    Ok(())
-end t.nap
-
-test t.add.test_add
-    core.check.eq(t.add(1i32, 2i32), 3i32)
-end t.add.test_add
-
-test t.nap.test_nap
-    let _ = t.nap()
-end t.nap.test_nap
-";
+const MIXED: &str = "fn t.add(a: i32, b: i32) -> i32 uses [] panics never\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\nend t.add\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let _ = t.add(1i32, 2i32)\n    Ok(())\nend t.main\n\nfn t.nap() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.stdout().flush()?\n    Ok(())\nend t.nap\n\ntest t.add.test_add\n    core.check.eq(t.add(1i32, 2i32), 3i32)\nend t.add.test_add\n\ntest t.nap.test_nap\n    let _ = t.nap()\nend t.nap.test_nap\n";
 
 /// 入口 (`main`) が下ろせない関数を呼ぶ。`ksn build --release` は E9040 で止まる。
 const ENTRY_NAP: &str = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never

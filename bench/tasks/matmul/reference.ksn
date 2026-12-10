@@ -76,23 +76,26 @@ fn bench.mat_mul(a: &bench.Matrix, b: &bench.Matrix) -> bench.Matrix uses [alloc
     while i < a.rows {
         let mut j = 0usize
         while j < b.cols {
-            let mut acc = 0i32
+            let mut acc = core.num.Wrapping.new(0i32)
             let mut k = 0usize
             while k < a.cols {
-                let ai = i.wrapping_mul(a.cols).wrapping_add(k)
+                let v82 = core.num.Wrapping.new(i)
+                let ai = (v82 * core.num.Wrapping.new(a.cols) + core.num.Wrapping.new(k)).get()
                 let av = match a.data.as_slice().get(ai) {
                     Some(w) => *w
                     None => 0i32
                 }
-                let bj = k.wrapping_mul(b.cols).wrapping_add(j)
+                let v87 = core.num.Wrapping.new(k)
+                let bj = (v87 * core.num.Wrapping.new(b.cols) + core.num.Wrapping.new(j)).get()
                 let bv = match b.data.as_slice().get(bj) {
                     Some(w) => *w
                     None => 0i32
                 }
-                acc = acc.wrapping_add(av.wrapping_mul(bv))
+                let v92 = core.num.Wrapping.new(av)
+                acc = acc + v92 * core.num.Wrapping.new(bv)
                 k = k + 1usize
             }
-            match data.push(acc) {
+            match data.push(acc.get()) {
                 Ok(_) => ()
                 Err(_) => ()
             }

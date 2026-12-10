@@ -4,7 +4,7 @@ fn std.path.extension(path: &str) -> Option<&str> uses [] panics never pub
         Some(at) => if at == 0usize {
             None
         } else {
-            match name.split_at(at.wrapping_add(1usize)) {
+            match name.split_at((core.num.Wrapping.new(at) + core.num.Wrapping.new(1usize)).get()) {
                 Some((_, tail)) => Some(tail)
                 None => None
             }
@@ -19,9 +19,12 @@ fn std.path.file_name(path: &str) -> Option<&str> uses [] panics never pub
         return None
     }
     let name = match std.path.last_byte(trimmed, b'/') {
-        Some(at) => match trimmed.split_at(at.wrapping_add(1usize)) {
-            Some((_, tail)) => tail
-            None => trimmed
+        Some(at) => {
+            let cut = (core.num.Wrapping.new(at) + core.num.Wrapping.new(1usize)).get()
+            match trimmed.split_at(cut) {
+                Some((_, tail)) => tail
+                None => trimmed
+            }
         }
         None => trimmed
     }

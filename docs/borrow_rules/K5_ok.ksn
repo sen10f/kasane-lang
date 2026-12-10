@@ -7,7 +7,7 @@ fn t.good() -> u32 uses [] panics never
     let mut x = 1u32
     let mut y = 2u32
     t.a_two(&mut x, &mut y)
-    x.wrapping_add(y)
+    (core.num.Wrapping.new(x) + core.num.Wrapping.new(y)).get()
 end t.good
 
 fn t.main() -> () uses [] panics never

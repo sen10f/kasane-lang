@@ -18,7 +18,7 @@ fn parse.ty.attrs(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [a
         if parse.cur.kind(p) != parse.tok.Kind.Int {
             return Err(parse.cur.fail(p, parse.err.E_EXPECT, 0u32))
         }
-        stack = p.pos.wrapping_add(1usize)
+        stack = (core.num.Wrapping.new(p.pos) + core.num.Wrapping.new(1usize)).get()
         parse.cur.advance(p)
     }
     if parse.cur.accept_kw(p, parse.tok.CX_IMPLS) {
@@ -145,7 +145,8 @@ fn parse.ty.panic_val(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> use
         parse.cur.advance(p)
         return Ok(3usize)
     }
-    Err(parse.cur.fail(p, parse.err.E_EXPECT, 1000u32.wrapping_add(parse.tok.KW_NEVER)))
+    let code = (core.num.Wrapping.new(1000u32) + core.num.Wrapping.new(parse.tok.KW_NEVER)).get()
+    Err(parse.cur.fail(p, parse.err.E_EXPECT, code))
 end parse.ty.panic_val
 
 fn parse.ty.params(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub
@@ -169,7 +170,7 @@ fn parse.ty.ref_rest(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses
     let at = p.pos
     let mut life = 0usize
     if parse.cur.kind(p) == parse.tok.Kind.Life {
-        life = p.pos.wrapping_add(1usize)
+        life = (core.num.Wrapping.new(p.pos) + core.num.Wrapping.new(1usize)).get()
         parse.cur.advance(p)
     }
     let mut m = 0usize
@@ -298,7 +299,7 @@ fn parse.ty.ty_kw(p: &mut parse.cur.P, code: u32) -> Result<usize, parse.err.Err
         let tr = parse.ty.trait_ref(p)?
         let mut life = 0usize
         if parse.cur.accept_ch(p, b'+') {
-            life = p.pos.wrapping_add(1usize)
+            life = (core.num.Wrapping.new(p.pos) + core.num.Wrapping.new(1usize)).get()
             parse.cur.advance(p)
         }
         return parse.ast.add2(&mut p.ast, parse.ast.Kind.TDyn, at, tr, life)

@@ -12,7 +12,7 @@ fn t.S.into_name(self: t.S) -> std.string.String uses [] panics never
 end t.S.into_name
 
 fn t.S.len(self: &t.S) -> usize uses [] panics never
-    t.peek(&self.name).wrapping_add(t.peek(&self.name))
+    (core.num.Wrapping.new(t.peek(&self.name)) + core.num.Wrapping.new(t.peek(&self.name))).get()
 end t.S.len
 
 fn t.S.once(self: t.S) -> usize uses [] panics never
@@ -41,5 +41,5 @@ fn t.use_owned(s: t.S, r: &t.S) -> usize uses [] panics never
     let b = r.len()
     let n = s.into_name()
     t.consume(n)
-    a.wrapping_add(b)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
 end t.use_owned

@@ -74,8 +74,8 @@ fn pred_expr(ts: &[Term], tys: &HashMap<String, String>, ret: &str) -> String {
                     let b = conv(a, tys, ret);
                     match t.k {
                         0 => b,
-                        k if k > 0 => format!("{b}.wrapping_add({k}i128)"),
-                        k => format!("{b}.wrapping_sub({}i128)", -k),
+                        k if k > 0 => format!("(core.num.Wrapping.new({b}) + core.num.Wrapping.new({k}i128)).get()"),
+                        k => format!("(core.num.Wrapping.new({b}) - core.num.Wrapping.new({}i128)).get()", -k),
                     }
                 }
             };

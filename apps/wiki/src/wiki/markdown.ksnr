@@ -1,38 +1,37 @@
 use crate::wiki::html;
 
 pub fn find_closing(text: &str, from: usize, close: u8) -> Option<usize> {
-    let mut i = from;
+    let mut i = core::num::Saturating::new(from);
     let total = text.len();
-    while i < total {
-        let b = match text.as_bytes().get(i) {
+    while i.get() < total {
+        let b = match text.as_bytes().get(i.get()) {
             Some(v) => *v,
             None => 0u8,
         };
         if b == close {
-            return Some(i)
+            return Some(i.get())
         }
-        i = i.saturating_add(1usize)
+        i = i + core::num::Saturating::new(1usize)
     }
     None
 }
 
 pub fn find_closing_backtick(text: &str, from: usize) -> Option<usize> {
-    let mut i = from;
+    let mut i = core::num::Saturating::new(from);
     let total = text.len();
-    while i < total {
-        let b = match text.as_bytes().get(i) {
+    while i.get() < total {
+        let b = match text.as_bytes().get(i.get()) {
             Some(v) => *v,
             None => 0u8,
         };
         if b == b'`' {
-            return Some(i)
+            return Some(i.get())
         }
-        i = i.saturating_add(1usize)
+        i = i + core::num::Saturating::new(1usize)
     }
     None
 }
 
-// 段落を flush して `<p>` で包む。
 fn flush_paragraph(out: &mut std::string::String, block: &mut std::string::String) -> Result<(), wiki::error::Error> {
     let inline = crate::wiki::markdown::inline(block.as_str())?;
     out.push_str("<p>")?;
@@ -47,7 +46,7 @@ fn heading_level(line: &str) -> Option<u32> {
     for c in line.chars() {
         if !done {
             if c == '#' {
-                level = level.saturating_add(1u32)
+                level = (core::num::Saturating::new(level) + core::num::Saturating::new(1u32)).get()
             } else {
                 done = true
             }
@@ -67,7 +66,6 @@ fn heading_level(line: &str) -> Option<u32> {
     }
 }
 
-// インライン要素を変換: コード、強調、リンク、残りはエスケープ。
 pub fn inline(text: &str) -> Result<std::string::String, wiki::error::Error> {
     let mut out = std::string::String::new();
     let mut i = 0usize;
@@ -79,41 +77,49 @@ pub fn inline(text: &str) -> Result<std::string::String, wiki::error::Error> {
         };
         // インラインコード `...`
         if b == b'`' {
-            let closing = find_closing_backtick(text, i.saturating_add(1usize));
+            let v79 = core::num::Saturating::new(i);
+            let w79 = (v79 + core::num::Saturating::new(1usize)).get();
+            let closing = find_closing_backtick(text, w79);
             match closing {
                 Some(found) => {
-                    let code = substring(text, i.saturating_add(1usize), found);
+                    let v82 = core::num::Saturating::new(i);
+                    let w82 = (v82 + core::num::Saturating::new(1usize)).get();
+                    let code = substring(text, w82, found);
                     let escaped = html::escape(code)?;
                     out.push_str("<code>")?;
                     out.push_str(escaped.as_str())?;
                     out.push_str("</code>")?;
-                    i = found.saturating_add(1usize);
+                    i = (core::num::Saturating::new(found) + core::num::Saturating::new(1usize)).get();
                     continue
                 },
                 None => {
                     out.push_str("&#96;")?;
-                    i = i.saturating_add(1usize);
+                    i = (core::num::Saturating::new(i) + core::num::Saturating::new(1usize)).get();
                     continue
                 },
             }
         }
-        // 太字 **...**
-        if i.saturating_add(1usize) < total && b == b'*' {
-            let b2 = match text.as_bytes().get(i.saturating_add(1usize)) {
+        let v97 = core::num::Saturating::new(i);
+        let w97 = (v97 + core::num::Saturating::new(1usize)).get();
+        if w97 < total && b == b'*' {
+            let v98 = core::num::Saturating::new(i);
+            let w98 = (v98 + core::num::Saturating::new(1usize)).get();
+            let b2 = match text.as_bytes().get(w98) {
                 Some(v) => *v,
                 None => 0u8,
             };
             if b2 == b'*' {
-                // **強調**: 閉じる "**" を探す（単独の "*" では閉じない）
-                let mut p = i.saturating_add(2usize);
+                let mut p = (core::num::Saturating::new(i) + core::num::Saturating::new(2usize)).get();
                 let mut strong_ok = false;
                 let mut found2 = 0usize;
-                while p.saturating_add(1usize) < total {
+                while (core::num::Saturating::new(p) + core::num::Saturating::new(1usize)).get() < total {
                     let bp = match text.as_bytes().get(p) {
                         Some(v) => *v,
                         None => 0u8,
                     };
-                    let bp2 = match text.as_bytes().get(p.saturating_add(1usize)) {
+                    let v119 = core::num::Saturating::new(p);
+                    let w119 = (v119 + core::num::Saturating::new(1usize)).get();
+                    let bp2 = match text.as_bytes().get(w119) {
                         Some(v) => *v,
                         None => 0u8,
                     };
@@ -122,58 +128,73 @@ pub fn inline(text: &str) -> Result<std::string::String, wiki::error::Error> {
                         found2 = p;
                         break
                     }
-                    p = p.saturating_add(1usize)
+                    p = (core::num::Saturating::new(p) + core::num::Saturating::new(1usize)).get()
                 }
                 if strong_ok {
-                    let inner = substring(text, i.saturating_add(2usize), found2);
+                    let v123 = core::num::Saturating::new(i);
+                    let w123 = (v123 + core::num::Saturating::new(2usize)).get();
+                    let inner = substring(text, w123, found2);
                     let escaped = html::escape(inner)?;
                     out.push_str("<strong>")?;
                     out.push_str(escaped.as_str())?;
                     out.push_str("</strong>")?;
-                    i = found2.saturating_add(2usize);
+                    i = (core::num::Saturating::new(found2) + core::num::Saturating::new(2usize)).get();
                     continue
                 }
                 // "**" の閉じが無ければ最初の "*" をそのまま出力
                 out.push('*')?;
-                i = i.saturating_add(1usize);
+                i = (core::num::Saturating::new(i) + core::num::Saturating::new(1usize)).get();
                 continue
             }
-            // イタリック *...*
-            let closing = find_closing(text, i.saturating_add(1usize), b'*');
+            let v135 = core::num::Saturating::new(i);
+            let w135 = (v135 + core::num::Saturating::new(1usize)).get();
+            let closing = find_closing(text, w135, b'*');
             match closing {
                 Some(found) => {
-                    let inner = substring(text, i.saturating_add(1usize), found);
+                    let v138 = core::num::Saturating::new(i);
+                    let w138 = (v138 + core::num::Saturating::new(1usize)).get();
+                    let inner = substring(text, w138, found);
                     let escaped = html::escape(inner)?;
                     out.push_str("<em>")?;
                     out.push_str(escaped.as_str())?;
                     out.push_str("</em>")?;
-                    i = found.saturating_add(1usize);
+                    i = (core::num::Saturating::new(found) + core::num::Saturating::new(1usize)).get();
                     continue
                 },
                 None => {
                     out.push('*')?;
-                    i = i.saturating_add(1usize);
+                    i = (core::num::Saturating::new(i) + core::num::Saturating::new(1usize)).get();
                     continue
                 },
             }
         }
-        // [[WikiPage]] ウィキリンク
-        if i.saturating_add(1usize) < total && b == b'[' {
-            let b2 = match text.as_bytes().get(i.saturating_add(1usize)) {
+        let v153 = core::num::Saturating::new(i);
+        let w153 = (v153 + core::num::Saturating::new(1usize)).get();
+        if w153 < total && b == b'[' {
+            let v154 = core::num::Saturating::new(i);
+            let w154 = (v154 + core::num::Saturating::new(1usize)).get();
+            let b2 = match text.as_bytes().get(w154) {
                 Some(v) => *v,
                 None => 0u8,
             };
             if b2 == b'[' {
-                let closing = find_closing(text, i.saturating_add(2usize), b']');
+                let v159 = core::num::Saturating::new(i);
+                let w159 = (v159 + core::num::Saturating::new(2usize)).get();
+                let closing = find_closing(text, w159, b']');
                 match closing {
                     Some(found) => {
-                        if found.saturating_add(1usize) < total {
-                            let b3 = match text.as_bytes().get(found.saturating_add(1usize)) {
+                        let v162 = core::num::Saturating::new(found);
+                        let w162 = (v162 + core::num::Saturating::new(1usize)).get();
+                        if w162 < total {
+                            let v163 = core::num::Saturating::new(found);
+                            let w163 = (v163 + core::num::Saturating::new(1usize)).get();
+                            let b3 = match text.as_bytes().get(w163) {
                                 Some(v) => *v,
                                 None => 0u8,
                             };
                             if b3 == b']' {
-                                let page_start = i.saturating_add(2usize);
+                                let v168 = core::num::Saturating::new(i);
+                                let page_start = (v168 + core::num::Saturating::new(2usize)).get();
                                 let page = substring(text, page_start, found);
                                 let escaped = html::escape(page)?;
                                 out.push_str("<a href=\"/page/")?;
@@ -181,36 +202,44 @@ pub fn inline(text: &str) -> Result<std::string::String, wiki::error::Error> {
                                 out.push_str("\">")?;
                                 out.push_str(escaped.as_str())?;
                                 out.push_str("</a>")?;
-                                i = found.saturating_add(2usize);
+                                let v176 = core::num::Saturating::new(found);
+                                i = (v176 + core::num::Saturating::new(2usize)).get();
                                 continue
                             }
                         }
                         out.push_str("&#91;")?;
-                        i = i.saturating_add(1usize);
+                        i = (core::num::Saturating::new(i) + core::num::Saturating::new(1usize)).get();
                         continue
                     },
                     None => {
                         out.push_str("&#91;")?;
-                        i = i.saturating_add(1usize);
+                        i = (core::num::Saturating::new(i) + core::num::Saturating::new(1usize)).get();
                         continue
                     },
                 }
             }
-            // [text](url) リンク
-            let closing = find_closing(text, i.saturating_add(1usize), b']');
+            let v191 = core::num::Saturating::new(i);
+            let w191 = (v191 + core::num::Saturating::new(1usize)).get();
+            let closing = find_closing(text, w191, b']');
             match closing {
                 Some(found) => {
-                    if found.saturating_add(1usize) < total {
-                        let b3 = match text.as_bytes().get(found.saturating_add(1usize)) {
+                    let v194 = core::num::Saturating::new(found);
+                    let w194 = (v194 + core::num::Saturating::new(1usize)).get();
+                    if w194 < total {
+                        let v195 = core::num::Saturating::new(found);
+                        let w195 = (v195 + core::num::Saturating::new(1usize)).get();
+                        let b3 = match text.as_bytes().get(w195) {
                             Some(v) => *v,
                             None => 0u8,
                         };
                         if b3 == b'(' {
-                            let from2 = found.saturating_add(2usize);
+                            let v200 = core::num::Saturating::new(found);
+                            let from2 = (v200 + core::num::Saturating::new(2usize)).get();
                             let url_closing = find_closing(text, from2, b')');
                             match url_closing {
                                 Some(url_end) => {
-                                    let lt_start = i.saturating_add(1usize);
+                                    let v204 = core::num::Saturating::new(i);
+                                    let lt_start = (v204 + core::num::Saturating::new(1usize)).get();
                                     let link_text = substring(text, lt_start, found);
                                     let url = substring(text, from2, url_end);
                                     let text_escaped = html::escape(link_text)?;
@@ -220,24 +249,26 @@ pub fn inline(text: &str) -> Result<std::string::String, wiki::error::Error> {
                                     out.push_str("\">")?;
                                     out.push_str(text_escaped.as_str())?;
                                     out.push_str("</a>")?;
-                                    i = url_end.saturating_add(1usize);
+                                    let v214 = core::num::Saturating::new(url_end);
+                                    i = (v214 + core::num::Saturating::new(1usize)).get();
                                     continue
                                 },
                                 None => {
                                     out.push_str("&#91;")?;
-                                    i = i.saturating_add(1usize);
+                                    let v219 = core::num::Saturating::new(i);
+                                    i = (v219 + core::num::Saturating::new(1usize)).get();
                                     continue
                                 },
                             }
                         }
                     }
                     out.push_str("&#91;")?;
-                    i = i.saturating_add(1usize);
+                    i = (core::num::Saturating::new(i) + core::num::Saturating::new(1usize)).get();
                     continue
                 },
                 None => {
                     out.push_str("&#91;")?;
-                    i = i.saturating_add(1usize);
+                    i = (core::num::Saturating::new(i) + core::num::Saturating::new(1usize)).get();
                     continue
                 },
             }
@@ -269,7 +300,7 @@ pub fn inline(text: &str) -> Result<std::string::String, wiki::error::Error> {
         } else {
             4usize
         };
-        i = i.saturating_add(clen)
+        i = (core::num::Saturating::new(i) + core::num::Saturating::new(clen)).get()
     }
     Ok(out)
 }
@@ -295,10 +326,6 @@ pub fn substring(s: &str, from: usize, to: usize) -> &str {
     }
 }
 
-// Markdown の部分集合を HTML に変換する。
-// 対応: 見出し (1-6 レベル)、段落、強調 (**bold / *italic*)、リンク ([text](url) と [[WikiPage]])、
-// 箇条書き (- item)、コード (`inline` と ```fenced```)。
-// 入力中のテキストは必ず HTML エスケープする。
 pub fn to_html(text: &str) -> Result<std::string::String, wiki::error::Error> {
     let mut out = std::string::String::new();
     let mut block = std::string::String::new();
@@ -395,18 +422,18 @@ pub fn to_html(text: &str) -> Result<std::string::String, wiki::error::Error> {
 }
 
 fn trim_start(s: &str) -> &str {
-    let mut start = 0usize;
+    let mut start = core::num::Saturating::new(0usize);
     let mut done = false;
     for c in s.chars() {
         if !done {
             if c == ' ' || c == '\t' {
-                start = start.saturating_add(1usize)
+                start = start + core::num::Saturating::new(1usize)
             } else {
                 done = true
             }
         }
     }
-    substring(s, start, s.len())
+    substring(s, start.get(), s.len())
 }
 
 #[test(crate::wiki::markdown::heading_level)]

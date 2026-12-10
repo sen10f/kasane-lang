@@ -7,5 +7,5 @@ fn t.spin[P: panics](n: u8) -> u8 uses [] panics P
     if n == 0u8 {
         return 0u8
     }
-    t.spin::<P>(n.wrapping_sub(1u8))
+    t.spin::<P>((core.num.Wrapping.new(n) - core.num.Wrapping.new(1u8)).get())
 end t.spin

@@ -134,7 +134,10 @@ pub fn arith(g: &mut emit::G, dst: usize, ty: usize, op: &str, mode: &str, _s1: 
                 "rem0"
             });
             if signed {
-                let mv = 0i128.wrapping_sub(pow2(w.wrapping_sub(1usize)));
+                let v133 = core::num::Wrapping::new(w);
+                let w133 = (v133 - core::num::Wrapping::new(1usize)).get();
+                let v135 = core::num::Wrapping::new(0i128);
+                let mv = (v135 - core::num::Wrapping::new(pow2(w133))).get();
                 let minv = const_int(g, ty, mv);
                 let mn = emit::tmp(g);
                 icmp(g, mn, "eq", ty, a, minv);
@@ -237,19 +240,19 @@ pub fn call(g: &mut emit::G, dst: usize, ty: usize, rest: &str) {
     emit::w(g, " @\"k.");
     emit::w(g, name);
     emit::w(g, "\"(");
-    let mut j = 0usize;
+    let mut j = core::num::Wrapping::new(0usize);
     let np_item_ii = emit::util::piece_count(argstr, ", ");
     for kk_item_ii in core::iter::range(0usize, np_item_ii) {
         let item = emit::util::piece_at(argstr, ", ", kk_item_ii);
         if !item.is_empty() {
             let v = emit::util::vid(item.trim());
-            if j > 0usize {
+            if j.get() > 0usize {
                 emit::w(g, ", ")
             }
             emit::ty::wlty(g, vt(g, v));
             emit::w(g, " ");
             emit::wv(g, v);
-            j = j.wrapping_add(1usize)
+            j = j + core::num::Wrapping::new(1usize)
         }
     }
     emit::w(g, ")\n")
@@ -376,14 +379,14 @@ pub fn def_head(g: &mut emit::G, dst: usize) {
 
 // 対象 `to` のブロックの引数へ、今の出所から辺を足す。
 pub fn edges_of(g: &mut emit::G, to: usize, args: &str) {
-    let mut j = 0usize;
+    let mut j = core::num::Wrapping::new(0usize);
     let np_item_np = emit::util::piece_count(args, ", ");
     for kk_item_np in core::iter::range(0usize, np_item_np) {
         let item = emit::util::piece_at(args, ", ", kk_item_np);
         if !item.is_empty() {
             let v = emit::util::vid(item.trim());
-            emit::edge(g, to, j, v);
-            j = j.wrapping_add(1usize)
+            emit::edge(g, to, j.get(), v);
+            j = j + core::num::Wrapping::new(1usize)
         }
     }
 }
@@ -493,7 +496,7 @@ pub fn extract(g: &mut emit::G, a: usize, n: usize, off: usize, w: usize) -> usi
         emit::w(g, " ");
         emit::wv(g, a);
         emit::w(g, ", ");
-        emit::wn(g, off.wrapping_mul(8usize));
+        emit::wn(g, (core::num::Wrapping::new(off) * core::num::Wrapping::new(8usize)).get());
         emit::w(g, "\n");
         x = s
     }
@@ -893,22 +896,24 @@ pub fn inst(g: &mut emit::G, l: &str) {
 pub fn int_text(g: &mut emit::G, dst: usize, t: usize, lit: &str) {
     let w = emit::ty::int_bits(g, t);
     let v = emit::util::lit_i128(lit);
-    let mut r = v;
+    let mut r = core::num::Wrapping::new(v);
     if w < 128usize {
         let m = pow2(w);
-        r = v % m;
-        if r < 0i128 {
-            r = r.wrapping_add(m)
+        r = core::num::Wrapping::new(v % m);
+        if r.get() < 0i128 {
+            r = r + core::num::Wrapping::new(m)
         }
-        if r >= pow2(w.wrapping_sub(1usize)) {
-            r = r.wrapping_sub(m)
+        let v878 = core::num::Wrapping::new(w);
+        let w878 = (v878 - core::num::Wrapping::new(1usize)).get();
+        if r.get() >= pow2(w878) {
+            r = r - core::num::Wrapping::new(m)
         }
     }
     def_head(g, dst);
     emit::w(g, "add ");
     emit::ty::wlty(g, t);
     emit::w(g, " ");
-    emit::util::push_i128(&mut g.buf.cur, r);
+    emit::util::push_i128(&mut g.buf.cur, r.get());
     emit::w(g, ", 0\n")
 }
 
@@ -989,13 +994,13 @@ pub fn make(g: &mut emit::G, dst: usize, ty: usize, s1: &str, args: &str) {
         emit::w(g, "\n");
         acc = o
     }
-    let mut j = 0usize;
+    let mut j = core::num::Wrapping::new(0usize);
     let np_item_aei = emit::util::piece_count(args, ", ");
     for kk_item_aei in core::iter::range(0usize, np_item_aei) {
         let item = emit::util::piece_at(args, ", ", kk_item_aei);
         if !item.is_empty() {
             let v = emit::util::vid(item.trim());
-            let (off, fty) = emit::agg::field(g, aid, variant, j);
+            let (off, fty) = emit::agg::field(g, aid, variant, j.get());
             let bits = to_bits(g, fty, v);
             let w = emit::agg::field_w(g, fty);
             let placed = place(g, bits, w, n, off);
@@ -1009,7 +1014,7 @@ pub fn make(g: &mut emit::G, dst: usize, ty: usize, s1: &str, args: &str) {
             emit::wv(g, placed);
             emit::w(g, "\n");
             acc = o;
-            j = j.wrapping_add(1usize)
+            j = j + core::num::Wrapping::new(1usize)
         }
     }
     copy_from(g, dst, ty, acc)
@@ -1130,7 +1135,9 @@ pub fn neg(g: &mut emit::G, dst: usize, ty: usize, _s1: &str, mode: &str, args: 
         core::panic::panic("negation on a non-integer type")
     }
     if mode != "wrap" {
-        let mv = 0i128.wrapping_sub(pow2(w.wrapping_sub(1usize)));
+        let v1100 = core::num::Wrapping::new(w);
+        let w1100 = (v1100 - core::num::Wrapping::new(1usize)).get();
+        let mv = (core::num::Wrapping::new(0i128) - core::num::Wrapping::new(pow2(w1100))).get();
         let mn = const_int(g, ty, mv);
         let m = emit::tmp(g);
         icmp(g, m, "eq", ty, a, mn);
@@ -1146,7 +1153,7 @@ pub fn neg(g: &mut emit::G, dst: usize, ty: usize, _s1: &str, mode: &str, args: 
 
 // `枠 + タグ`: 幅 `s + 1` の値 (タグは最上位ビット、`tag` が真なら 1)。
 pub fn pack_const(g: &mut emit::G, dst: usize, s: usize, tag: bool, pay: usize) {
-    let n = s.wrapping_add(1usize);
+    let n = (core::num::Wrapping::new(s) + core::num::Wrapping::new(1usize)).get();
     let z = emit::tmp(g);
     def_head(g, z);
     emit::w(g, "zext i");
@@ -1190,7 +1197,7 @@ pub fn pack_const(g: &mut emit::G, dst: usize, s: usize, tag: bool, pay: usize) 
 
 // `Some(a)` などのタグ (`tag` の値) を、枠の上に 1 ビット置く (`write` の結果など、タグが値のとき)。
 pub fn pack_vid(g: &mut emit::G, dst: usize, s: usize, tagv: usize, pay: usize) {
-    let n = s.wrapping_add(1usize);
+    let n = (core::num::Wrapping::new(s) + core::num::Wrapping::new(1usize)).get();
     let z = emit::tmp(g);
     def_head(g, z);
     emit::w(g, "zext i");
@@ -1231,22 +1238,24 @@ pub fn panic(g: &mut emit::G, dst: usize, rest: &str) {
     let q = emit::util::after(rest, 5usize).trim();
     let mut raw: std::vec::Vec<u8> = std::vec::Vec::new();
     let stop = emit::util::unquote(q, &mut raw);
-    let tail = emit::util::after(q, stop.wrapping_add(1usize)).trim();
+    let v1198 = core::num::Wrapping::new(stop);
+    let w1198 = (v1198 + core::num::Wrapping::new(1usize)).get();
+    let tail = emit::util::after(q, w1198).trim();
     let mut fmt: std::vec::Vec<u8> = std::vec::Vec::new();
     let bb_b_anp = "panic: ".as_bytes();
-    let mut kk_b_anp = 0usize;
-    while kk_b_anp < bb_b_anp.len() {
-        let b = match bb_b_anp.get(kk_b_anp) {
+    let mut kk_b_anp = core::num::Wrapping::new(0usize);
+    while kk_b_anp.get() < bb_b_anp.len() {
+        let b = match bb_b_anp.get(kk_b_anp.get()) {
             Some(x) => *x,
             None => 0u8,
         };
         emit::util::push_byte(&mut fmt, b);
-        kk_b_anp = kk_b_anp.wrapping_add(1usize)
+        kk_b_anp = kk_b_anp + core::num::Wrapping::new(1usize)
     }
     let bb_b_ans = raw.as_slice();
-    let mut kk_b_ans = 0usize;
-    while kk_b_ans < bb_b_ans.len() {
-        let b = match bb_b_ans.get(kk_b_ans) {
+    let mut kk_b_ans = core::num::Wrapping::new(0usize);
+    while kk_b_ans.get() < bb_b_ans.len() {
+        let b = match bb_b_ans.get(kk_b_ans.get()) {
             Some(x) => *x,
             None => 0u8,
         };
@@ -1254,7 +1263,7 @@ pub fn panic(g: &mut emit::G, dst: usize, rest: &str) {
             emit::util::push_byte(&mut fmt, 37u8)
         }
         emit::util::push_byte(&mut fmt, b);
-        kk_b_ans = kk_b_ans.wrapping_add(1usize)
+        kk_b_ans = kk_b_ans + core::num::Wrapping::new(1usize)
     }
     let mut vals = std::string::String::new();
     if tail.starts_with("%") {
@@ -1284,14 +1293,14 @@ pub fn panic(g: &mut emit::G, dst: usize, rest: &str) {
             ": %llu"
         };
         let bb_b_aoz = suffix.as_bytes();
-        let mut kk_b_aoz = 0usize;
-        while kk_b_aoz < bb_b_aoz.len() {
-            let b = match bb_b_aoz.get(kk_b_aoz) {
+        let mut kk_b_aoz = core::num::Wrapping::new(0usize);
+        while kk_b_aoz.get() < bb_b_aoz.len() {
+            let b = match bb_b_aoz.get(kk_b_aoz.get()) {
                 Some(bv) => *bv,
                 None => 0u8,
             };
             emit::util::push_byte(&mut fmt, b);
-            kk_b_aoz = kk_b_aoz.wrapping_add(1usize)
+            kk_b_aoz = kk_b_aoz + core::num::Wrapping::new(1usize)
         }
         emit::util::push_str(&mut vals, ", i64 %v");
         emit::util::push_num(&mut vals, x)
@@ -1331,7 +1340,7 @@ pub fn payload(g: &mut emit::G, dst: usize, ty: usize, a: usize) {
         let w = emit::tmp(g);
         def_head(g, w);
         emit::w(g, "trunc i");
-        emit::wn(g, s.wrapping_add(1usize));
+        emit::wn(g, (core::num::Wrapping::new(s) + core::num::Wrapping::new(1usize)).get());
         emit::w(g, " ");
         emit::wv(g, a);
         emit::w(g, " to i");
@@ -1385,7 +1394,7 @@ pub fn place(g: &mut emit::G, v: usize, w: usize, n: usize, off: usize) -> usize
         emit::w(g, " ");
         emit::wv(g, x);
         emit::w(g, ", ");
-        emit::wn(g, off.wrapping_mul(8usize));
+        emit::wn(g, (core::num::Wrapping::new(off) * core::num::Wrapping::new(8usize)).get());
         emit::w(g, "\n");
         x = s
     }
@@ -1394,11 +1403,11 @@ pub fn place(g: &mut emit::G, v: usize, w: usize, n: usize, off: usize) -> usize
 
 // `2^w` (i128、`w` は 127 まで。128 は折り返す)。
 pub fn pow2(w: usize) -> i128 {
-    let mut m = 1i128;
+    let mut m = core::num::Wrapping::new(1i128);
     for _ in core::iter::range(0usize, w) {
-        m = m.wrapping_mul(2i128)
+        m = m * core::num::Wrapping::new(2i128)
     }
-    m
+    m.get()
 }
 
 // `ptr.add %p, %off`
@@ -1442,7 +1451,7 @@ pub fn setfield(g: &mut emit::G, dst: usize, ty: usize, args: &str) {
             emit::w(g, " ");
             emit::wv(g, z);
             emit::w(g, ", ");
-            emit::wn(g, off.wrapping_mul(8usize));
+            emit::wn(g, (core::num::Wrapping::new(off) * core::num::Wrapping::new(8usize)).get());
             emit::w(g, "\n")
         }
         let inv = emit::tmp(g);
@@ -1525,12 +1534,14 @@ pub fn shift(g: &mut emit::G, dst: usize, ty: usize, left: bool, args: &str) {
 pub fn static_bytes(g: &mut emit::G, dst: usize, hex: &str) {
     let mut bytes: std::vec::Vec<u8> = std::vec::Vec::new();
     let hb = hex.as_bytes();
-    let mut i = 0usize;
-    while i.wrapping_add(1usize) < hb.len() {
-        let hi = emit::util::hex_at(hb, i);
-        let lo = emit::util::hex_at(hb, i.wrapping_add(1usize));
-        emit::util::push_byte(&mut bytes, hi.wrapping_mul(16u8).wrapping_add(lo));
-        i = i.wrapping_add(2usize)
+    let mut i = core::num::Wrapping::new(0usize);
+    while (i + core::num::Wrapping::new(1usize)).get() < hb.len() {
+        let hi = emit::util::hex_at(hb, i.get());
+        let lo = emit::util::hex_at(hb, (i + core::num::Wrapping::new(1usize)).get());
+        let v1490 = core::num::Wrapping::new(hi);
+        let w1490 = (v1490 * core::num::Wrapping::new(16u8) + core::num::Wrapping::new(lo)).get();
+        emit::util::push_byte(&mut bytes, w1490);
+        i = i + core::num::Wrapping::new(2usize)
     }
     let mut esc = emit::util::new_str();
     emit::util::c_escape(bytes.as_slice(), &mut esc);
@@ -1588,7 +1599,7 @@ pub fn tag(g: &mut emit::G, dst: usize, ty: usize, a: usize) {
         let sh = emit::tmp(g);
         def_head(g, sh);
         emit::w(g, "lshr i");
-        emit::wn(g, s.wrapping_add(1usize));
+        emit::wn(g, (core::num::Wrapping::new(s) + core::num::Wrapping::new(1usize)).get());
         emit::w(g, " ");
         emit::wv(g, a);
         emit::w(g, ", ");
@@ -1596,7 +1607,7 @@ pub fn tag(g: &mut emit::G, dst: usize, ty: usize, a: usize) {
         emit::w(g, "\n");
         def_head(g, dst);
         emit::w(g, "trunc i");
-        emit::wn(g, s.wrapping_add(1usize));
+        emit::wn(g, (core::num::Wrapping::new(s) + core::num::Wrapping::new(1usize)).get());
         emit::w(g, " ");
         emit::wv(g, sh);
         emit::w(g, " to i1\n")

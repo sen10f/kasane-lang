@@ -161,23 +161,23 @@ pub fn connect_timeout(address: &str, ms: u64) -> Result<TcpStream, Error> {
 #[uses()]
 #[panics(never)]
 fn dec(s: &[u8], from: usize, to: usize, max: usize) -> usize {
-    let bad = max.wrapping_add(1usize);
-    let n = to.wrapping_sub(from);
+    let bad = (core::num::Wrapping::new(max) + core::num::Wrapping::new(1usize)).get();
+    let n = (core::num::Wrapping::new(to) - core::num::Wrapping::new(from)).get();
     if to <= from || n > 5usize || n > 1usize && at(s, from) == 48usize {
         return bad
     }
-    let mut v = 0usize;
+    let mut v = core::num::Wrapping::new(0usize);
     for i in core::iter::range(from, to) {
         let c = at(s, i);
         if c < 48usize || c > 57usize {
             return bad
         }
-        v = v.wrapping_mul(10usize).wrapping_add(c - 48usize)
+        v = v * core::num::Wrapping::new(10usize) + core::num::Wrapping::new(c - 48usize)
     }
-    if v > max {
+    if v.get() > max {
         bad
     } else {
-        v
+        v.get()
     }
 }
 
@@ -186,7 +186,9 @@ fn dec(s: &[u8], from: usize, to: usize, max: usize) -> usize {
 fn hexnum(s: &[u8], from: usize, to: usize) -> usize {
     let mut v = 0usize;
     for i in core::iter::range(from, to) {
-        v = v.wrapping_mul(16usize).wrapping_add(hexval(at(s, i)) & 15usize)
+        let w157 = core::num::Wrapping::new(v);
+        let w157a = w157 * core::num::Wrapping::new(16usize);
+        v = (w157a + core::num::Wrapping::new(hexval(at(s, i)) & 15usize)).get()
     }
     v
 }
@@ -232,7 +234,8 @@ fn ip_of(host: &[u8], out: &mut [usize]) -> usize {
     }
     if zero && val(out, 10usize) == 255usize && val(out, 11usize) == 255usize {
         for i in core::iter::range(0usize, 4usize) {
-            let v = val(out, i.wrapping_add(12usize));
+            let w199 = (core::num::Wrapping::new(i) + core::num::Wrapping::new(12usize)).get();
+            let v = val(out, w199);
             put(out, i, v)
         }
         return 4usize
@@ -250,13 +253,17 @@ fn ip_of(host: &[u8], out: &mut [usize]) -> usize {
 #[uses()]
 #[panics(never)]
 fn line_hit(t: &[u8], s: usize, e: usize, fam: usize, ip: &[usize], name: &str, port: usize) -> bool {
-    let lo = hexnum(t, s.wrapping_add(2usize), s.wrapping_add(6usize));
-    let hi = hexnum(t, s.wrapping_add(6usize), s.wrapping_add(10usize));
+    let w215 = (core::num::Wrapping::new(s) + core::num::Wrapping::new(2usize)).get();
+    let w219 = (core::num::Wrapping::new(s) + core::num::Wrapping::new(6usize)).get();
+    let lo = hexnum(t, w215, w219);
+    let w216 = (core::num::Wrapping::new(s) + core::num::Wrapping::new(6usize)).get();
+    let w221 = (core::num::Wrapping::new(s) + core::num::Wrapping::new(10usize)).get();
+    let hi = hexnum(t, w216, w221);
     if port <= 65_535usize && (port < lo || port > hi) {
         return false
     }
-    let kind = crate::std::net::at(t, s.wrapping_add(1usize));
-    let r = s.wrapping_add(10usize);
+    let kind = crate::std::net::at(t, (core::num::Wrapping::new(s) + core::num::Wrapping::new(1usize)).get());
+    let r = (core::num::Wrapping::new(s) + core::num::Wrapping::new(10usize)).get();
     if kind == 117usize {
         return false
     }
@@ -280,18 +287,19 @@ fn line_hit(t: &[u8], s: usize, e: usize, fam: usize, ip: &[usize], name: &str, 
     if want != fam {
         return false
     }
-    let plen = hexnum(t, r, r.wrapping_add(2usize));
+    let w247 = (core::num::Wrapping::new(r) + core::num::Wrapping::new(2usize)).get();
+    let plen = hexnum(t, r, w247);
     let bytes = if fam == 4usize {
         4usize
     } else {
         16usize
     };
     for b in core::iter::range(0usize, bytes) {
-        let done = b.wrapping_mul(8usize);
+        let done = (core::num::Wrapping::new(b) * core::num::Wrapping::new(8usize)).get();
         if plen <= done {
             return true
         }
-        let left = plen.wrapping_sub(done);
+        let left = (core::num::Wrapping::new(plen) - core::num::Wrapping::new(done)).get();
         let bits = if left >= 8usize {
             8usize
         } else {
@@ -299,10 +307,13 @@ fn line_hit(t: &[u8], s: usize, e: usize, fam: usize, ip: &[usize], name: &str, 
         };
         let mut mask = 0usize;
         for _k in core::iter::range(0usize, bits) {
-            mask = mask.wrapping_shr(1u32) | 128usize
+            mask = (core::num::Wrapping::new(mask) >> 1u32).get() | 128usize
         }
-        let at = r.wrapping_add(2usize).wrapping_add(b.wrapping_mul(2usize));
-        let tb = hexnum(t, at, at.wrapping_add(2usize));
+        let w263 = (core::num::Wrapping::new(b) * core::num::Wrapping::new(2usize)).get();
+        let w269 = core::num::Wrapping::new(r);
+        let at = (w269 + core::num::Wrapping::new(2usize) + core::num::Wrapping::new(w263)).get();
+        let w274 = (core::num::Wrapping::new(at) + core::num::Wrapping::new(2usize)).get();
+        let tb = hexnum(t, at, w274);
         if (tb ^ val(ip, b)) & mask != 0usize {
             return false
         }
@@ -330,7 +341,7 @@ fn oom() -> std::io::Error {
 #[panics(never)]
 fn own_key(port: usize, udp: bool) -> usize {
     if udp {
-        port.wrapping_add(65_536usize)
+        (core::num::Wrapping::new(port) + core::num::Wrapping::new(65_536usize)).get()
     } else {
         port
     }
@@ -341,15 +352,16 @@ fn own_key(port: usize, udp: bool) -> usize {
 fn parse_v4(s: &[u8], from: usize, to: usize, out: &mut [usize], at: usize) -> bool {
     let mut part = 0usize;
     let mut start = from;
-    for i in core::iter::range(from, to.wrapping_add(1usize)) {
+    let w295 = (core::num::Wrapping::new(to) + core::num::Wrapping::new(1usize)).get();
+    for i in core::iter::range(from, w295) {
         if i == to || crate::std::net::at(s, i) == 46usize {
             let v = dec(s, start, i, 255usize);
             if v > 255usize || part >= 4usize {
                 return false
             }
-            put(out, at.wrapping_add(part), v);
+            put(out, (core::num::Wrapping::new(at) + core::num::Wrapping::new(part)).get(), v);
             part = part + 1usize;
-            start = i.wrapping_add(1usize)
+            start = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
         }
     }
     part == 4usize
@@ -382,10 +394,10 @@ fn parse_v6(s: &[u8], out: &mut [usize]) -> bool {
             if j != n || k > 12usize || !parse_v4(s, i, n, out, k) {
                 return false
             }
-            k = k.wrapping_add(4usize);
+            k = (core::num::Wrapping::new(k) + core::num::Wrapping::new(4usize)).get();
             i = n
         } else {
-            let len = j.wrapping_sub(i);
+            let len = (core::num::Wrapping::new(j) - core::num::Wrapping::new(i)).get();
             if len == 0usize || len > 4usize || k > 14usize {
                 return false
             }
@@ -395,21 +407,24 @@ fn parse_v6(s: &[u8], out: &mut [usize]) -> bool {
                 if h > 15usize {
                     return false
                 }
-                v = v.wrapping_mul(16usize).wrapping_add(h)
+                let w347 = core::num::Wrapping::new(v);
+                v = (w347 * core::num::Wrapping::new(16usize) + core::num::Wrapping::new(h)).get()
             }
-            put(out, k, v.wrapping_shr(8u32));
-            put(out, k.wrapping_add(1usize), v & 255usize);
-            k = k.wrapping_add(2usize);
+            put(out, k, (core::num::Wrapping::new(v) >> 8u32).get());
+            let w350 = (core::num::Wrapping::new(k) + core::num::Wrapping::new(1usize)).get();
+            put(out, w350, v & 255usize);
+            k = (core::num::Wrapping::new(k) + core::num::Wrapping::new(2usize)).get();
+            let jn = (core::num::Wrapping::new(j) + core::num::Wrapping::new(1usize)).get();
             if j == n {
                 i = n
-            } else if at(s, j.wrapping_add(1usize)) == 58usize {
+            } else if at(s, jn) == 58usize {
                 if gap != 99usize {
                     return false
                 }
                 gap = k;
-                i = j.wrapping_add(2usize)
+                i = (core::num::Wrapping::new(j) + core::num::Wrapping::new(2usize)).get()
             } else {
-                i = j.wrapping_add(1usize);
+                i = (core::num::Wrapping::new(j) + core::num::Wrapping::new(1usize)).get();
                 if i == n {
                     return false
                 }
@@ -422,12 +437,15 @@ fn parse_v6(s: &[u8], out: &mut [usize]) -> bool {
     if k > 14usize {
         return false
     }
-    let tail = k.wrapping_sub(gap);
+    let tail = (core::num::Wrapping::new(k) - core::num::Wrapping::new(gap)).get();
     for m in core::iter::range(0usize, tail) {
-        let v = val(out, k.wrapping_sub(1usize).wrapping_sub(m));
-        put(out, 15usize.wrapping_sub(m), v)
+        let w_vi = core::num::Wrapping::new(k);
+        let vi = (w_vi - core::num::Wrapping::new(1usize) - core::num::Wrapping::new(m)).get();
+        let v = val(out, vi);
+        put(out, (core::num::Wrapping::new(15usize) - core::num::Wrapping::new(m)).get(), v)
     }
-    for m in core::iter::range(gap, 16usize.wrapping_sub(tail)) {
+    let w379 = (core::num::Wrapping::new(16usize) - core::num::Wrapping::new(tail)).get();
+    for m in core::iter::range(gap, w379) {
         put(out, m, 0usize)
     }
     true
@@ -456,7 +474,7 @@ pub fn resolve(host: &str, port: u16) -> Result<std::vec::Vec<std::string::Strin
                 },
                 Err(_) => return Err(oom()),
             }
-            start = i.wrapping_add(1usize)
+            start = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
         }
     }
     Ok(out)
@@ -529,7 +547,7 @@ fn scope_code(host: &str, port: usize, listen: bool, udp: bool) -> i32 {
             if at(t, s) == tag && line_hit(t, s, i, fam, &ip, name, port) {
                 return 0i32
             }
-            s = i.wrapping_add(1usize)
+            s = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
         }
     }
     let lo_a = fam == 4usize && val(&ip, 0usize) == 127usize;
@@ -598,8 +616,10 @@ fn scope_unix(path: &str, listen: bool) -> i32 {
     let mut s = 0usize;
     for i in core::iter::range(0usize, t.len()) {
         if at(t, i) == 10usize {
-            if at(t, s) == tag && at(t, s.wrapping_add(1usize)) == 117usize {
-                if let Some(x) = t.sub(s.wrapping_add(10usize), i) {
+            let s1 = (core::num::Wrapping::new(s) + core::num::Wrapping::new(1usize)).get();
+            let s10 = (core::num::Wrapping::new(s) + core::num::Wrapping::new(10usize)).get();
+            if at(t, s) == tag && at(t, s1) == 117usize {
+                if let Some(x) = t.sub(s10, i) {
                     if let Ok(n) = core::str::from_utf8(x) {
                         if n == path {
                             return 0i32
@@ -607,7 +627,7 @@ fn scope_unix(path: &str, listen: bool) -> i32 {
                     }
                 }
             }
-            s = i.wrapping_add(1usize)
+            s = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
         }
     }
     13i32
@@ -657,17 +677,18 @@ fn unix_path_ok(p: &[u8]) -> bool {
             return false
         }
         if c == 47usize {
-            let a = at(p, i.wrapping_add(1usize));
+            let wi = core::num::Wrapping::new(i);
+            let a = at(p, (wi + core::num::Wrapping::new(1usize)).get());
             if a == 47usize {
                 return false
             }
             if a == 46usize {
-                let b = at(p, i.wrapping_add(2usize));
+                let b = at(p, (wi + core::num::Wrapping::new(2usize)).get());
                 if b == 47usize || b == 256usize {
                     return false
                 }
                 if b == 46usize {
-                    let d = at(p, i.wrapping_add(3usize));
+                    let d = at(p, (wi + core::num::Wrapping::new(3usize)).get());
                     if d == 47usize || d == 256usize {
                         return false
                     }

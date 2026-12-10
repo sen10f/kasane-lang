@@ -1,0 +1,17 @@
+fn adler32(text: &str) -> u32 {
+    let bytes = text.as_bytes();
+    let mut a = 1u32;
+    let mut b = 0u32;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes.get(i) {
+            Some(c) => {
+                a = (a + u32.from_u8(*c)) % 65_521u32;
+                b = (b + a) % 65_521u32
+            },
+            None => break,
+        }
+        i = i + 1usize
+    }
+    b * 65_536u32 + a
+}

@@ -16,7 +16,7 @@ fn std.time.div_floor(a: i64, b: i64) -> i64 uses [] panics never pub
     match a.checked_div(b) {
         Some(q) => match a.checked_rem(b) {
             Some(r) => if r != 0i64 && (r < 0i64) != (b < 0i64) {
-                q.wrapping_sub(1i64)
+                (core.num.Wrapping.new(q) - core.num.Wrapping.new(1i64)).get()
             } else {
                 q
             }
@@ -27,5 +27,6 @@ fn std.time.div_floor(a: i64, b: i64) -> i64 uses [] panics never pub
 end std.time.div_floor
 
 fn std.time.rem_floor(a: i64, b: i64) -> i64 uses [] panics never pub
-    a.wrapping_sub(std.time.div_floor(a, b).wrapping_mul(b))
+    let w30 = (core.num.Wrapping.new(std.time.div_floor(a, b)) * core.num.Wrapping.new(b)).get()
+    (core.num.Wrapping.new(a) - core.num.Wrapping.new(w30)).get()
 end std.time.rem_floor

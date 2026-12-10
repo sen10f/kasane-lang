@@ -10,7 +10,9 @@ end resolve.ast.count
 
 fn resolve.ast.item(p: &parse.cur.P, l: usize, k: usize) -> usize uses [] panics never pub
     let n = parse.ast.get(&p.ast, l)
-    match p.ast.links.as_slice().get(n.a.wrapping_add(k)) {
+    let v13 = core.num.Wrapping.new(n.a)
+    let w13 = (v13 + core.num.Wrapping.new(k)).get()
+    match p.ast.links.as_slice().get(w13) {
         Some(x) => *x
         None => 0usize
     }

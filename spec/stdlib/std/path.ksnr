@@ -6,7 +6,7 @@ pub fn extension(path: &str) -> Option<&str> {
         Some(at) => if at == 0usize {
             None
         } else {
-            match name.split_at(at.wrapping_add(1usize)) {
+            match name.split_at((core::num::Wrapping::new(at) + core::num::Wrapping::new(1usize)).get()) {
                 Some((_, tail)) => Some(tail),
                 None => None,
             }
@@ -23,9 +23,12 @@ pub fn file_name(path: &str) -> Option<&str> {
         return None
     }
     let name = match last_byte(trimmed, b'/') {
-        Some(at) => match trimmed.split_at(at.wrapping_add(1usize)) {
-            Some((_, tail)) => tail,
-            None => trimmed,
+        Some(at) => {
+            let cut = (core::num::Wrapping::new(at) + core::num::Wrapping::new(1usize)).get();
+            match trimmed.split_at(cut) {
+                Some((_, tail)) => tail,
+                None => trimmed,
+            }
         },
         None => trimmed,
     };

@@ -100,7 +100,7 @@ fn ui.event.Ctx.focus_next(self: &mut ui.event.Ctx) -> () uses [] panics never p
         }
     }
     let next_pos = if found {
-        match pos.wrapping_add(1usize).checked_rem(len) {
+        match (core.num.Wrapping.new(pos) + core.num.Wrapping.new(1usize)).get().checked_rem(len) {
             Some(v) => v
             None => 0usize
         }
@@ -122,7 +122,9 @@ fn ui.event.Ctx.focus_previous(self: &mut ui.event.Ctx) -> () uses [] panics nev
     let current = match self.focus {
         Some(f) => f
         None => {
-            let last = match self.tab_order.get(len.wrapping_sub(1usize)) {
+            let v100 = core.num.Wrapping.new(len)
+            let w100 = (v100 - core.num.Wrapping.new(1usize)).get()
+            let last = match self.tab_order.get(w100) {
                 Some(v) => *v
                 None => return
             }
@@ -145,12 +147,12 @@ fn ui.event.Ctx.focus_previous(self: &mut ui.event.Ctx) -> () uses [] panics nev
     }
     let prev_pos = if found {
         if pos == 0usize {
-            len.wrapping_sub(1usize)
+            (core.num.Wrapping.new(len) - core.num.Wrapping.new(1usize)).get()
         } else {
-            pos.wrapping_sub(1usize)
+            (core.num.Wrapping.new(pos) - core.num.Wrapping.new(1usize)).get()
         }
     } else {
-        len.wrapping_sub(1usize)
+        (core.num.Wrapping.new(len) - core.num.Wrapping.new(1usize)).get()
     }
     let prev = match self.tab_order.get(prev_pos) {
         Some(v) => *v

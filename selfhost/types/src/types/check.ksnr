@@ -1,4 +1,6 @@
 // 自パッケージの非 sig の単位をすべて検査する。
+#[uses(alloc)]
+#[panics(never)]
 pub fn all(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx) -> Result<(), resolve::Failure> {
     cx.rec = types::rec::new(env)?;
     for k_s in core::iter::range(0usize, env.srcs.len()) {
@@ -13,6 +15,8 @@ pub fn all(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk
 }
 
 // 定義 1 件。
+#[uses(alloc)]
+#[panics(never)]
 pub fn def(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], file: usize, d: usize) -> Result<(), resolve::Failure> {
     let n = parse::ast::get(&p.ast, d);
     if n.kind == parse::ast::Kind::FnDef {
@@ -38,6 +42,8 @@ pub fn def(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk
 }
 
 // 定義ごとの検査: 関数 (頭の総称・引数・戻り値と本体)、テスト、定数・静的。
+#[uses(alloc)]
+#[panics(never)]
 pub fn fn_def(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], file: usize, d: usize) -> Result<(), resolve::Failure> {
     let n = parse::ast::get(&p.ast, d);
     if n.d == 0usize {
@@ -48,7 +54,7 @@ pub fn fn_def(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::
     let tps_tk = types::lower::tparams(p, sg.a)?;
     for tk in tps_tk.as_slice().iter() {
         let no = ar.params;
-        ar.params = no.wrapping_add(1usize);
+        ar.params = (core::num::Wrapping::new(no) + core::num::Wrapping::new(1usize)).get();
         let pt = types::ty::param(ar, no)?;
         types::chk::push(cx, resolve::ast::tok_text(p, src, *tk), pt, true)?
     }
@@ -73,6 +79,8 @@ pub fn fn_def(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::
 }
 
 // 定義 1 件の終わり: 整数リテラルの既定 (i32) を決め、変数を空にする。
+#[uses(alloc)]
+#[panics(never)]
 pub fn settle(ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx) -> Result<(), resolve::Failure> {
     for k_v in core::iter::range(0usize, cx.pend.lits.len()) {
         let v = match cx.pend.lits.as_slice().get(k_v) {
@@ -119,7 +127,9 @@ pub fn tail_line(p: &parse::cur::P, body: usize) -> usize {
     if cnt == 0usize {
         return resolve::ast::line_of(p, bn.tok)
     }
-    let sn = parse::ast::get(&p.ast, resolve::ast::item(p, bn.a, cnt.wrapping_sub(1usize)));
+    let v117 = core::num::Wrapping::new(cnt);
+    let w117 = (v117 - core::num::Wrapping::new(1usize)).get();
+    let sn = parse::ast::get(&p.ast, resolve::ast::item(p, bn.a, w117));
     if sn.kind == parse::ast::Kind::ExprStmt {
         return resolve::ast::line_of(p, parse::ast::get(&p.ast, sn.a).tok)
     }
@@ -127,6 +137,8 @@ pub fn tail_line(p: &parse::cur::P, body: usize) -> usize {
 }
 
 // 1 単位 (file) の定義をすべて検査する。
+#[uses(alloc)]
+#[panics(never)]
 pub fn unit(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, file: usize, s: &resolve::load::Src) -> Result<(), resolve::Failure> {
     match env.units.as_slice().get(file) {
         Some(p) => {

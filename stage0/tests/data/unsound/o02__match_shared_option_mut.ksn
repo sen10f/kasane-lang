@@ -6,7 +6,7 @@ fn t.f(q: &u64, o: &Option<&mut u64>) -> u64 uses [] panics never
         }
         None => core.mem.drop(0u8)
     }
-    x.wrapping_add(*q)
+    (core.num.Wrapping.new(x) + core.num.Wrapping.new(*q)).get()
 end t.f
 
 fn t.main() -> () uses [alloc, io.console] panics may

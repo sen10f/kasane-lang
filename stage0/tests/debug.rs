@@ -16,61 +16,9 @@ use serde_json::{json, Value};
 const TOML: &str = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"t.main\"\n\n[dependencies]\n";
 const WAIT: Duration = Duration::from_secs(30);
 
-const SRC: &str = "\
-type t.P derive [Debug, Clone] pub
-    x: i32
-    y: i32
-end t.P
+const SRC: &str = "type t.P derive [Debug, Clone] pub\n    x: i32\n    y: i32\nend t.P\n\nfn t.add(a: i32, b: i32) -> i32 uses [] panics never pub\n    let s = (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\n    core.mem.drop(s)\n    s\nend t.add\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let p = t.P {\n        x: 3i32\n        y: 4i32\n    }\n    let w = t.work(p)\n    std.io.print_line(\"hello\")?\n    let mut i = core.num.Wrapping.new(0i32)\n    while i.get() < 3i32 {\n        i = i + core.num.Wrapping.new(1i32)\n    }\n    core.check.eq(w, 14i32)\n    Ok(())\nend t.main\n\nfn t.noisy() -> Result<(), std.io.Error> uses [io.console.out] panics never pub\n    std.io.print_line(\"noisy\")\nend t.noisy\n\nfn t.work(p: t.P) -> i32 uses [] panics never pub\n    let sum = t.add(p.x, p.y)\n    let twice = (core.num.Wrapping.new(sum) * core.num.Wrapping.new(2i32)).get()\n    core.mem.drop(twice)\n    twice\nend t.work\n\ntest t.add.test_basic\n    core.check.eq(t.add(1i32, 2i32), 3i32)\nend t.add.test_basic\n";
 
-fn t.add(a: i32, b: i32) -> i32 uses [] panics never pub
-    let s = a.wrapping_add(b)
-    core.mem.drop(s)
-    s
-end t.add
-
-fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
-    let p = t.P {
-        x: 3i32
-        y: 4i32
-    }
-    let w = t.work(p)
-    std.io.print_line(\"hello\")?
-    let mut i = 0i32
-    while i < 3i32 {
-        i = i.wrapping_add(1i32)
-    }
-    core.check.eq(w, 14i32)
-    Ok(())
-end t.main
-
-fn t.noisy() -> Result<(), std.io.Error> uses [io.console.out] panics never pub
-    std.io.print_line(\"noisy\")
-end t.noisy
-
-fn t.work(p: t.P) -> i32 uses [] panics never pub
-    let sum = t.add(p.x, p.y)
-    let twice = sum.wrapping_mul(2i32)
-    core.mem.drop(twice)
-    twice
-end t.work
-
-test t.add.test_basic
-    core.check.eq(t.add(1i32, 2i32), 3i32)
-end t.add.test_basic
-";
-
-const SRC_PANIC: &str = "\
-fn t.boom(n: i32) -> i32 uses [] panics may pub
-    let m = n.wrapping_add(1i32)
-    core.panic.panic(\"boom\")
-    m
-end t.boom
-
-fn t.main() -> () uses [] panics may
-    let k = t.boom(41i32)
-    core.check.eq(k, 0i32)
-end t.main
-";
+const SRC_PANIC: &str = "fn t.boom(n: i32) -> i32 uses [] panics may pub\n    let m = (core.num.Wrapping.new(n) + core.num.Wrapping.new(1i32)).get()\n    core.panic.panic(\"boom\")\n    m\nend t.boom\n\nfn t.main() -> () uses [] panics may\n    let k = t.boom(41i32)\n    core.check.eq(k, 0i32)\nend t.main\n";
 
 fn line_of(src: &str, needle: &str) -> usize {
     src.lines().position(|l| l.contains(needle)).unwrap_or_else(|| panic!("no line with {}", needle)) + 1
@@ -179,7 +127,7 @@ fn stops(evs: &[Value]) -> Vec<&Value> {
 #[test]
 fn breakpoint_by_line_with_stack_and_locals() {
     let pkg = Pkg::new("line", SRC);
-    let l = line_of(SRC, "let s = a.wrapping_add(b)");
+    let l = line_of(SRC, "let s = (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()");
     let (evs, code) = session(&pkg, &[], &[&format!("break src/t.ksn:{}", l), "run", "bt", "locals", "locals 1", "continue"]);
     assert_eq!(code, 0, "{:?}", evs);
     let bp = of(&evs, "breakpoint");
@@ -191,7 +139,7 @@ fn breakpoint_by_line_with_stack_and_locals() {
     assert_eq!(s[0]["frame"]["function"], "t.add");
     assert_eq!(s[0]["frame"]["line"], l);
     assert_eq!(s[0]["frame"]["file"], "src/t.ksn");
-    assert_eq!(s[0]["frame"]["source"], "let s = a.wrapping_add(b)");
+    assert_eq!(s[0]["frame"]["source"], "let s = (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()");
     // 呼び出し列: t.add <- t.work <- t.main (行は各フレームの現在の文)
     let st = of(&evs, "stack")[0];
     let names: Vec<&str> = st["frames"].as_array().unwrap().iter().map(|f| f["function"].as_str().unwrap()).collect();
@@ -249,7 +197,7 @@ fn step_in_next_out_and_finish() {
     let pkg = Pkg::new("steps", SRC);
     let l_sum = line_of(SRC, "let sum = t.add");
     let l_twice = line_of(SRC, "let twice");
-    let l_s = line_of(SRC, "let s = a.wrapping_add(b)");
+    let l_s = line_of(SRC, "let s = (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()");
     let l_ret = l_s + 1;
     // next: 呼び出しの中に入らず次の文へ
     let (evs, _) = session(&pkg, &[], &["break t.work", "run", "next", "next", "quit"]);
@@ -458,7 +406,7 @@ impl Dap {
 fn dap_session() {
     let pkg = Pkg::new("dap", SRC);
     let file = pkg.0.join("src").join("t.ksn").to_string_lossy().to_string();
-    let l_s = line_of(SRC, "let s = a.wrapping_add(b)");
+    let l_s = line_of(SRC, "let s = (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()");
     let mut d = Dap::start(&pkg);
     let init = d.request("initialize", json!({"adapterID": "ksn", "linesStartAt1": true, "columnsStartAt1": true}));
     assert_eq!(init["success"], true);
@@ -533,7 +481,7 @@ fn dap_session() {
 fn dap_zero_based_lines_and_panic_stop() {
     let pkg = Pkg::new("dap0", SRC_PANIC);
     let file = pkg.0.join("src").join("t.ksn").to_string_lossy().to_string();
-    let l_m = line_of(SRC_PANIC, "let m = n.wrapping_add");
+    let l_m = line_of(SRC_PANIC, "let m = (core.num.Wrapping.new(n)");
     let mut d = Dap::start(&pkg);
     d.request("initialize", json!({"linesStartAt1": false, "columnsStartAt1": false}));
     d.request("launch", json!({"cwd": pkg.0.to_string_lossy()}));
@@ -602,11 +550,11 @@ type t.P derive [Debug, Clone] pub
 end t.P
 
 fn t.P.scaled(self: &t.P, k: i32) -> i32 uses [] panics never pub
-    self.sum().wrapping_mul(k)
+    (core.num.Wrapping.new(self.sum()) * core.num.Wrapping.new(k)).get()
 end t.P.scaled
 
 fn t.P.sum(self: &t.P) -> i32 uses [] panics never pub
-    self.x.wrapping_add(self.y)
+    (core.num.Wrapping.new(self.x) + core.num.Wrapping.new(self.y)).get()
 end t.P.sum
 
 fn t.main() -> () uses [] panics may
@@ -641,12 +589,13 @@ type t.P derive [Debug, Clone] pub
 end t.P
 
 fn t.P.bump(self: &mut t.P) -> i32 uses [] panics never pub
-    self.x = self.x.wrapping_add(100i32)
+    self.x = (core.num.Wrapping.new(self.x) + core.num.Wrapping.new(100i32)).get()
     self.x
 end t.P.bump
 
 fn t.P.dot(self: &t.P, o: &t.P) -> i32 uses [] panics never pub
-    self.x.wrapping_mul(o.x).wrapping_add(self.y.wrapping_mul(o.y))
+    let xs = core.num.Wrapping.new(self.x) * core.num.Wrapping.new(o.x)
+    (xs + core.num.Wrapping.new(self.y) * core.num.Wrapping.new(o.y)).get()
 end t.P.dot
 
 fn t.P.never_called(self: &t.P) -> i32 uses [] panics never pub
@@ -654,7 +603,7 @@ fn t.P.never_called(self: &t.P) -> i32 uses [] panics never pub
 end t.P.never_called
 
 fn t.P.total(self: t.P) -> i32 uses [] panics never pub
-    self.x.wrapping_add(self.y)
+    (core.num.Wrapping.new(self.x) + core.num.Wrapping.new(self.y)).get()
 end t.P.total
 
 fn t.main() -> () uses [] panics may

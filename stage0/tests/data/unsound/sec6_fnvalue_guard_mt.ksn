@@ -11,7 +11,7 @@ fn t.main() -> () uses [alloc, suspend, thread] panics may
                     let v = *g.get()
                     let sp = t.susp
                     sp()
-                    *g.get_mut() = v.wrapping_add(1u32)
+                    *g.get_mut() = (core.num.Wrapping.new(v) + core.num.Wrapping.new(1u32)).get()
                     core.mem.drop(g)
                 }
             })
@@ -21,7 +21,7 @@ fn t.main() -> () uses [alloc, suspend, thread] panics may
                     let v = *g.get()
                     let sp = t.susp
                     sp()
-                    *g.get_mut() = v.wrapping_add(1u32)
+                    *g.get_mut() = (core.num.Wrapping.new(v) + core.num.Wrapping.new(1u32)).get()
                     core.mem.drop(g)
                 }
             })

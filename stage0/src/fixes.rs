@@ -562,6 +562,7 @@ fn fixes_w(weaken: bool, code: &str, msg: &str, file: &str, line: usize, col: us
             }
             vec![span(file, line, text, indent, text.len(), format!("core.mem.drop({})", expr))]
         }
+        "E2093" => wrapping_fix(file, line, col, msg, lines),
         "E2055" | "E2056" | "E2057" | "E2058" | "E2059" | "E2060" | "E2061" | "E2062" | "E2063" | "E2064" | "E2065" | "E2066" | "E2067" | "E2068" | "E2069" | "E2070" | "E2071" | "E2072" | "E2073" | "E2076" | "E2078" => oneway_fix(code, msg, file, line, col, lines),
         "E2042" => {
             let Some(text) = get(line) else { return vec![] };
@@ -681,10 +682,7 @@ fn fixes_w(weaken: bool, code: &str, msg: &str, file: &str, line: usize, col: us
             let Some(text) = get(line) else { return vec![] };
             let re = Regex::new(r" stack [0-9][0-9_]*").unwrap();
             let Some(m) = re.find(text) else { return vec![] };
-            let mut end_byte = m.end();
-            if end_byte < text.len() && text.as_bytes()[end_byte] == b' ' {
-                end_byte += 1;
-            }
+            let end_byte = m.end();
             let b0 = char_idx(text, m.start());
             let b1 = char_idx(text, end_byte);
             if b1 <= b0 {
@@ -1450,22 +1448,6 @@ fn oneway_fix(code: &str, msg: &str, file: &str, line: usize, col: usize, lines:
         "E2068" | "E2069" => match_fix(code, file, line, lines),
         "E2070" => while_fix(file, line, msg, lines),
         "E2071" => some_lit_fix(file, line, msg, text),
-        "E2062" => {
-            let Some(name) = ["wrapping_add", "wrapping_sub", "wrapping_mul"].into_iter().find(|n| msg.contains(&format!("`.{n}(..)`"))) else { return vec![] };
-            let lit = if name == "wrapping_mul" { "1" } else { "0" };
-            let head = format!(".{name}({lit}");
-            if text.matches(&head).count() != 1 {
-                return vec![];
-            }
-            let at = text.find(&head).unwrap();
-            let rest = &text[at + head.len()..];
-            let suffix_len = rest.chars().take_while(|c| c.is_alphanumeric()).map(char::len_utf8).sum::<usize>();
-            let after = &rest[suffix_len..];
-            if !after.starts_with(')') || rest[..suffix_len].starts_with(|c: char| c.is_ascii_digit()) {
-                return vec![];
-            }
-            vec![span(file, line, text, at, at + head.len() + suffix_len + 1, String::new())]
-        }
         "E2064" => {
             let head = ".from_str_radix(";
             if text.matches(head).count() != 1 {
@@ -1584,25 +1566,8 @@ fn identity_fix(file: &str, line: usize, msg: &str, text: &str) -> Vec<Fix> {
     let lit_ok = |s: &str| !s.is_empty() && s.chars().next().unwrap().is_ascii_digit() && s.chars().all(|c| c.is_alphanumeric() || c == '_');
     let once = |pat: &str| (text.matches(pat).count() == 1).then(|| text.find(pat).unwrap());
     match tag {
-        "neg2" => {
-            let pat = ".wrapping_neg().wrapping_neg()";
-            once(pat).map_or(vec![], |at| vec![span(file, line, text, at, at + pat.len(), String::new())])
-        }
-        "addsub" => {
-            for (a, b) in [(".wrapping_add(", ".wrapping_sub("), (".wrapping_sub(", ".wrapping_add(")] {
-                let Some(at) = once(a) else { continue };
-                let rest = &text[at + a.len()..];
-                let Some(c) = rest.find(')') else { continue };
-                let lit = &rest[..c];
-                let tail = format!("){b}{lit})");
-                if lit_ok(lit) && rest[c..].starts_with(&tail) {
-                    return vec![span(file, line, text, at, at + a.len() + c + tail.len(), String::new())];
-                }
-            }
-            vec![]
-        }
         "call0" => {
-            for m in [".wrapping_shl(", ".wrapping_shr(", ".shl(", ".shr("] {
+            for m in [".shl(", ".shr("] {
                 if text.matches(m).count() == 1 {
                     let at = text.find(m).unwrap();
                     let rest = &text[at + m.len()..];
@@ -1659,18 +1624,6 @@ fn identity_fix(file: &str, line: usize, msg: &str, text: &str) -> Vec<Fix> {
             let rl = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.').map(char::len_utf8).sum::<usize>();
             if n > 0 && rl == n && text[at - n..at] == rest[..rl] {
                 return vec![span(file, line, text, at - n, at + op.len() + rl, if tag == "same==" { "true" } else { "false" }.into())];
-            }
-            vec![]
-        }
-        t if t.starts_with("subself:") => {
-            let ty = &t["subself:".len()..];
-            let pat = ".wrapping_sub(";
-            let Some(at) = once(pat) else { return vec![] };
-            let n = simple_back(text, at);
-            let rest = &text[at + pat.len()..];
-            let Some(c) = rest.find(')') else { return vec![] };
-            if n > 0 && rest[..c] == text[at - n..at] && matches!(ty, "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "i8" | "i16" | "i32" | "i64" | "i128" | "isize") {
-                return vec![span(file, line, text, at - n, at + pat.len() + c + 1, format!("0{ty}"))];
             }
             vec![]
         }
@@ -1831,9 +1784,9 @@ fn while_fix(file: &str, line: usize, msg: &str, lines: &[String]) -> Vec<Fix> {
         }
         body.push(l.clone());
     }
-    let step_pre = format!("{indent}    {i} = {i}.wrapping_add(1");
+    let step_pre = format!("{indent}    {i} = {i} + 1");
     let Some(last) = body.pop() else { return vec![] };
-    if !last.starts_with(&step_pre) || !last.ends_with(')') || last[step_pre.len()..last.len() - 1].chars().any(|c| !c.is_alphanumeric()) || body.is_empty() {
+    if !last.starts_with(&step_pre) || last[step_pre.len()..].chars().any(|c| !c.is_alphanumeric()) || body.is_empty() {
         return vec![];
     }
     // 本体が `i` を使わないなら `_` (未使用の変数は E1020)。
@@ -2306,6 +2259,383 @@ fn combinator_fix(file: &str, line: usize, msg: &str, lines: &[String]) -> Vec<F
         _ => return vec![],
     };
     let new = format!("match {recv} {{\n{ind}    {}\n{ind}    {}\n{ind}}}", arms[0], arms[1]);
+    vec![span(file, line, text, start, end, new)]
+}
+
+/// `text[at..]` が `.wrapping_*(..)` (kind が `Saturating` なら `.saturating_*(..)`) の連なりで始まるとき、その連なりを
+/// 演算子の式にした文字列 (`acc`) と、連なりの終わりの位置 (`end`) を返す。`acc` の先頭は受け手 `recv0` (すでに `Wrapping<T>` の
+/// 値なら `recv0` をそのまま、そうでなければ `core.num.Wrapping.new(recv0)`)。優先順位は 1 = シフト、2 = 加減、3 = 乗算、4 = 単項・原子。
+/// 連なりが 1 つも無いとき、`Wrapping` で扱えない形 (`Saturating` の `neg`・シフト) のときは None。
+fn wrapping_chain(text: &str, at: usize, recv0: &str, recv_is_wrapped: bool, kind: &str, local: Option<&str>) -> Option<(String, usize)> {
+    let (steps, end) = chain_steps(text, at, kind, local)?;
+    let recv = if recv_is_wrapped { recv0.to_string() } else { format!("core.num.{kind}.new({})", unparen(recv0)) };
+    Some((render_steps(&recv, &steps), end))
+}
+
+/// 全体が 1 組の括弧で包まれた式から、その括弧を外す (`ksn fmt` が余分な括弧を許さないため)。
+fn unparen(x: &str) -> &str {
+    if x.starts_with('(') && matching_close(x, 0) == Some(x.len() - 1) { &x[1..x.len() - 1] } else { x }
+}
+
+/// `Wrapping<T>` の演算の 1 段: (演算子 (`neg` は `"-"` の前置)、優先順位、右辺 (`neg` は空))。
+type Step = (&'static str, u8, String);
+
+/// `text[at..]` から始まる `.wrapping_*(..)` (または `.saturating_*(..)`) の連なりを段のならびにする。`end` は連なりの終わり。
+fn chain_steps(text: &str, at: usize, kind: &str, local: Option<&str>) -> Option<(Vec<Step>, usize)> {
+    let wrap = |x: &str| format!("core.num.{kind}.new({})", unparen(x));
+    let mut steps: Vec<Step> = vec![];
+    let mut pos = at;
+    let re = Regex::new(&format!(r"^\.({}_(?:add|sub|mul|neg|shl|shr))\(", kind.to_lowercase())).unwrap();
+    while let Some(m) = re.captures(&text[pos..]).map(|c| c[1].to_string()) {
+        let open = pos + 1 + m.len();
+        let close = matching_close(text, open)?;
+        let raw = text[open + 1..close].trim();
+        // 変数ごと `Wrapping<T>` にするときは、引数の中の同じ変数の読み出しも直す。
+        let arg_s = match local {
+            Some(v) => rewrite_reads(raw, v, kind)?,
+            None => raw.to_string(),
+        };
+        let arg = arg_s.as_str();
+        let op = m.split_once('_').map_or("", |x| x.1);
+        let (sym, p): (&'static str, u8) = match op {
+            "add" => ("+", 2),
+            "sub" => ("-", 2),
+            "mul" => ("*", 3),
+            "shl" => ("<<", 1),
+            "shr" => (">>", 1),
+            _ => ("neg", 4),
+        };
+        if op == "neg" {
+            if !arg.is_empty() || kind != "Wrapping" {
+                return None;
+            }
+            steps.push((sym, p, String::new()));
+        } else {
+            if arg.is_empty() || (matches!(op, "shl" | "shr") && kind != "Wrapping") {
+                return None;
+            }
+            // 変数ごと `Wrapping<T>` にした引数が `(..).get()` / `v.get()` なら、包み直さずそのまま使う (`new(x.get())` は `x`)。
+            let unget = || {
+                let base = arg.strip_suffix(".get()")?;
+                if base.starts_with('(') && matching_close(base, 0) == Some(base.len() - 1) {
+                    Some(base.to_string())
+                } else if base.chars().all(|c| c.is_alphanumeric() || c == '_') {
+                    Some(base.to_string())
+                } else {
+                    None
+                }
+            };
+            let rhs = if matches!(op, "shl" | "shr") {
+                arg.to_string()
+            } else if let Some(b) = local.and(unget()) {
+                b
+            } else {
+                wrap(arg)
+            };
+            steps.push((sym, p, rhs));
+        }
+        pos = close + 1;
+    }
+    (!steps.is_empty()).then_some((steps, pos))
+}
+
+/// 受け手 (`Wrapping<T>` の式) `recv` に段 `steps` を順に当てた式 (優先順位に合わせて括弧を付ける)。
+fn render_steps(recv: &str, steps: &[Step]) -> String {
+    let mut acc = recv.to_string();
+    let mut prec = 4u8;
+    for (sym, p, rhs) in steps {
+        if *sym == "neg" {
+            acc = if prec < 4 { format!("-({acc})") } else { format!("-{acc}") };
+        } else {
+            let lhs = if prec < *p { format!("({acc})") } else { acc };
+            acc = format!("{lhs} {sym} {rhs}");
+        }
+        prec = *p;
+    }
+    acc
+}
+
+/// 式 `body` の中の変数 `v` (`Wrapping<T>` にする) の読み出しを `v.get()` にする。`v.wrapping_*(..)` の連なりは `(v + ..).get()` の形。
+/// 直せない形は None。
+fn rewrite_reads(body: &str, v: &str, kind: &str) -> Option<String> {
+    let mut out = String::new();
+    let mut pos = 0;
+    for r in name_refs(body, v) {
+        if r < pos {
+            continue;
+        }
+        out.push_str(&body[pos..r]);
+        let after = r + v.len();
+        if let Some((acc, end)) = wrapping_chain(body, after, v, true, kind, Some(v)) {
+            out.push_str(&format!("({acc}).get()"));
+            pos = end;
+        } else {
+            out.push_str(&format!("{v}.get()"));
+            pos = after;
+        }
+    }
+    out.push_str(&body[pos..]);
+    Some(out)
+}
+
+/// 行 `text` のコメントと文字列の外にある、名前 `name` の出現 (単語の境界。直前が `.` のもの・構造体の欄の初期化 `name:` は除く) の位置。
+fn name_refs(text: &str, name: &str) -> Vec<usize> {
+    let b = text.as_bytes();
+    let code_end = {
+        let mut in_str = false;
+        let mut i = 0;
+        let mut end = text.len();
+        while i < b.len() {
+            match b[i] {
+                b'\\' if in_str => i += 1,
+                b'"' => in_str = !in_str,
+                b'/' if !in_str && b.get(i + 1) == Some(&b'/') => {
+                    end = i;
+                    break;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        end
+    };
+    let is_id = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let mut out = vec![];
+    let mut in_str = false;
+    let mut i = 0;
+    while i < code_end {
+        let c = b[i];
+        if c == b'\\' && in_str {
+            i += 2;
+            continue;
+        }
+        if c == b'"' {
+            in_str = !in_str;
+        } else if !in_str && is_id(c) && (i == 0 || !is_id(b[i - 1])) {
+            let mut j = i;
+            while j < code_end && is_id(b[j]) {
+                j += 1;
+            }
+            let before = text[..i].trim_end();
+            let after = text[j..].trim_start();
+            let field_init = after.starts_with(':') && !after.starts_with("::") && before.ends_with(['{', ',']);
+            if &text[i..j] == name && !text[..i].ends_with('.') && !field_init {
+                out.push(i);
+            }
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// 局所変数 `v` のすべての使い方が `v = v.wrapping_*(..)` 型の更新と少数の読み出しなら、`v` 自身を `Wrapping<T>` にして演算子に直す (決定 29)。
+/// 宣言 `let mut v = e` は `core.num.Wrapping.new(e)` で包み、更新は演算子の式にし、読み出しは `v.get()` にする。関数 (`fn` から `end`) の行を丸ごと
+/// 書き換える。引数・`&v`・`v.メソッド()`・複合代入・同じ名前の別の束縛・読み出しが 3 つを超える (カウンタなど) ものは直さない (None)。
+fn local_wrapping_fix(file: &str, line: usize, v: &str, kind: &str, lines: &[String]) -> Option<Vec<Fix>> {
+    // 関数の範囲 (1 始まりの行番号、両端を含む)。
+    let mut lo = line;
+    while lo > 1 && !lines[lo - 1].starts_with("fn ") && !lines[lo - 1].starts_with("pub fn ") {
+        lo -= 1;
+    }
+    let mut hi = line;
+    while hi < lines.len() && !lines[hi - 1].starts_with("end ") {
+        hi += 1;
+    }
+    if !lines[lo - 1].starts_with("fn ") && !lines[lo - 1].starts_with("pub fn ") {
+        return None;
+    }
+    let decl_re = Regex::new(&format!(r"^(\s*let mut {v})(?:: ([iu](?:8|16|32|64|128|size)))? = (.*)$", v = regex::escape(v))).unwrap();
+    let any_let = Regex::new(&format!(r"\blet\b[^=]*\b{v}\b|\|[^|]*\b{v}\b[^|]*\||\bfor [^{{]*\b{v}\b|\b{v}: ", v = regex::escape(v))).unwrap();
+    // 仮引数に同じ名前がある関数は直さない。
+    if name_refs(&lines[lo - 1], v).len() > 0 {
+        return None;
+    }
+    let mut decl: Option<usize> = None;
+    let mut self_n = 0;
+    let mut reads = 0;
+    let mut plans: Vec<(usize, String)> = vec![];
+    let self_re = Regex::new(&format!(r"^(\s*){v} = ({v})(\.(?:wrapping|saturating)_.*)$", v = regex::escape(v))).unwrap();
+    for n in lo + 1..hi {
+        let text = lines[n - 1].as_str();
+        let refs = name_refs(text, v);
+        if refs.is_empty() {
+            continue;
+        }
+        if any_let.is_match(text) && !decl_re.is_match(text) {
+            return None;
+        }
+        // `=>` の左の束縛 (腕のパターン) に同じ名前がある形は直さない。
+        if text.find("=>").is_some_and(|a| refs.iter().any(|&r| r < a)) {
+            return None;
+        }
+        if text.trim_start().starts_with("//") {
+            continue;
+        }
+        // 取り込み・借用・メソッド・添字・複合代入・欄は直さない (`v.wrapping_*` の連なりだけ許す)。
+        for &r in &refs {
+            let before = text[..r].trim_end();
+            let after = &text[r + v.len()..];
+            if before.ends_with('&') || before.ends_with("&mut") || after.starts_with('[') || after.starts_with('(') {
+                return None;
+            }
+            if after.starts_with('.') && !after.starts_with(&format!(".{}_", kind.to_lowercase())) {
+                return None;
+            }
+            let a2 = after.trim_start();
+            if a2.len() > 1 && a2.as_bytes()[1] == b'=' && a2.starts_with(['+', '-', '*', '/', '%', '^', '&', '|']) {
+                return None;
+            }
+        }
+        if let Some(c) = decl_re.captures(text) {
+            if decl.is_some() {
+                return None;
+            }
+            decl = Some(n);
+            let pre = c.get(1).unwrap().as_str();
+            let ann = c.get(2).map(|m| format!(": core.num.{kind}<{}>", m.as_str())).unwrap_or_default();
+            let init = c.get(3).unwrap().as_str();
+            if !name_refs(init, v).is_empty() {
+                return None;
+            }
+            plans.push((n, format!("{pre}{ann} = core.num.{kind}.new({init})")));
+            continue;
+        }
+        if let Some(c) = self_re.captures(text) {
+            let ind = c.get(1).unwrap().as_str();
+            let chain = c.get(3).unwrap().as_str();
+            if let Some((acc, end)) = wrapping_chain(chain, 0, v, true, kind, Some(v)) {
+                if end == chain.len() {
+                    self_n += 1;
+                    plans.push((n, format!("{ind}{v} = {acc}")));
+                    continue;
+                }
+            }
+        }
+        // それ以外の行: 読み出しを `v.get()` に、`v = e` の右辺は包む。
+        let asg = Regex::new(&format!(r"^(\s*){v} = (.*)$", v = regex::escape(v))).unwrap();
+        let (head, body) = match asg.captures(text) {
+            Some(c) => (c.get(1).unwrap().as_str().to_string(), c.get(2).unwrap().as_str().to_string()),
+            None => (String::new(), text.to_string()),
+        };
+        let is_asg = !head.is_empty() || asg.is_match(text);
+        reads += name_refs(&body, v).len();
+        let out = rewrite_reads(&body, v, kind)?;
+        if is_asg {
+            // `v = e` の左辺 (`v` そのもの) は読み出しではない。
+            plans.push((n, format!("{head}{v} = core.num.{kind}.new({out})")));
+        } else {
+            plans.push((n, out));
+        }
+    }
+    let decl = decl?;
+    // 宣言の行が `plans` の最初でなければ並べ替えて整合を見る。
+    if self_n == 0 || reads > 3 {
+        return None;
+    }
+    let _ = decl;
+    // 書き換えた行が 100 字を超えるなら、変数ごとの書き換えはやめる (1 つの式ごとの直しに任せる)。
+    if plans.iter().any(|(_, new)| new.chars().count() > 100) {
+        return None;
+    }
+    Some(plans.into_iter().map(|(n, new)| span(file, n, &lines[n - 1], 0, lines[n - 1].len(), new)).collect())
+}
+
+/// E2093: 素の整数の `recv.wrapping_add(b)` などを `Wrapping<T>` の演算子に書き換える (決定 29)。
+/// - 受け手が局所変数で、使い方が更新ばかりなら変数ごと `Wrapping<T>` にする (`local_wrapping_fix`)。
+/// - そうでなければ、同じ種類 (`wrapping_` か `saturating_`) のメソッドの連なり `a.wrapping_mul(b).wrapping_add(c)` を 1 つの式
+///   `(core.num.Wrapping.new(a) * core.num.Wrapping.new(b) + core.num.Wrapping.new(c)).get()` にまとめる (優先順位に合わせて括弧を付ける)。
+///   新しい行が 100 字を超え、連なりが文の右辺全体 (`x = ..` / `let x = ..`) なら、`let 新しい名前 = <演算子の式>` の行を前に足す。
+/// 受け手・引数が 1 行に収まるものだけ。
+fn wrapping_fix(file: &str, line: usize, col: usize, msg: &str, lines: &[String]) -> Vec<Fix> {
+    let Some(text) = lines.get(line.wrapping_sub(1)).map(|s| s.as_str()) else { return vec![] };
+    let Some(c) = Regex::new(r"integers have no `(\w+)`").unwrap().captures(msg) else { return vec![] };
+    let name = c[1].to_string();
+    let head = format!(".{name}(");
+    // 診断の位置 (式の先頭) から始まる呼び出しを選ぶ。
+    let col_byte = text.char_indices().nth(col.saturating_sub(1)).map_or(text.len(), |(b, _)| b);
+    let mut cand = None;
+    let mut from = 0;
+    while let Some(i) = text[from..].find(&head) {
+        let at = from + i;
+        if postfix_start(text, at).is_some_and(|s| s <= col_byte) {
+            cand = Some(at);
+            if postfix_start(text, at) == Some(col_byte) {
+                break;
+            }
+        }
+        from = at + 1;
+    }
+    let Some(at) = cand else { return vec![] };
+    let Some(start) = postfix_start(text, at) else { return vec![] };
+    let kind = if name.starts_with("wrapping_") { "Wrapping" } else { "Saturating" };
+    let recv = text[start..at].trim();
+    let deref = msg.contains("[the receiver is a reference");
+    if !deref && Regex::new(r"^[a-z_][a-z0-9_]*$").unwrap().is_match(recv) {
+        if let Some(fx) = local_wrapping_fix(file, line, recv, kind, lines) {
+            return fx;
+        }
+    }
+    let recv_s = if deref { format!("*{recv}") } else { recv.to_string() };
+    let Some((acc, end)) = wrapping_chain(text, at, &recv_s, false, kind, None) else { return vec![] };
+    let new = format!("({acc}).get()");
+    let before = &text[..start];
+    let after = &text[end..];
+    let width = before.chars().count() + new.chars().count() + after.chars().count();
+    if width > 100 {
+        // 文の右辺 (`x = ..`・`let x = ..`・`return ..`・`Ok(..)`・`Some(..)`・文の値そのもの) なら、途中の値を `let` に取って 100 字に収める。
+        let lhs_ok = Regex::new(r"^\s*(let (mut )?[a-z_][a-z0-9_]*(: [\w<>.,]+)? = |[a-z_][a-z0-9_.]* = |return |Ok\(|Some\(|)$").unwrap().is_match(before);
+        let rest_ok = after.chars().all(|c| matches!(c, ')' | '?'));
+        let Some((steps, _)) = chain_steps(text, at, kind, None) else { return vec![] };
+        let ind: String = text.chars().take_while(|ch| *ch == ' ').collect();
+        // 文の頭 (`let`・`return`・`if`・`for`・`match`・代入・呼び出し) の式なら、連なり全体を直前の `let` に出して名前で置き換える。
+        // (`while` の条件は毎回評価し直し、match の腕・構造体の欄・引数の折り返しは文の外なので除く。)
+        let hoistable = Regex::new(r"^\s*(let |return |if |for |match |[a-z_][\w.]* = |[a-z_][\w.]*\()").unwrap().is_match(text)
+            && !text.contains("=>")
+            && !text.trim_end().ends_with(',');
+        let hoist = hoistable && !(lhs_ok && rest_ok);
+        if !hoist && !(lhs_ok && rest_ok) {
+            return vec![];
+        }
+        // 引き上げるときは、`let 名前 = (連なり).get()` を作って元の行の連なりを名前に置き換える。
+        let hname = fresh_name(lines, &[&format!("w{line}")]);
+        let (before, after, tail) = if hoist {
+            (format!("{ind}let {hname} = "), String::new(), Some(format!("{}{hname}{}", &text[..start], &text[end..])))
+        } else {
+            (before.to_string(), after.to_string(), None)
+        };
+        let (before, after) = (before.as_str(), after.as_str());
+        if let Some(t) = &tail {
+            if t.chars().count() > 100 {
+                return vec![];
+            }
+        }
+        let fits = |ls: &[String]| ls.iter().all(|l| l.chars().count() <= 100);
+        let base = fresh_name(lines, &[&format!("v{line}")]);
+        let tmp = |k: usize| if k == 0 { base.clone() } else { format!("{base}{}", (b'a' + (k - 1) as u8 % 26) as char) };
+        let rw = format!("core.num.{kind}.new({})", unparen(&recv_s));
+        // 段階 1: 受け手の包みだけを `let` に取る。段階 2: 演算の 1 段ごとに `let` を取る。
+        let mut tries: Vec<Vec<String>> = vec![];
+        tries.push(vec![format!("{ind}let {} = {rw}", tmp(0)), format!("{before}({}).get(){after}", render_steps(&tmp(0), &steps))]);
+        let mut ls = vec![format!("{ind}let {} = {rw}", tmp(0))];
+        for (k, st) in steps.iter().enumerate().take(steps.len() - 1) {
+            ls.push(format!("{ind}let {} = {}", tmp(k + 1), render_steps(&tmp(k), std::slice::from_ref(st))));
+        }
+        let last = steps.len() - 1;
+        ls.push(format!("{before}({}).get(){after}", render_steps(&tmp(last), &steps[last..])));
+        tries.push(ls);
+        // 受け手が名前だけなら、包みは 1 つ目の演算の中に置いてよい (`let` を 1 つ減らす)。
+        for mut ls in tries {
+            if let Some(t) = &tail {
+                ls.push(t.clone());
+            }
+            if fits(&ls) {
+                return vec![span(file, line, text, 0, text.len(), ls.join("\n"))];
+            }
+        }
+        return vec![];
+    }
     vec![span(file, line, text, start, end, new)]
 }
 

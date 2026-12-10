@@ -46,14 +46,18 @@ fn parse.expr.bin_level(p: &mut parse.cur.P, lv: usize, ns: bool) -> Result<usiz
     if lv == 5usize {
         return parse.expr.unary(p, ns)
     }
-    let mut l = parse.expr.bin_level(p, lv.wrapping_add(1usize), ns)?
+    let v49 = core.num.Wrapping.new(lv)
+    let w49 = (v49 + core.num.Wrapping.new(1usize)).get()
+    let mut l = parse.expr.bin_level(p, w49, ns)?
     loop {
         let op = parse.cur.tok(p)
         if op.kind != parse.tok.Kind.Op || !parse.expr.is_binop(lv, op.code) {
             break
         }
         parse.cur.advance(p)
-        let r = parse.expr.bin_level(p, lv.wrapping_add(1usize), ns)?
+        let v56 = core.num.Wrapping.new(lv)
+        let w56 = (v56 + core.num.Wrapping.new(1usize)).get()
+        let r = parse.expr.bin_level(p, w56, ns)?
         l = parse.expr.bin(p, op, l, r)?
     }
     Ok(l)
@@ -265,12 +269,12 @@ fn parse.expr.is_unary_op(code: u32) -> bool uses [] panics never
 end parse.expr.is_unary_op
 
 fn parse.expr.looks_struct_lit(p: &parse.cur.P) -> bool uses [] panics never
-    let mut k = 1usize
-    while parse.cur.peek(p, k).kind == parse.tok.Kind.Nl {
-        k = k.wrapping_add(1usize)
+    let mut k = core.num.Wrapping.new(1usize)
+    while parse.cur.peek(p, k.get()).kind == parse.tok.Kind.Nl {
+        k = k + core.num.Wrapping.new(1usize)
     }
-    let a = parse.cur.peek(p, k)
-    let b = parse.cur.peek(p, k.wrapping_add(1usize))
+    let a = parse.cur.peek(p, k.get())
+    let b = parse.cur.peek(p, (k + core.num.Wrapping.new(1usize)).get())
     a.kind == parse.tok.Kind.Ident && b.kind == parse.tok.Kind.Op && b.code == 58u32
 end parse.expr.looks_struct_lit
 

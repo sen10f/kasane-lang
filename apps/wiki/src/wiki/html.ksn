@@ -92,10 +92,10 @@ fn wiki.html.links_view(name: &str, links: &[std.string.String]) -> Result<std.s
     out.push_str("<h1>リンク: ")?
     out.push_str(escaped_name.as_str())?
     out.push_str("</h1><ul>")?
-    let mut i = 0usize
+    let mut i = core.num.Saturating.new(0usize)
     let n = links.len()
-    while i < n {
-        match links.get(i) {
+    while i.get() < n {
+        match links.get(i.get()) {
             Some(target) => {
                 let e = wiki.html.escape(target.as_str())?
                 out.push_str("<li><a href=\"/page/")?
@@ -106,7 +106,7 @@ fn wiki.html.links_view(name: &str, links: &[std.string.String]) -> Result<std.s
             }
             None => core.mem.drop(0u8)
         }
-        i = i.saturating_add(1usize)
+        i = i + core.num.Saturating.new(1usize)
     }
     out.push_str("</ul><p><a href=\"/page/")?
     out.push_str(escaped_name.as_str())?
@@ -120,10 +120,10 @@ end wiki.html.links_view
 fn wiki.html.list_view(pages: &[std.string.String]) -> Result<std.string.String, wiki.error.Error> uses [alloc] panics never pub
     let mut out = std.string.String.new()
     out.push_str("<h1>ページ一覧</h1><ul>")?
-    let mut i = 0usize
+    let mut i = core.num.Saturating.new(0usize)
     let n = pages.len()
-    while i < n {
-        match pages.get(i) {
+    while i.get() < n {
+        match pages.get(i.get()) {
             Some(name) => {
                 let e = wiki.html.escape(name.as_str())?
                 out.push_str("<li><a href=\"/page/")?
@@ -134,7 +134,7 @@ fn wiki.html.list_view(pages: &[std.string.String]) -> Result<std.string.String,
             }
             None => core.mem.drop(0u8)
         }
-        i = i.saturating_add(1usize)
+        i = i + core.num.Saturating.new(1usize)
     }
     out.push_str("</ul><p><a href=\"/new\">新規ページを作成</a></p>")?
     wiki.html.page_shell("ページ一覧", out.as_str())
@@ -190,10 +190,10 @@ fn wiki.html.page_view(name: &str, content_html: &str, versions: &[u64], backlin
     }
     out.push_str("</ul>")?
     out.push_str("<h2>被リンク</h2><ul>")?
-    let mut j = 0usize
+    let mut j = core.num.Saturating.new(0usize)
     let m = backlinks.len()
-    while j < m {
-        match backlinks.get(j) {
+    while j.get() < m {
+        match backlinks.get(j.get()) {
             Some(b) => {
                 let be = wiki.html.escape(b.as_str())?
                 out.push_str("<li><a href=\"/page/")?
@@ -204,7 +204,7 @@ fn wiki.html.page_view(name: &str, content_html: &str, versions: &[u64], backlin
             }
             None => core.mem.drop(0u8)
         }
-        j = j.saturating_add(1usize)
+        j = j + core.num.Saturating.new(1usize)
     }
     out.push_str("</ul>")?
     wiki.html.page_shell(name, out.as_str())
@@ -216,10 +216,10 @@ fn wiki.html.search_view(query: &str, results: &[std.string.String]) -> Result<s
     out.push_str("<h1>検索: ")?
     out.push_str(escaped_q.as_str())?
     out.push_str("</h1><ul>")?
-    let mut i = 0usize
+    let mut i = core.num.Saturating.new(0usize)
     let n = results.len()
-    while i < n {
-        match results.get(i) {
+    while i.get() < n {
+        match results.get(i.get()) {
             Some(name) => {
                 let e = wiki.html.escape(name.as_str())?
                 out.push_str("<li><a href=\"/page/")?
@@ -230,7 +230,7 @@ fn wiki.html.search_view(query: &str, results: &[std.string.String]) -> Result<s
             }
             None => core.mem.drop(0u8)
         }
-        i = i.saturating_add(1usize)
+        i = i + core.num.Saturating.new(1usize)
     }
     out.push_str("</ul><p><a href=\"/\">一覧へ戻る</a></p>")?
     wiki.html.page_shell("検索", out.as_str())

@@ -70,13 +70,7 @@ end pt.main
 #[test]
 fn failed_check_in_main() {
     check(
-        "fn pt.main() -> Result<(), std.io.Error> uses [] panics may
-    let a = 2u64
-    let b = a.wrapping_add(1u64)
-    core.check.eq(b, 4u64)
-    Ok(())
-end pt.main
-",
+        "fn pt.main() -> Result<(), std.io.Error> uses [] panics may\n    let a = 2u64\n    let b = (core.num.Wrapping.new(a) + core.num.Wrapping.new(1u64)).get()\n    core.check.eq(b, 4u64)\n    Ok(())\nend pt.main\n",
         4,
     );
 }
@@ -84,20 +78,7 @@ end pt.main
 #[test]
 fn overflow_after_a_loop_reports_the_failing_line() {
     check(
-        "fn pt.grow(n: u8) -> u8 uses [] panics may pub
-    let mut acc = 1u8
-    for _ in core.iter.range(0u8, n) {
-        acc = acc.wrapping_add(acc)
-    }
-    acc * 200u8
-end pt.grow
-
-fn pt.main() -> Result<(), std.io.Error> uses [] panics may
-    let r = pt.grow(3u8)
-    core.check.eq(r, 0u8)
-    Ok(())
-end pt.main
-",
+        "fn pt.grow(n: u8) -> u8 uses [] panics may pub\n    let mut acc = core.num.Wrapping.new(1u8)\n    for _ in core.iter.range(0u8, n) {\n        acc = acc + acc\n    }\n    acc.get() * 200u8\nend pt.grow\n\nfn pt.main() -> Result<(), std.io.Error> uses [] panics may\n    let r = pt.grow(3u8)\n    core.check.eq(r, 0u8)\n    Ok(())\nend pt.main\n",
         6,
     );
 }

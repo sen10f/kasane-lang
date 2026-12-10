@@ -16,11 +16,11 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> u32 capture [move base, move v] {
-            let mut total = base
+            let mut total = core.num.Wrapping.new(base)
             for x in v.iter() {
-                total = total.wrapping_add(*x)
+                total = total + core.num.Wrapping.new(*x)
             }
-            total
+            total.get()
         },
     )
     let h = spawned

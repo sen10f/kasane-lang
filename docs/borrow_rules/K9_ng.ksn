@@ -10,7 +10,7 @@ fn t.bad() -> u32 uses [] panics never
         s.n
     }
     let k = s.n
-    c().wrapping_add(k)
+    (core.num.Wrapping.new(c()) + core.num.Wrapping.new(k)).get()
 end t.bad
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never

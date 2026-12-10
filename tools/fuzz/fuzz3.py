@@ -26,6 +26,9 @@ import sys
 import tempfile
 import traceback
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import wrapconv  # noqa: E402
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 GEN_DIR = os.path.join(HERE, "gen3")
 # CPU 10/11 は不安定なので避ける (fuzz.py と同じ)。taskset が無い環境ではそのまま起動する。
@@ -187,6 +190,8 @@ def run_program(snips):
             sh([ksn, "fmt"], root, to)
             if "applied" not in out + err or "applied 0 " in out + err:
                 break
+        if wrapconv.fallback(path):  # fix が直せなかった wrapping_* (決定 29)
+            sh([ksn, "fmt"], root, to)
         with open(path) as f:
             fixed = f.read()
         res = {"toml": toml}

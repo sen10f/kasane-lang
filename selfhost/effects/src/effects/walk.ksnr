@@ -42,7 +42,6 @@ pub fn acc_new() -> Result<Acc, alloc::alloc::AllocError> {
     })
 }
 
-// 二項演算。panics never では、整数の + - * / % は E4004 (正の整数リテラルで割る / % は除く)。整数リテラルがないものは型が要る。
 pub fn bin_at(p: &parse::cur::P, src: &[u8], acc: &mut Acc, cx: Cx, n: parse::ast::Node) -> Result<(), resolve::Failure> {
     if !cx.own || cx.inclo || cx.pan != 1usize || !is_arith(n.a) {
         return Ok(())
@@ -84,7 +83,7 @@ pub fn bump(acc: &mut Acc, k: usize) {
     match acc.cnt.as_mut_slice().get_mut(k) {
         Some(x) => {
             let v = *x;
-            *x = v.wrapping_add(1usize)
+            *x = (core::num::Wrapping::new(v) + core::num::Wrapping::new(1usize)).get()
         },
         None => core::mem::drop(0u8),
     }
@@ -106,7 +105,9 @@ pub fn call_path(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::c
         let tix = tix_at(acc, e);
         if tix != 0usize {
             let line = resolve::ast::line_of(p, call.tok);
-            return crate::effects::walk::callee(fs, cx, acc, line, tix.wrapping_sub(1usize), name)
+            let v91 = core::num::Wrapping::new(tix);
+            let w91 = (v91 - core::num::Wrapping::new(1usize)).get();
+            return crate::effects::walk::callee(fs, cx, acc, line, w91, name)
         }
         // 解決できなければ数えるだけ。型が要るので、メソッドとして数える。
         let method = name.contains(".");
@@ -142,7 +143,6 @@ pub fn call_path(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::c
     }
 }
 
-// 呼び出し 1 件 (定義が分かったもの)。辺を足し、効果と panic を呼び出し元と比べる。
 pub fn callee(fs: &effects::fns::Fns, cx: Cx, acc: &mut Acc, line: usize, ix: usize, name: &str) -> Result<(), resolve::Failure> {
     if !cx.inclo {
         acc.edges.push(cx.fi)?;
@@ -257,7 +257,9 @@ pub fn ex(t: &resolve::table::Table, fs: &effects::fns::Fns, p: &parse::cur::P, 
             let tix = tix_at(acc, e);
             if tix != 0usize {
                 let line = resolve::ast::line_of(p, n.tok);
-                crate::effects::walk::callee(fs, cx, acc, line, tix.wrapping_sub(1usize), mname)?
+                let v229 = core::num::Wrapping::new(tix);
+                let w229 = (v229 - core::num::Wrapping::new(1usize)).get();
+                crate::effects::walk::callee(fs, cx, acc, line, w229, mname)?
             } else {
                 und(acc, cx, 1usize)
             }
@@ -401,7 +403,6 @@ pub fn get(acc: &Acc, k: usize) -> usize {
     }
 }
 
-// 添字 (panics never では E4003)。
 pub fn index_at(p: &parse::cur::P, acc: &mut Acc, cx: Cx, tok: usize) -> Result<(), resolve::Failure> {
     if !cx.own || cx.inclo {
         return Ok(())
@@ -522,9 +523,6 @@ pub fn pat(p: &parse::cur::P, src: &[u8], st: &mut resolve::scope::St, pt: usize
     Ok(())
 }
 
-// 候補 (自パッケージの panics never で stack のない関数) のうち、呼び出しの辺で自分に戻るものを探す (幅優先)。
-#[uses(alloc)]
-#[panics(never)]
 pub fn reaches(edges: &std::vec::Vec<usize>, start: usize) -> Result<bool, alloc::alloc::AllocError> {
     let mut seen = std::vec::Vec::new();
     let mut work = std::vec::Vec::new();
@@ -534,13 +532,13 @@ pub fn reaches(edges: &std::vec::Vec<usize>, start: usize) -> Result<bool, alloc
             Some(c) => c,
             None => return Ok(false),
         };
-        let mut k = 0usize;
-        while k < edges.len() {
-            let from = match edges.as_slice().get(k) {
+        let mut k = core::num::Wrapping::new(0usize);
+        while k.get() < edges.len() {
+            let from = match edges.as_slice().get(k.get()) {
                 Some(v) => *v,
                 None => start,
             };
-            let to = match edges.as_slice().get(k + 1usize) {
+            let to = match edges.as_slice().get((k + core::num::Wrapping::new(1usize)).get()) {
                 Some(v) => *v,
                 None => start,
             };
@@ -553,7 +551,7 @@ pub fn reaches(edges: &std::vec::Vec<usize>, start: usize) -> Result<bool, alloc
                     work.push(to)?
                 }
             }
-            k = k.wrapping_add(2usize)
+            k = k + core::num::Wrapping::new(2usize)
         }
     }
 }
@@ -580,8 +578,6 @@ pub fn tix_at(acc: &Acc, e: usize) -> usize {
     }
 }
 
-// 判断できなかった数を数える。which: 0 値の呼び出し、1 メソッド、2 推論された宣言、3 効果・panic の変数、4 解決できない名前、5 整数演算 (型が要る)。
-// 呼び出し元が自パッケージの関数のときだけ数える。閉包の本体の中は closure に数える。
 pub fn und(acc: &mut Acc, cx: Cx, which: usize) {
     if !cx.own {
         return
@@ -590,7 +586,7 @@ pub fn und(acc: &mut Acc, cx: Cx, which: usize) {
         bump(acc, 7usize);
         return
     }
-    acc.fnu = acc.fnu.wrapping_add(1usize);
+    acc.fnu = (core::num::Wrapping::new(acc.fnu) + core::num::Wrapping::new(1usize)).get();
     if cx.inclo {
         bump(acc, 6usize)
     } else if which == 0usize {
@@ -617,8 +613,6 @@ pub fn under(root: &str, eff: &str) -> bool {
     }
 }
 
-// `.unwrap()` (Option・Result の unwrap は `panics may`。レシーバの型は見ないので、利用者が panics never の
-// unwrap を定義していない限り E4002 とする。定義があれば判断できない = slot 9 で判定する)。
 pub fn unwrap_at(p: &parse::cur::P, acc: &mut Acc, cx: Cx, tok: usize) -> Result<(), resolve::Failure> {
     if !cx.own || cx.inclo || cx.pan != 1usize {
         return Ok(())

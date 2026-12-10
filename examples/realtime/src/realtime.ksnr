@@ -48,11 +48,13 @@ impl Ring {
             Some(x) => Some(*x),
             None => None,
         };
-        self.head = match self.head.wrapping_add(1usize).checked_rem(self.cap) {
+        let v47 = core::num::Wrapping::new(self.head);
+        let w47 = (v47 + core::num::Wrapping::new(1usize)).get();
+        self.head = match w47.checked_rem(self.cap) {
             Some(w) => w,
             None => 0usize,
         };
-        self.len = self.len.wrapping_sub(1usize);
+        self.len = (core::num::Wrapping::new(self.len) - core::num::Wrapping::new(1usize)).get();
         v
     }
 
@@ -60,7 +62,7 @@ impl Ring {
         if self.len >= self.cap {
             return false
         }
-        let slot = self.head.wrapping_add(self.len);
+        let slot = (core::num::Wrapping::new(self.head) + core::num::Wrapping::new(self.len)).get();
         let idx = match self.cap {
             0usize => 0usize,
             c => match slot.checked_rem(c) {
@@ -74,7 +76,7 @@ impl Ring {
             },
             None => return false,
         }
-        self.len = self.len.wrapping_add(1usize);
+        self.len = (core::num::Wrapping::new(self.len) + core::num::Wrapping::new(1usize)).get();
         true
     }
 }
@@ -93,12 +95,16 @@ fn main() -> Result<(), std::io::Error> {
     std::io::print_line("realtime ok")
 }
 
+#[uses()]
+#[panics(never)]
 #[stack(4096)]
 pub fn triangle(n: u32) -> u32 {
     if n == 0u32 {
         return 0u32
     }
-    n.wrapping_add(triangle(n.wrapping_sub(1u32)))
+    let v95 = core::num::Wrapping::new(n);
+    let w95 = (v95 - core::num::Wrapping::new(1u32)).get();
+    (core::num::Wrapping::new(n) + core::num::Wrapping::new(triangle(w95))).get()
 }
 
 #[test(crate::realtime::Phase)]

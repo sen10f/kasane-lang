@@ -1,13 +1,13 @@
 use crate::kvlib::parse;
 
 pub fn count(text: &str) -> usize {
-    let mut n = 0usize;
+    let mut n = core::num::Wrapping::new(0usize);
     for line in text.split("\n") {
         if matches!(parse::split_line(line), Some(_)) {
-            n = n.wrapping_add(1usize)
+            n = n + core::num::Wrapping::new(1usize)
         }
     }
-    n
+    n.get()
 }
 
 pub fn find<'a>(text: &'a str, key: &str) -> Option<&'a str> {

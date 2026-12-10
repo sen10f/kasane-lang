@@ -8,7 +8,7 @@ test kvlib.tests.api.test_lookup_agrees_with_parse
     for line in kvlib.tests.api.SAMPLE.split("\n") {
         match parse.split_line(line) {
             Some((name, value)) => {
-                seen = seen.wrapping_add(1usize)
+                seen = (core.num.Wrapping.new(seen) + core.num.Wrapping.new(1usize)).get()
                 core.check.eq(lookup.find(kvlib.tests.api.SAMPLE, name), Some(value))
             }
             None => core.mem.drop(0u8)

@@ -28,7 +28,7 @@ fn parse.cur.accept_op(p: &mut parse.cur.P, code: u32) -> bool uses [] panics ne
 end parse.cur.accept_op
 
 fn parse.cur.advance(p: &mut parse.cur.P) -> () uses [] panics never pub
-    p.pos = p.pos.wrapping_add(1usize)
+    p.pos = (core.num.Wrapping.new(p.pos) + core.num.Wrapping.new(1usize)).get()
 end parse.cur.advance
 
 fn parse.cur.at_eof(p: &parse.cur.P) -> bool uses [] panics never pub
@@ -44,7 +44,7 @@ fn parse.cur.dot_continues(p: &parse.cur.P) -> bool uses [] panics never pub
 end parse.cur.dot_continues
 
 fn parse.cur.enter(p: &mut parse.cur.P) -> Result<(), parse.err.Error> uses [] panics never pub
-    p.depth = p.depth.wrapping_add(1usize)
+    p.depth = (core.num.Wrapping.new(p.depth) + core.num.Wrapping.new(1usize)).get()
     if p.depth > parse.cur.MAX_DEPTH {
         return Err(parse.cur.fail(p, parse.err.E_DEPTH, 0u32))
     }
@@ -57,7 +57,9 @@ end parse.cur.expect_ch
 
 fn parse.cur.expect_kw(p: &mut parse.cur.P, code: u32) -> Result<(), parse.err.Error> uses [] panics never pub
     if !parse.cur.accept_kw(p, code) {
-        return Err(parse.cur.fail(p, parse.err.E_EXPECT, code.wrapping_add(1000u32)))
+        let v60 = core.num.Wrapping.new(code)
+        let w60 = (v60 + core.num.Wrapping.new(1000u32)).get()
+        return Err(parse.cur.fail(p, parse.err.E_EXPECT, w60))
     }
     Ok(())
 end parse.cur.expect_kw
@@ -125,7 +127,7 @@ fn parse.cur.kind(p: &parse.cur.P) -> parse.tok.Kind uses [] panics never pub
 end parse.cur.kind
 
 fn parse.cur.leave(p: &mut parse.cur.P) -> () uses [] panics never pub
-    p.depth = p.depth.wrapping_sub(1usize)
+    p.depth = (core.num.Wrapping.new(p.depth) - core.num.Wrapping.new(1usize)).get()
 end parse.cur.leave
 
 fn parse.cur.name_tok(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [] panics never pub
@@ -149,7 +151,7 @@ end parse.cur.new
 
 fn parse.cur.peek(p: &parse.cur.P, k: usize) -> parse.tok.Tok uses [] panics never pub
     let all = p.toks.as_slice()
-    let i = p.pos.wrapping_add(k)
+    let i = (core.num.Wrapping.new(p.pos) + core.num.Wrapping.new(k)).get()
     match all.get(i) {
         Some(t) => parse.tok.new(t.kind, t.code, t.start, t.stop, t.line)
         None => match all.last() {
@@ -167,7 +169,9 @@ fn parse.cur.peek_at(p: &parse.cur.P, at: usize) -> parse.tok.Tok uses [] panics
 end parse.cur.peek_at
 
 fn parse.cur.prev_stop(p: &parse.cur.P) -> usize uses [] panics never pub
-    match p.toks.as_slice().get(p.pos.wrapping_sub(1usize)) {
+    let v165 = core.num.Wrapping.new(p.pos)
+    let w165 = (v165 - core.num.Wrapping.new(1usize)).get()
+    match p.toks.as_slice().get(w165) {
         Some(t) => t.stop
         None => 0usize
     }

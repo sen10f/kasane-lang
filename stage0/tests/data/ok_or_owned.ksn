@@ -4,11 +4,11 @@ enum t.E
 end t.E
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut acc = 0u64
+    let mut acc = core.num.Wrapping.new(0u64)
     for i in core.iter.range(0u32, CHURN_N) {
-        acc = acc.wrapping_add(t.round(i % 4u32))
+        acc = acc + core.num.Wrapping.new(t.round(i % 4u32))
     }
-    core.check.eq(acc, CHURN_SUM)
+    core.check.eq(acc.get(), CHURN_SUM)
     std.io.print_line("ok_or owned ok")?
     Ok(())
 end t.main
@@ -36,7 +36,7 @@ fn t.pick(o: Option<u32>) -> Result<u32, t.E> uses [alloc] panics never
         Some(w) => w
         None => return Err(t.E.Missing(s))
     }
-    Ok(v.wrapping_add(1u32))
+    Ok((core.num.Wrapping.new(v) + core.num.Wrapping.new(1u32)).get())
 end t.pick
 
 fn t.pick_s(o: Option<u32>) -> Result<u32, std.string.String> uses [alloc] panics never
@@ -48,7 +48,7 @@ fn t.pick_s(o: Option<u32>) -> Result<u32, std.string.String> uses [alloc] panic
         Some(w) => w
         None => return Err(s)
     }
-    Ok(v.wrapping_add(2u32))
+    Ok((core.num.Wrapping.new(v) + core.num.Wrapping.new(2u32)).get())
 end t.pick_s
 
 fn t.round(i: u32) -> u64 uses [alloc] panics never
@@ -77,5 +77,10 @@ fn t.round(i: u32) -> u64 uses [alloc] panics never
         Ok(_) => 1000u64
         Err(k) => u64.from_u8(k)
     }
-    a.wrapping_add(b).wrapping_add(c).wrapping_add(d).wrapping_add(e).wrapping_add(f)
+    let v80 = core.num.Wrapping.new(a)
+    let v80a = v80 + core.num.Wrapping.new(b)
+    let v80b = v80a + core.num.Wrapping.new(c)
+    let v80c = v80b + core.num.Wrapping.new(d)
+    let v80d = v80c + core.num.Wrapping.new(e)
+    (v80d + core.num.Wrapping.new(f)).get()
 end t.round

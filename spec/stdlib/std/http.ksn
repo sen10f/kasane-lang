@@ -154,7 +154,9 @@ fn std.http.Request.keep_alive(self: &std.http.Request) -> bool uses [] panics n
 end std.http.Request.keep_alive
 
 fn std.http.ResponseDecoder.buffered(self: &std.http.ResponseDecoder) -> usize uses [] panics never pub
-    self.head.len().saturating_add(self.body.len()).saturating_add(self.spare.len())
+    let w157 = core.num.Saturating.new(self.head.len())
+    let w157a = w157 + core.num.Saturating.new(self.body.len())
+    (w157a + core.num.Saturating.new(self.spare.len())).get()
 end std.http.ResponseDecoder.buffered
 
 fn std.http.ResponseDecoder.chunk_end_byte(self: &mut std.http.ResponseDecoder, c: u8) -> Result<(), std.http.Error> uses [] panics never
@@ -179,10 +181,10 @@ fn std.http.ResponseDecoder.chunk_end_byte(self: &mut std.http.ResponseDecoder, 
 end std.http.ResponseDecoder.chunk_end_byte
 
 fn std.http.ResponseDecoder.feed(self: &mut std.http.ResponseDecoder, bytes: &[u8]) -> Result<(), std.http.Error> uses [alloc] panics never pub
-    let mut i = 0usize
-    while i < bytes.len() {
-        let used = self.step(bytes, i)?
-        i = i.saturating_add(used)
+    let mut i = core.num.Saturating.new(0usize)
+    while i.get() < bytes.len() {
+        let used = self.step(bytes, i.get())?
+        i = i + core.num.Saturating.new(used)
     }
     Ok(())
 end std.http.ResponseDecoder.feed
@@ -286,7 +288,8 @@ fn std.http.ResponseDecoder.new(max_head: usize, max_body: usize) -> std.http.Re
 end std.http.ResponseDecoder.new
 
 fn std.http.ResponseDecoder.push_body(self: &mut std.http.ResponseDecoder, part: &[u8]) -> Result<(), std.http.Error> uses [alloc] panics never
-    let total = self.body_total.saturating_add(part.len())
+    let w289 = core.num.Saturating.new(self.body_total)
+    let total = (w289 + core.num.Saturating.new(part.len())).get()
     if total > self.max_body {
         return Err(std.http.Error.BodyTooLarge)
     }
@@ -316,7 +319,7 @@ fn std.http.ResponseDecoder.response(self: &std.http.ResponseDecoder) -> &std.ht
 end std.http.ResponseDecoder.response
 
 fn std.http.ResponseDecoder.size_byte(self: &mut std.http.ResponseDecoder, c: u8) -> Result<(), std.http.Error> uses [] panics never
-    self.section = self.section.saturating_add(1usize)
+    self.section = (core.num.Saturating.new(self.section) + core.num.Saturating.new(1usize)).get()
     if self.section > self.max_head {
         return Err(std.http.Error.HeadTooLarge)
     }
@@ -359,8 +362,10 @@ fn std.http.ResponseDecoder.size_byte(self: &mut std.http.ResponseDecoder, c: u8
         Some(d) => d
         None => return Err(std.http.Error.BadRequest)
     }
-    self.chunk_n = self.chunk_n.saturating_mul(16usize).saturating_add(v)
-    self.chunk_digits = self.chunk_digits.saturating_add(1usize)
+    let w362 = core.num.Saturating.new(self.chunk_n)
+    self.chunk_n = (w362 * core.num.Saturating.new(16usize) + core.num.Saturating.new(v)).get()
+    let w363 = core.num.Saturating.new(self.chunk_digits)
+    self.chunk_digits = (w363 + core.num.Saturating.new(1usize)).get()
     if self.chunk_n > self.max_body {
         return Err(std.http.Error.BodyTooLarge)
     }
@@ -369,9 +374,10 @@ end std.http.ResponseDecoder.size_byte
 
 fn std.http.ResponseDecoder.step(self: &mut std.http.ResponseDecoder, data: &[u8], i: usize) -> Result<usize, std.http.Error> uses [alloc] panics never
     let phase = self.phase
-    let avail = data.len().saturating_sub(i)
+    let avail = (core.num.Saturating.new(data.len()) - core.num.Saturating.new(i)).get()
     if phase == 7u8 {
-        if self.spare.len().saturating_add(avail) > self.max_head {
+        let held = core.num.Saturating.new(self.spare.len()) + core.num.Saturating.new(avail)
+        if held.get() > self.max_head {
             return Err(std.http.Error.HeadTooLarge)
         }
         let rest = match data.sub(i, data.len()) {
@@ -386,13 +392,15 @@ fn std.http.ResponseDecoder.step(self: &mut std.http.ResponseDecoder, data: &[u8
         if phase != 6u8 && self.remaining < avail {
             k = self.remaining
         }
-        let part = match data.sub(i, i.saturating_add(k)) {
+        let w389 = (core.num.Saturating.new(i) + core.num.Saturating.new(k)).get()
+        let part = match data.sub(i, w389) {
             Some(p) => p
             None => return Err(std.http.Error.BadRequest)
         }
         self.push_body(part)?
         if phase != 6u8 {
-            self.remaining = self.remaining.saturating_sub(k)
+            let w395 = core.num.Saturating.new(self.remaining)
+            self.remaining = (w395 - core.num.Saturating.new(k)).get()
         }
         if phase == 1u8 && self.remaining == 0usize {
             self.phase = 7u8
@@ -424,7 +432,7 @@ fn std.http.ResponseDecoder.take_body(self: &mut std.http.ResponseDecoder) -> Re
 end std.http.ResponseDecoder.take_body
 
 fn std.http.ResponseDecoder.trailer_byte(self: &mut std.http.ResponseDecoder, c: u8) -> Result<(), std.http.Error> uses [] panics never
-    self.section = self.section.saturating_add(1usize)
+    self.section = (core.num.Saturating.new(self.section) + core.num.Saturating.new(1usize)).get()
     if self.section > self.max_head {
         return Err(std.http.Error.HeadTooLarge)
     }
@@ -450,7 +458,7 @@ fn std.http.ResponseDecoder.trailer_byte(self: &mut std.http.ResponseDecoder, c:
     if std.http.is_ctl(c) {
         return Err(std.http.Error.BadRequest)
     }
-    self.line_len = self.line_len.saturating_add(1usize)
+    self.line_len = (core.num.Saturating.new(self.line_len) + core.num.Saturating.new(1usize)).get()
     Ok(())
 end std.http.ResponseDecoder.trailer_byte
 
@@ -491,31 +499,31 @@ fn std.http.check_header(name: &str, value: &str) -> Result<(), std.http.Error> 
         return Err(std.http.Error.BadRequest)
     }
     let nb = name.as_bytes()
-    let mut i = 0usize
-    while i < nb.len() {
-        if !std.http.is_tchar(std.http.byte_at(nb, i)) {
+    let mut i = core.num.Saturating.new(0usize)
+    while i.get() < nb.len() {
+        if !std.http.is_tchar(std.http.byte_at(nb, i.get())) {
             return Err(std.http.Error.BadRequest)
         }
-        i = i.saturating_add(1usize)
+        i = i + core.num.Saturating.new(1usize)
     }
     let vb = value.as_bytes()
-    let mut j = 0usize
-    while j < vb.len() {
-        let c = std.http.byte_at(vb, j)
+    let mut j = core.num.Saturating.new(0usize)
+    while j.get() < vb.len() {
+        let c = std.http.byte_at(vb, j.get())
         if c != b'\t' && std.http.is_ctl(c) {
             return Err(std.http.Error.BadRequest)
         }
-        j = j.saturating_add(1usize)
+        j = j + core.num.Saturating.new(1usize)
     }
     Ok(())
 end std.http.check_header
 
 fn std.http.chunk_size(data: &[u8], from: usize, to: usize, max_body: usize) -> Result<usize, std.http.Error> uses [] panics never
-    let mut n = 0usize
-    let mut digits = 0usize
-    let mut i = from
-    while i < to {
-        let c = std.http.byte_at(data, i)
+    let mut n = core.num.Saturating.new(0usize)
+    let mut digits = core.num.Saturating.new(0usize)
+    let mut i = core.num.Saturating.new(from)
+    while i.get() < to {
+        let c = std.http.byte_at(data, i.get())
         if c == b';' {
             break
         }
@@ -523,20 +531,20 @@ fn std.http.chunk_size(data: &[u8], from: usize, to: usize, max_body: usize) -> 
             Some(d) => d
             None => return Err(std.http.Error.BadRequest)
         }
-        if n > max_body {
+        if n.get() > max_body {
             return Err(std.http.Error.BodyTooLarge)
         }
-        n = n.saturating_mul(16usize).saturating_add(v)
-        digits = digits.saturating_add(1usize)
-        i = i.saturating_add(1usize)
+        n = n * core.num.Saturating.new(16usize) + core.num.Saturating.new(v)
+        digits = digits + core.num.Saturating.new(1usize)
+        i = i + core.num.Saturating.new(1usize)
     }
-    if digits == 0usize {
+    if digits.get() == 0usize {
         return Err(std.http.Error.BadRequest)
     }
-    if n > max_body {
+    if n.get() > max_body {
         return Err(std.http.Error.BodyTooLarge)
     }
-    Ok(n)
+    Ok(n.get())
 end std.http.chunk_size
 
 fn std.http.copy_tail(data: &[u8], used: usize) -> Result<std.vec.Vec<u8>, std.http.Error> uses [alloc] panics never
@@ -549,7 +557,8 @@ fn std.http.copy_tail(data: &[u8], used: usize) -> Result<std.vec.Vec<u8>, std.h
 end std.http.copy_tail
 
 fn std.http.crlf_at(data: &[u8], i: usize) -> bool uses [] panics never
-    std.http.byte_at(data, i) == b'\r' && std.http.byte_at(data, i.saturating_add(1usize)) == b'\n'
+    let w552 = (core.num.Saturating.new(i) + core.num.Saturating.new(1usize)).get()
+    std.http.byte_at(data, i) == b'\r' && std.http.byte_at(data, w552) == b'\n'
 end std.http.crlf_at
 
 fn std.http.decode_chunked(data: &[u8], max_body: usize, body: &mut std.vec.Vec<u8>) -> Result<Option<usize>, std.http.Error> uses [alloc] panics never
@@ -561,18 +570,19 @@ fn std.http.decode_chunked(data: &[u8], max_body: usize, body: &mut std.vec.Vec<
         }
         let size = std.http.chunk_size(data, pos, line_end, max_body)?
         if size == 0usize {
-            return std.http.skip_trailers(data, line_end.saturating_add(2usize))
+            let w564 = (core.num.Saturating.new(line_end) + core.num.Saturating.new(2usize)).get()
+            return std.http.skip_trailers(data, w564)
         }
-        let data_start = line_end.saturating_add(2usize)
-        let data_end = data_start.saturating_add(size)
-        let next = data_end.saturating_add(2usize)
+        let data_start = (core.num.Saturating.new(line_end) + core.num.Saturating.new(2usize)).get()
+        let data_end = (core.num.Saturating.new(data_start) + core.num.Saturating.new(size)).get()
+        let next = (core.num.Saturating.new(data_end) + core.num.Saturating.new(2usize)).get()
         if data.len() < next {
             return Ok(None)
         }
         if !std.http.crlf_at(data, data_end) {
             return Err(std.http.Error.BadRequest)
         }
-        if body.len().saturating_add(size) > max_body {
+        if (core.num.Saturating.new(body.len()) + core.num.Saturating.new(size)).get() > max_body {
             return Err(std.http.Error.BodyTooLarge)
         }
         let part = match data.sub(data_start, data_end) {
@@ -586,19 +596,21 @@ end std.http.decode_chunked
 
 fn std.http.ends_crlf2(data: &[u8]) -> bool uses [] panics never
     let n = data.len()
-    let first = std.http.crlf_at(data, n.saturating_sub(4usize))
-    let second = std.http.crlf_at(data, n.saturating_sub(2usize))
+    let w589 = (core.num.Saturating.new(n) - core.num.Saturating.new(4usize)).get()
+    let first = std.http.crlf_at(data, w589)
+    let w590 = (core.num.Saturating.new(n) - core.num.Saturating.new(2usize)).get()
+    let second = std.http.crlf_at(data, w590)
     n >= 4usize && first && second
 end std.http.ends_crlf2
 
 fn std.http.find_crlf(data: &[u8], from: usize) -> Option<usize> uses [] panics never
     let len = data.len()
-    let mut i = from
-    while i.saturating_add(1usize) < len {
-        if std.http.crlf_at(data, i) {
-            return Some(i)
+    let mut i = core.num.Saturating.new(from)
+    while (i + core.num.Saturating.new(1usize)).get() < len {
+        if std.http.crlf_at(data, i.get()) {
+            return Some(i.get())
         }
-        i = i.saturating_add(1usize)
+        i = i + core.num.Saturating.new(1usize)
     }
     None
 end std.http.find_crlf
@@ -606,30 +618,31 @@ end std.http.find_crlf
 fn std.http.find_head_end(data: &[u8]) -> Option<usize> uses [] panics never
     let len = data.len()
     let mut i = 0usize
-    while i.saturating_add(4usize) <= len {
-        if std.http.crlf_at(data, i) && std.http.crlf_at(data, i.saturating_add(2usize)) {
-            return Some(i.saturating_add(4usize))
+    while (core.num.Saturating.new(i) + core.num.Saturating.new(4usize)).get() <= len {
+        let w610 = (core.num.Saturating.new(i) + core.num.Saturating.new(2usize)).get()
+        if std.http.crlf_at(data, i) && std.http.crlf_at(data, w610) {
+            return Some((core.num.Saturating.new(i) + core.num.Saturating.new(4usize)).get())
         }
-        i = i.saturating_add(1usize)
+        i = (core.num.Saturating.new(i) + core.num.Saturating.new(1usize)).get()
     }
     None
 end std.http.find_head_end
 
 fn std.http.has_bad_ctl(data: &[u8]) -> bool uses [] panics never
     let len = data.len()
-    let mut i = 0usize
-    while i < len {
-        let b = std.http.byte_at(data, i)
+    let mut i = core.num.Saturating.new(0usize)
+    while i.get() < len {
+        let b = std.http.byte_at(data, i.get())
         if b == b'\r' {
-            if !std.http.crlf_at(data, i) {
+            if !std.http.crlf_at(data, i.get()) {
                 return true
             }
-            i = i.saturating_add(2usize)
+            i = i + core.num.Saturating.new(2usize)
         } else {
             if b == b'\n' || std.http.is_ctl(b) {
                 return true
             }
-            i = i.saturating_add(1usize)
+            i = i + core.num.Saturating.new(1usize)
         }
     }
     false
@@ -637,42 +650,46 @@ end std.http.has_bad_ctl
 
 fn std.http.has_bare_ctl(data: &[u8]) -> bool uses [] panics never
     let len = data.len()
-    let mut i = 0usize
-    while i < len {
-        let b = std.http.byte_at(data, i)
+    let mut i = core.num.Saturating.new(0usize)
+    while i.get() < len {
+        let b = std.http.byte_at(data, i.get())
         if b == 0u8 {
             return true
         }
-        if b == b'\r' && !std.http.crlf_at(data, i) {
+        if b == b'\r' && !std.http.crlf_at(data, i.get()) {
             return true
         }
-        i = i.saturating_add(1usize)
+        i = i + core.num.Saturating.new(1usize)
     }
     false
 end std.http.has_bare_ctl
 
 fn std.http.has_ctl(data: &[u8]) -> bool uses [] panics never
     let len = data.len()
-    let mut i = 0usize
-    while i < len {
-        let b = std.http.byte_at(data, i)
+    let mut i = core.num.Saturating.new(0usize)
+    while i.get() < len {
+        let b = std.http.byte_at(data, i.get())
         if b < 32u8 || b == 127u8 {
             return true
         }
-        i = i.saturating_add(1usize)
+        i = i + core.num.Saturating.new(1usize)
     }
     false
 end std.http.has_ctl
 
 fn std.http.hex_value(c: u8) -> Option<usize> uses [] panics never
     if c >= b'0' && c <= b'9' {
-        return Some(usize.from_u8(c.wrapping_sub(b'0')))
+        return Some(usize.from_u8((core.num.Wrapping.new(c) - core.num.Wrapping.new(b'0')).get()))
     }
     if c >= b'a' && c <= b'f' {
-        return Some(usize.from_u8(c.wrapping_sub(b'a').wrapping_add(10u8)))
+        let w_lower = core.num.Wrapping.new(c)
+        let lower = (w_lower - core.num.Wrapping.new(b'a') + core.num.Wrapping.new(10u8)).get()
+        return Some(usize.from_u8(lower))
     }
     if c >= b'A' && c <= b'F' {
-        return Some(usize.from_u8(c.wrapping_sub(b'A').wrapping_add(10u8)))
+        let w_upper = core.num.Wrapping.new(c)
+        let upper = (w_upper - core.num.Wrapping.new(b'A') + core.num.Wrapping.new(10u8)).get()
+        return Some(usize.from_u8(upper))
     }
     None
 end std.http.hex_value
@@ -840,17 +857,20 @@ fn std.http.parse_resp_length(value: &str, max_body: usize) -> Result<usize, std
         return Err(std.http.Error.BadRequest)
     }
     let mut n = 0usize
-    let mut i = 0usize
-    while i < bytes.len() {
-        let c = std.http.byte_at(bytes, i)
+    let mut i = core.num.Saturating.new(0usize)
+    while i.get() < bytes.len() {
+        let c = std.http.byte_at(bytes, i.get())
         if c < b'0' || c > b'9' {
             return Err(std.http.Error.BadRequest)
         }
-        n = n.saturating_mul(10usize).saturating_add(usize.from_u8(c.wrapping_sub(b'0')))
+        let w849 = core.num.Saturating.new(n)
+        let w849a = w849 * core.num.Saturating.new(10usize)
+        let w863 = (core.num.Wrapping.new(c) - core.num.Wrapping.new(b'0')).get()
+        n = (w849a + core.num.Saturating.new(usize.from_u8(w863))).get()
         if n > max_body {
             return Err(std.http.Error.BodyTooLarge)
         }
-        i = i.saturating_add(1usize)
+        i = i + core.num.Saturating.new(1usize)
     }
     Ok(n)
 end std.http.parse_resp_length
@@ -989,26 +1009,26 @@ fn std.http.render(status: u16, head: &str, body: &[u8], keep_alive: bool) -> Re
 end std.http.render
 
 fn std.http.response_framing(resp: &std.http.Response, max_body: usize) -> Result<(u8, usize), std.http.Error> uses [] panics never
-    let mut n_len = 0usize
+    let mut n_len = core.num.Saturating.new(0usize)
     let mut n_te = 0usize
     let mut length = 0usize
     let mut te_chunked = false
     for k in core.iter.range(0usize, resp.headers.len()) {
         match resp.headers.as_slice().get(k) {
             Some(h) => if h.name.as_str().eq_ignore_ascii_case("content-length") {
-                n_len = n_len.saturating_add(1usize)
+                n_len = n_len + core.num.Saturating.new(1usize)
                 length = std.http.parse_resp_length(h.value.as_str(), max_body)?
             } else if h.name.as_str().eq_ignore_ascii_case("transfer-encoding") {
-                n_te = n_te.saturating_add(1usize)
+                n_te = (core.num.Saturating.new(n_te) + core.num.Saturating.new(1usize)).get()
                 te_chunked = h.value.as_str().eq_ignore_ascii_case("chunked")
             }
             None => core.mem.drop(0u8)
         }
     }
-    if n_len > 1usize || n_te > 1usize {
+    if n_len.get() > 1usize || n_te > 1usize {
         return Err(std.http.Error.BadRequest)
     }
-    if n_len == 1usize && n_te == 1usize {
+    if n_len.get() == 1usize && n_te == 1usize {
         return Err(std.http.Error.BadRequest)
     }
     let mut kind = 0u8
@@ -1020,7 +1040,7 @@ fn std.http.response_framing(resp: &std.http.Response, max_body: usize) -> Resul
             return Err(std.http.Error.BadRequest)
         }
         kind = 2u8
-    } else if n_len == 1usize {
+    } else if n_len.get() == 1usize {
         kind = 1u8
     }
     if resp.status < 200u16 || resp.status == 204u16 || resp.status == 304u16 {
@@ -1037,9 +1057,9 @@ fn std.http.skip_trailers(data: &[u8], from: usize) -> Result<Option<usize>, std
             None => return Ok(None)
         }
         if stop == pos {
-            return Ok(Some(stop.saturating_add(2usize)))
+            return Ok(Some((core.num.Saturating.new(stop) + core.num.Saturating.new(2usize)).get()))
         }
-        pos = stop.saturating_add(2usize)
+        pos = (core.num.Saturating.new(stop) + core.num.Saturating.new(2usize)).get()
     }
 end std.http.skip_trailers
 
@@ -1049,14 +1069,17 @@ fn std.http.status_code(text: &str) -> Option<u16> uses [] panics never
         return None
     }
     let mut st = 0u16
-    let mut i = 0usize
-    while i < 3usize {
-        let c = std.http.byte_at(b, i)
+    let mut i = core.num.Saturating.new(0usize)
+    while i.get() < 3usize {
+        let c = std.http.byte_at(b, i.get())
         if c < b'0' || c > b'9' {
             return None
         }
-        st = st.wrapping_mul(10u16).wrapping_add(u16.from_u8(c.wrapping_sub(b'0')))
-        i = i.saturating_add(1usize)
+        let w1058 = core.num.Wrapping.new(st)
+        let w1058a = w1058 * core.num.Wrapping.new(10u16)
+        let w1074 = (core.num.Wrapping.new(c) - core.num.Wrapping.new(b'0')).get()
+        st = (w1058a + core.num.Wrapping.new(u16.from_u8(w1074))).get()
+        i = i + core.num.Saturating.new(1usize)
     }
     if st < 100u16 {
         return None
@@ -1094,12 +1117,14 @@ fn std.http.take_request(data: &[u8], max_head: usize, max_body: usize) -> Resul
         return match std.http.decode_chunked(rest, max_body, &mut chunks)? {
             Some(used) => {
                 let request = std.http.assemble(head, chunks)
-                Ok(Some((request, head_end.saturating_add(used))))
+                let consumed = core.num.Saturating.new(head_end) + core.num.Saturating.new(used)
+                Ok(Some((request, consumed.get())))
             }
             None => Ok(None)
         }
     }
-    let total = head_end.saturating_add(head.framing.length)
+    let w1102 = core.num.Saturating.new(head_end)
+    let total = (w1102 + core.num.Saturating.new(head.framing.length)).get()
     if data.len() < total {
         return Ok(None)
     }
@@ -1113,9 +1138,9 @@ fn std.http.take_request(data: &[u8], max_head: usize, max_body: usize) -> Resul
 end std.http.take_request
 
 fn std.http.write_all[W: linear + std.io.Write<[E]>, E: uses](out: &mut W, bytes: &[u8]) -> Result<(), std.http.Error> uses [E] panics never pub
-    let mut sent = 0usize
-    while sent < bytes.len() {
-        let rest = match bytes.sub(sent, bytes.len()) {
+    let mut sent = core.num.Saturating.new(0usize)
+    while sent.get() < bytes.len() {
+        let rest = match bytes.sub(sent.get(), bytes.len()) {
             Some(r) => r
             None => return Err(std.http.Error.BadRequest)
         }
@@ -1127,7 +1152,7 @@ fn std.http.write_all[W: linear + std.io.Write<[E]>, E: uses](out: &mut W, bytes
             }
             return Err(std.http.Error.Io(broken))
         }
-        sent = sent.saturating_add(n)
+        sent = sent + core.num.Saturating.new(n)
     }
     out.flush()?
     Ok(())

@@ -89,7 +89,8 @@ pub fn assign(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::P, s
     }
     let r = expr(env, c, p, src, n.b, lt)?;
     if lower::cx::is_slot(c, loc - 1usize) {
-        let slot = lower::cx::get_val(c, loc - 1usize).wrapping_sub(1usize);
+        let v88 = core::num::Wrapping::new(lower::cx::get_val(c, loc - 1usize));
+        let slot = (v88 - core::num::Wrapping::new(1usize)).get();
         if lower::vec::is_hdr(env, c, lower::cx::tyof_t(c, loc - 1usize)) {
             // 古い値を解放してから、新しい値の欄を書く。
             lower::vec::free_slot(env, c, slot, lower::cx::tyof_t(c, loc - 1usize))?;
@@ -638,7 +639,8 @@ pub fn end_locals(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::
         k = k - 1usize;
         lower::drop::exit(env, c, p, src, k)?;
         if lower::cx::is_slot(c, k) && lower::vec::is_hdr(env, c, lower::cx::tyof_t(c, k)) {
-            let sv = lower::cx::get_val(c, k).wrapping_sub(1usize);
+            let v609 = core::num::Wrapping::new(lower::cx::get_val(c, k));
+            let sv = (v609 - core::num::Wrapping::new(1usize)).get();
             lower::vec::free_slot(env, c, sv, lower::cx::tyof_t(c, k))?;
             let _ = lower::cx::def1(c, "unit", "scope.end ", sv)?;
         }
@@ -648,7 +650,8 @@ pub fn end_locals(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::
         k = k - 1usize;
         let hdr = lower::vec::is_hdr(env, c, lower::cx::tyof_t(c, k));
         if lower::cx::is_slot(c, k) && !hdr && lower::fs::close_at(c, k) == 0usize {
-            let sv = lower::cx::get_val(c, k).wrapping_sub(1usize);
+            let v619 = core::num::Wrapping::new(lower::cx::get_val(c, k));
+            let sv = (v619 - core::num::Wrapping::new(1usize)).get();
             let _ = lower::cx::def1(c, "unit", "scope.end ", sv)?;
         }
     }
@@ -774,7 +777,8 @@ pub fn faddr_chain(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur:
             return Ok((0usize, bt, false, false))
         }
         bt = lower::cx::tyof_t(c, loc - 1usize);
-        bv = lower::cx::get_val(c, loc - 1usize).wrapping_sub(1usize);
+        let v741 = core::num::Wrapping::new(lower::cx::get_val(c, loc - 1usize));
+        bv = (v741 - core::num::Wrapping::new(1usize)).get();
         if lower::cx::is_slot(c, loc - 1usize) {
             if lower::vec::is_hdr(env, c, bt) {
                 return Ok((0usize, bt, false, false))
@@ -842,7 +846,7 @@ pub fn field_src(v: usize, off: usize) -> Result<std::string::String, resolve::F
 // `局所.欄 = 値`: 局所が参照かスロットなら欄の番地へ `store`、値で持つ構造体なら `setfield` で作り直して局所に束ねる。
 pub fn field_store(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::P, src: &[u8], k: usize, fname: &str, rhs: usize, lt: usize) -> Result<usize, resolve::Failure> {
     let bt = lower::cx::tyof_t(c, k);
-    let bv = lower::cx::get_val(c, k).wrapping_sub(1usize);
+    let bv = (core::num::Wrapping::new(lower::cx::get_val(c, k)) - core::num::Wrapping::new(1usize)).get();
     let r = expr(env, c, p, src, rhs, lt)?;
     let (_inner, through, _m) = lower::opt::deref_ty(c, bt);
     if !lower::cx::is_slot(c, k) && !through {
@@ -1033,7 +1037,8 @@ pub fn hdr_of(env: &types::env::Env, c: &mut lower::cx::Cx, name: &str) -> Resul
     }
     let k = loc - 1usize;
     let mut bt = lower::cx::tyof_t(c, k);
-    let mut cur = lower::cx::get_val(c, k).wrapping_sub(1usize);
+    let v991 = core::num::Wrapping::new(lower::cx::get_val(c, k));
+    let mut cur = (v991 - core::num::Wrapping::new(1usize)).get();
     if nseg == 1usize {
         let (inner1, through1, _m1) = lower::opt::deref_ty(c, bt);
         if lower::vec::is_hdr(env, c, inner1) && (through1 || lower::cx::is_slot(c, k)) {
@@ -1047,8 +1052,7 @@ pub fn hdr_of(env: &types::env::Env, c: &mut lower::cx::Cx, name: &str) -> Resul
     }
     let mutable = !through || m0;
     let mut ty_in = inner0;
-    let mut j = 1usize;
-    while j < nseg {
+    for j in core::iter::range(1usize, nseg) {
         let rs = types::ty::strip(&c.ar, ty_in);
         let rn = types::ty::node(&c.ar, rs);
         if rn.k != types::ty::K::Adt || types::infer::item_kind(env, rn.a) != parse::ast::Kind::TypeDef {
@@ -1068,8 +1072,7 @@ pub fn hdr_of(env: &types::env::Env, c: &mut lower::cx::Cx, name: &str) -> Resul
         }
         cur = lower::opt::field_addr_m(env, c, cur, bt, fname.as_str(), ft, mutable)?;
         bt = ft;
-        ty_in = ft;
-        j = j + 1usize
+        ty_in = ft
     }
     let fat0 = lower::cx::tyof(c, cur);
     let bc = lower::cx::cat2("bitcast.ptr.", fat0.as_str())?;
@@ -1593,14 +1596,12 @@ pub fn matchx(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::P, s
             lower::cx::goto(c, armb);
             // 変種の基点 (ペイロードの読み出しの位置) と、束縛。
             let mut vbase = 0usize;
-            let mut q = 0usize;
-            while q < vidx {
+            for q in core::iter::range(0usize, vidx) {
                 let add = match lay.vlens.as_slice().get(q) {
                     Some(x) => *x,
                     None => 0usize,
                 };
-                vbase = vbase + add;
-                q = q + 1usize
+                vbase = vbase + add
             }
             let mut subs = 0usize;
             if pat.kind == parse::ast::Kind::PVariant {
@@ -1609,8 +1610,7 @@ pub fn matchx(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::P, s
             let mut bound = false;
             let mut boffs = std::vec::Vec::new();
             let mut btys = std::vec::Vec::new();
-            let mut i = 0usize;
-            while i < subs {
+            for i in core::iter::range(0usize, subs) {
                 let sub = resolve::ast::item(p, pat.c, i);
                 let sp = parse::ast::get(&p.ast, sub);
                 if sp.kind == parse::ast::Kind::PBind {
@@ -1634,7 +1634,6 @@ pub fn matchx(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::P, s
                         }
                     }
                 }
-                i = i + 1usize
             }
             // 束縛した所有物の欄を、後ろから読み直す (Rust 版 `drop_unbound` が束縛を確かめる読み)。
             let mut bi = boffs.len();
@@ -2370,7 +2369,8 @@ pub fn unary(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::P, sr
         if inner.kind == parse::ast::Kind::Path {
             let loc = lower::cx::find(c, resolve::ast::text(src, inner.a, inner.b));
             if loc != 0usize && lower::cx::is_slot(c, loc - 1usize) {
-                slot = lower::cx::get_val(c, loc - 1usize).wrapping_sub(1usize);
+                let v2263 = core::num::Wrapping::new(lower::cx::get_val(c, loc - 1usize));
+                slot = (v2263 - core::num::Wrapping::new(1usize)).get();
                 sty = lower::cx::tyof_t(c, loc - 1usize);
                 // 借用は move 済みの値から作れない (注釈)。
                 lower::own::emit(c, loc - 1usize, "own.use ")?
@@ -2555,7 +2555,8 @@ pub fn vec_field_call(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::c
     }
     let k = loc - 1usize;
     let mut bt = lower::cx::tyof_t(c, k);
-    let mut cur = lower::cx::get_val(c, k).wrapping_sub(1usize);
+    let v2440 = core::num::Wrapping::new(lower::cx::get_val(c, k));
+    let mut cur = (v2440 - core::num::Wrapping::new(1usize)).get();
     let (inner0, through, m0) = lower::opt::deref_ty(c, bt);
     if !through && !lower::cx::is_slot(c, k) {
         // 値で持つ構造体の欄の `Vec` / `String` (`st.tails.push(x)`): 枠に写し、呼んで、書き戻す。
@@ -2685,7 +2686,7 @@ pub fn vec_val_call(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur
         t: t,
     };
     let bt = lower::cx::tyof_t(c, k);
-    let bv = lower::cx::get_val(c, k).wrapping_sub(1usize);
+    let bv = (core::num::Wrapping::new(lower::cx::get_val(c, k)) - core::num::Wrapping::new(1usize)).get();
     let rs = types::ty::strip(&c.ar, bt);
     let rn = types::ty::node(&c.ar, rs);
     if rn.k != types::ty::K::Adt || types::infer::item_kind(env, rn.a) != parse::ast::Kind::TypeDef {

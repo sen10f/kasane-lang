@@ -28,23 +28,23 @@ fn t.clone_handle(h: alloc.arena.Handle<u32>) -> alloc.arena.Handle<u32> uses []
 end t.clone_handle
 
 fn t.drop_rounds(rounds: usize) -> () uses [alloc] panics never
-    let mut r = 0usize
-    while r < rounds {
+    let mut r = core.num.Wrapping.new(0usize)
+    while r.get() < rounds {
         let mut words = alloc.arena.Arena.new(std.alloc.SYSTEM)
         let mut i = 0usize
         while i < 8usize {
-            let made = alloc.string.String.from_str(std.alloc.SYSTEM, "arena drop round")
+            let made = std.string.String.from_str("arena drop round")
             match made {
                 Ok(text) => match words.insert(text) {
                     Ok(_h) => {
                     }
-                    Err(_e) => return
+                    Err(_) => return
                 }
-                Err(_e) => return
+                Err(_) => return
             }
             i = i + 1usize
         }
-        r = r.wrapping_add(1usize)
+        r = r + core.num.Wrapping.new(1usize)
     }
 end t.drop_rounds
 
@@ -89,7 +89,7 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     core.check.eq(others.get(f), Some(&7u32))
     core.check.is_true(others.get(e).is_none())
     core.check.eq(others.len(), 1usize)
-    let mut handles = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    let mut handles = std.vec.Vec.new()
     handles.push(a)?
     handles.push(c)?
     handles.push(e)?
@@ -97,8 +97,8 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     core.check.eq(arena.get(handles[0usize]), Some(&1u32))
     core.check.eq(arena.get(handles[2usize]), Some(&5u32))
     let mut words = alloc.arena.Arena.new(std.alloc.SYSTEM)
-    let w0 = words.insert(alloc.string.String.from_str(std.alloc.SYSTEM, "zero")?)?
-    let w1 = words.insert(alloc.string.String.from_str(std.alloc.SYSTEM, "one")?)?
+    let w0 = words.insert(std.string.String.from_str("zero")?)?
+    let w1 = words.insert(std.string.String.from_str("one")?)?
     core.check.eq(words.len(), 2usize)
     match words.get(w1) {
         Some(text) => core.check.eq(text.as_str(), "one")
@@ -108,8 +108,12 @@ fn t.main() -> Result<(), t.Error> uses [alloc, io.console.out] panics may
     core.check.is_true(words.get(w0).is_none())
     core.check.is_true(words.get(w1).is_some())
     let mut watch = alloc.arena.Arena.new(std.alloc.SYSTEM)
-    let t0 = watch.insert(t.Watcher { seen: 0u32 })?
-    let t1 = watch.insert(t.Watcher { seen: 1u32 })?
+    let t0 = watch.insert(t.Watcher {
+        seen: 0u32
+    })?
+    let t1 = watch.insert(t.Watcher {
+        seen: 1u32
+    })?
     core.check.eq(watch.len(), 2usize)
     core.check.is_true(watch.remove(t0).is_some())
     core.check.is_true(watch.remove(t1).is_some())

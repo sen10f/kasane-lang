@@ -1,0 +1,5 @@
+fn app.x.f(a: u32) -> u32 uses [] panics never
+    let mut x = a
+    x <<= 1u32
+    x
+end app.x.f

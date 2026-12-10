@@ -333,10 +333,12 @@ pub fn decode_field(doc: &Doc, v: Value, name: &str, index: usize) -> Result<Val
     match obj_at(doc, v.at) {
         Some((first, pairs)) => {
             for k in core::iter::range(0usize, pairs) {
-                let slot = first.wrapping_add(k.wrapping_mul(2usize));
+                let w234 = (core::num::Wrapping::new(k) * core::num::Wrapping::new(2usize)).get();
+                let slot = (core::num::Wrapping::new(first) + core::num::Wrapping::new(w234)).get();
                 let key = str_at(doc, link_at(doc, slot)?)?;
                 if key == name {
-                    let at = link_at(doc, slot.wrapping_add(1usize))?;
+                    let w238 = (core::num::Wrapping::new(slot) + core::num::Wrapping::new(1usize)).get();
+                    let at = link_at(doc, w238)?;
                     return Ok(Value {
                         at: at,
                     })
@@ -406,7 +408,8 @@ pub fn decode_item(doc: &Doc, v: Value, index: usize) -> Result<Value, Error> {
             if index >= count {
                 return Err(Error::Eof)
             }
-            let at = link_at(doc, first.wrapping_add(index))?;
+            let w295 = (core::num::Wrapping::new(first) + core::num::Wrapping::new(index)).get();
+            let at = link_at(doc, w295)?;
             Ok(Value {
                 at: at,
             })
@@ -518,7 +521,8 @@ pub fn decode_variant(doc: &Doc, v: Value) -> Result<(&str, Option<Value>), Erro
                 return Err(Error::TypeMismatch(Kind::Object))
             }
             let name = str_at(doc, link_at(doc, first)?)?;
-            let at = link_at(doc, first.wrapping_add(1usize))?;
+            let w387 = (core::num::Wrapping::new(first) + core::num::Wrapping::new(1usize)).get();
+            let at = link_at(doc, w387)?;
             Ok((name, Some(Value {
                 at: at,
             })))
@@ -530,18 +534,18 @@ pub fn decode_variant(doc: &Doc, v: Value) -> Result<(&str, Option<Value>), Erro
 #[uses()]
 #[panics(never)]
 fn digits(src: &[u8], pos: usize) -> usize {
-    let mut i = pos;
+    let mut i = core::num::Wrapping::new(pos);
     loop {
-        match src.get(i) {
+        match src.get(i.get()) {
             Some(c) => if *c >= b'0' && *c <= b'9' {
-                i = i.wrapping_add(1usize)
+                i = i + core::num::Wrapping::new(1usize)
             } else {
                 break
             },
             None => break,
         }
     }
-    i
+    i.get()
 }
 
 #[uses(alloc)]
@@ -562,10 +566,10 @@ fn flush(doc: &mut Doc, items: &std::vec::Vec<usize>) -> Result<(), Error> {
 fn hex4(src: &[u8], pos: usize) -> Result<u32, Error> {
     let mut value = 0u32;
     for k in core::iter::range(0usize, 4usize) {
-        match src.get(pos.wrapping_add(k)) {
+        match src.get((core::num::Wrapping::new(pos) + core::num::Wrapping::new(k)).get()) {
             Some(c) => match hex_value(*c) {
                 Some(d) => {
-                    value = value.wrapping_shl(4u32) | d
+                    value = (core::num::Wrapping::new(value) << 4u32).get() | d
                 },
                 None => return Err(Error::BadEscape(pos)),
             },
@@ -578,9 +582,9 @@ fn hex4(src: &[u8], pos: usize) -> Result<u32, Error> {
 #[uses()]
 #[panics(never)]
 fn hex_char(n: u32) -> char {
-    let mut code = n.wrapping_add(87u32);
+    let mut code = (core::num::Wrapping::new(n) + core::num::Wrapping::new(87u32)).get();
     if n < 10u32 {
-        code = n.wrapping_add(48u32)
+        code = (core::num::Wrapping::new(n) + core::num::Wrapping::new(48u32)).get()
     }
     char_of(code)
 }
@@ -589,13 +593,15 @@ fn hex_char(n: u32) -> char {
 #[panics(never)]
 fn hex_value(c: u8) -> Option<u32> {
     if c >= b'0' && c <= b'9' {
-        return Some(u32.from_u8(c.wrapping_sub(b'0')))
+        return Some(u32.from_u8((core::num::Wrapping::new(c) - core::num::Wrapping::new(b'0')).get()))
     }
     if c >= b'a' && c <= b'f' {
-        return Some(u32.from_u8(c.wrapping_sub(b'a')).wrapping_add(10u32))
+        let w451 = (core::num::Wrapping::new(c) - core::num::Wrapping::new(b'a')).get();
+        return Some((core::num::Wrapping::new(u32.from_u8(w451)) + core::num::Wrapping::new(10u32)).get())
     }
     if c >= b'A' && c <= b'F' {
-        return Some(u32.from_u8(c.wrapping_sub(b'A')).wrapping_add(10u32))
+        let w454 = (core::num::Wrapping::new(c) - core::num::Wrapping::new(b'A')).get();
+        return Some((core::num::Wrapping::new(u32.from_u8(w454)) + core::num::Wrapping::new(10u32)).get())
     }
     None
 }
@@ -746,16 +752,19 @@ pub fn parse(text: &str) -> Result<Doc, Error> {
 #[stack(4096)]
 fn parse_array(doc: &mut Doc, src: &[u8], pos: usize, depth: usize) -> Result<(usize, usize), Error> {
     let mut items = new_links();
-    let mut i = skip_ws(src, pos.wrapping_add(1usize));
+    let w556 = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(1usize)).get();
+    let mut i = skip_ws(src, w556);
     let mut close = i;
     if src.get(i) != Some(&b']') {
         loop {
-            let (child, after) = parse_value(doc, src, i, depth.wrapping_add(1usize))?;
+            let w560 = (core::num::Wrapping::new(depth) + core::num::Wrapping::new(1usize)).get();
+            let (child, after) = parse_value(doc, src, i, w560)?;
             items.push(child)?;
             let j = skip_ws(src, after);
             match src.get(j) {
                 Some(b',') => {
-                    i = skip_ws(src, j.wrapping_add(1usize))
+                    let w565 = (core::num::Wrapping::new(j) + core::num::Wrapping::new(1usize)).get();
+                    i = skip_ws(src, w565)
                 },
                 Some(b']') => {
                     close = j;
@@ -773,14 +782,14 @@ fn parse_array(doc: &mut Doc, src: &[u8], pos: usize, depth: usize) -> Result<(u
         first: first,
         count: count,
     })?;
-    Ok((at, close.wrapping_add(1usize)))
+    Ok((at, (core::num::Wrapping::new(close) + core::num::Wrapping::new(1usize)).get()))
 }
 
 #[uses(alloc)]
 #[panics(never)]
 fn parse_escape(src: &[u8], pos: usize, out: &mut std::string::String) -> Result<usize, Error> {
-    let next = pos.wrapping_add(2usize);
-    match src.get(pos.wrapping_add(1usize)) {
+    let next = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(2usize)).get();
+    match src.get((core::num::Wrapping::new(pos) + core::num::Wrapping::new(1usize)).get()) {
         None => Err(Error::Eof),
         Some(b'u') => parse_unicode(src, pos, out),
         Some(b'"') => {
@@ -823,7 +832,7 @@ fn parse_escape(src: &[u8], pos: usize, out: &mut std::string::String) -> Result
 #[panics(never)]
 fn parse_literal(doc: &mut Doc, src: &[u8], pos: usize, word: &str, node: Node) -> Result<(usize, usize), Error> {
     let want = word.as_bytes();
-    let stop = pos.wrapping_add(want.len());
+    let stop = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(want.len())).get();
     match src.sub(pos, stop) {
         Some(got) => if got == want {
             let at = push_node(doc, node)?;
@@ -840,29 +849,31 @@ fn parse_literal(doc: &mut Doc, src: &[u8], pos: usize, word: &str, node: Node) 
 fn parse_number(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
     let mut i = pos;
     if src.get(i) == Some(&b'-') {
-        i = i.wrapping_add(1usize)
+        i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
     }
     let int_end = digits(src, i);
     if int_end == i {
         return Err(Error::BadNumber(pos))
     }
-    if src.get(i) == Some(&b'0') && int_end != i.wrapping_add(1usize) {
+    let w647 = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get();
+    if src.get(i) == Some(&b'0') && int_end != w647 {
         return Err(Error::BadNumber(pos))
     }
     i = int_end;
     if src.get(i) == Some(&b'.') {
-        let frac_end = digits(src, i.wrapping_add(1usize));
-        if frac_end == i.wrapping_add(1usize) {
+        let w652 = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get();
+        let frac_end = digits(src, w652);
+        if frac_end == (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get() {
             return Err(Error::BadNumber(pos))
         }
         i = frac_end
     }
     let e = src.get(i);
     if e == Some(&b'e') || e == Some(&b'E') {
-        let mut k = i.wrapping_add(1usize);
+        let mut k = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get();
         let sign = src.get(k);
         if sign == Some(&b'+') || sign == Some(&b'-') {
-            k = k.wrapping_add(1usize)
+            k = (core::num::Wrapping::new(k) + core::num::Wrapping::new(1usize)).get()
         }
         let exp_end = digits(src, k);
         if exp_end == k {
@@ -881,7 +892,8 @@ fn parse_number(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize),
 #[stack(4096)]
 fn parse_object(doc: &mut Doc, src: &[u8], pos: usize, depth: usize) -> Result<(usize, usize), Error> {
     let mut items = new_links();
-    let mut i = skip_ws(src, pos.wrapping_add(1usize));
+    let w679 = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(1usize)).get();
+    let mut i = skip_ws(src, w679);
     let mut close = i;
     if src.get(i) != Some(&b'}') {
         loop {
@@ -894,15 +906,17 @@ fn parse_object(doc: &mut Doc, src: &[u8], pos: usize, depth: usize) -> Result<(
             if src.get(colon) != Some(&b':') {
                 return Err(Error::Unexpected(colon))
             }
-            let start = skip_ws(src, colon.wrapping_add(1usize));
-            let deeper = depth.wrapping_add(1usize);
+            let w692 = (core::num::Wrapping::new(colon) + core::num::Wrapping::new(1usize)).get();
+            let start = skip_ws(src, w692);
+            let deeper = (core::num::Wrapping::new(depth) + core::num::Wrapping::new(1usize)).get();
             let (value, after_value) = parse_value(doc, src, start, deeper)?;
             items.push(key_at)?;
             items.push(value)?;
             let j = skip_ws(src, after_value);
             match src.get(j) {
                 Some(b',') => {
-                    i = skip_ws(src, j.wrapping_add(1usize))
+                    let w700 = (core::num::Wrapping::new(j) + core::num::Wrapping::new(1usize)).get();
+                    i = skip_ws(src, w700)
                 },
                 Some(b'}') => {
                     close = j;
@@ -914,20 +928,20 @@ fn parse_object(doc: &mut Doc, src: &[u8], pos: usize, depth: usize) -> Result<(
         }
     }
     let first = doc.links.len();
-    let pairs = items.len().wrapping_shr(1u32);
+    let pairs = (core::num::Wrapping::new(items.len()) >> 1u32).get();
     flush(doc, &items)?;
     let at = push_node(doc, Node::Object {
         first: first,
         pairs: pairs,
     })?;
-    Ok((at, close.wrapping_add(1usize)))
+    Ok((at, (core::num::Wrapping::new(close) + core::num::Wrapping::new(1usize)).get()))
 }
 
 #[uses(alloc)]
 #[panics(never)]
 fn parse_string(src: &[u8], pos: usize) -> Result<(std::string::String, usize), Error> {
     let mut out = new_text();
-    let mut i = pos.wrapping_add(1usize);
+    let mut i = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(1usize)).get();
     let mut run = i;
     loop {
         match src.get(i) {
@@ -942,34 +956,39 @@ fn parse_string(src: &[u8], pos: usize) -> Result<(std::string::String, usize), 
                 if *c < 32u8 {
                     return Err(Error::Unexpected(i))
                 }
-                i = i.wrapping_add(1usize)
+                i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
             },
         }
     }
     push_range(&mut out, src, run, i)?;
-    Ok((out, i.wrapping_add(1usize)))
+    Ok((out, (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()))
 }
 
 #[uses(alloc)]
 #[panics(never)]
 fn parse_unicode(src: &[u8], pos: usize, out: &mut std::string::String) -> Result<usize, Error> {
-    let first = hex4(src, pos.wrapping_add(2usize))?;
+    let w744 = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(2usize)).get();
+    let first = hex4(src, w744)?;
     let mut code = first;
-    let mut next = pos.wrapping_add(6usize);
+    let mut next = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(6usize)).get();
     if first >= 56_320u32 && first <= 57_343u32 {
         return Err(Error::BadEscape(pos))
     }
     if first >= 55_296u32 && first <= 56_319u32 {
-        if src.get(next) != Some(&b'\\') || src.get(next.wrapping_add(1usize)) != Some(&b'u') {
+        let w765 = (core::num::Wrapping::new(next) + core::num::Wrapping::new(1usize)).get();
+        if src.get(next) != Some(&b'\\') || src.get(w765) != Some(&b'u') {
             return Err(Error::BadEscape(pos))
         }
-        let low = hex4(src, next.wrapping_add(2usize))?;
+        let w768 = (core::num::Wrapping::new(next) + core::num::Wrapping::new(2usize)).get();
+        let low = hex4(src, w768)?;
         if low < 56_320u32 || low > 57_343u32 {
             return Err(Error::BadEscape(pos))
         }
-        let high_bits = (first - 55_296u32).wrapping_shl(10u32);
-        code = 65_536u32.wrapping_add(high_bits).wrapping_add(low - 56_320u32);
-        next = next.wrapping_add(6usize)
+        let high_bits = (core::num::Wrapping::new(first - 55_296u32) << 10u32).get();
+        let w759 = core::num::Wrapping::new(65_536u32);
+        let w759a = w759 + core::num::Wrapping::new(high_bits);
+        code = (w759a + core::num::Wrapping::new(low - 56_320u32)).get();
+        next = (core::num::Wrapping::new(next) + core::num::Wrapping::new(6usize)).get()
     }
     match char.try_from_u32(code) {
         Some(c) => {
@@ -1007,7 +1026,7 @@ fn parse_value(doc: &mut Doc, src: &[u8], pos: usize, depth: usize) -> Result<(u
 #[panics(never)]
 fn push_control(out: &mut std::string::String, unit: u32) -> Result<(), alloc::alloc::AllocError> {
     out.push_str("\\u00")?;
-    out.push(hex_char(unit.wrapping_shr(4u32) & 15u32))?;
+    out.push(hex_char((core::num::Wrapping::new(unit) >> 4u32).get() & 15u32))?;
     out.push(hex_char(unit & 15u32))?;
     Ok(())
 }
@@ -1063,18 +1082,18 @@ fn push_range(out: &mut std::string::String, src: &[u8], from: usize, to: usize)
 #[uses()]
 #[panics(never)]
 fn skip_ws(src: &[u8], pos: usize) -> usize {
-    let mut i = pos;
+    let mut i = core::num::Wrapping::new(pos);
     loop {
-        match src.get(i) {
+        match src.get(i.get()) {
             Some(c) => if *c == b' ' || *c == b'\n' || *c == b'\t' || *c == b'\r' {
-                i = i.wrapping_add(1usize)
+                i = i + core::num::Wrapping::new(1usize)
             } else {
                 break
             },
             None => break,
         }
     }
-    i
+    i.get()
 }
 
 #[uses()]
@@ -1137,7 +1156,8 @@ pub fn write(doc: &Doc, v: Value, out: &mut std::string::String) -> Result<(), a
                 if k > 0usize {
                     out.push(',')?
                 }
-                write_link(doc, first.wrapping_add(k), out)?
+                let w897 = (core::num::Wrapping::new(*first) + core::num::Wrapping::new(k)).get();
+                write_link(doc, w897, out)?
             }
             out.push(']')
         },
@@ -1150,10 +1170,12 @@ pub fn write(doc: &Doc, v: Value, out: &mut std::string::String) -> Result<(), a
                 if k > 0usize {
                     out.push(',')?
                 }
-                let slot = first.wrapping_add(k.wrapping_mul(2usize));
+                let w907 = (core::num::Wrapping::new(k) * core::num::Wrapping::new(2usize)).get();
+                let slot = (core::num::Wrapping::new(*first) + core::num::Wrapping::new(w907)).get();
                 write_link(doc, slot, out)?;
                 out.push(':')?;
-                write_link(doc, slot.wrapping_add(1usize), out)?
+                let w930 = (core::num::Wrapping::new(slot) + core::num::Wrapping::new(1usize)).get();
+                write_link(doc, w930, out)?
             }
             out.push('}')
         },

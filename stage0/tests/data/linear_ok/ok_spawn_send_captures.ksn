@@ -3,7 +3,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> u32 capture [move n] {
-            n.wrapping_add(1u32)
+            (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()
         },
     )
     let handle = spawned

@@ -49,7 +49,7 @@ fn types.rec.new(env: &types.env.Env) -> Result<types.rec.Rec, alloc.alloc.Alloc
     let mut total = 0usize
     for p in env.units.as_slice().iter() {
         rec.base.push(total)?
-        total = total.wrapping_add(p.ast.nodes.len())
+        total = (core.num.Wrapping.new(total) + core.num.Wrapping.new(p.ast.nodes.len())).get()
     }
     for k in core.iter.range(0usize, total) {
         rec.ty.push(0usize)?
@@ -94,7 +94,7 @@ end types.rec.set
 fn types.rec.slot(rec: &types.rec.Rec, file: usize, node: usize) -> usize uses [] panics never pub
     match rec.base.as_slice().get(file) {
         Some(b) => {
-            let k = b.wrapping_add(node)
+            let k = (core.num.Wrapping.new(*b) + core.num.Wrapping.new(node)).get()
             if k < rec.ty.len() {
                 k
             } else {

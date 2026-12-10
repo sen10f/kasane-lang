@@ -10,5 +10,5 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
 end t.main
 
 fn t.next(a: t.NodeId) -> t.NodeId uses [] panics never pub
-    t.NodeId.new(a.get().wrapping_add(1usize))
+    t.NodeId.new((core.num.Wrapping.new(a.get()) + core.num.Wrapping.new(1usize)).get())
 end t.next

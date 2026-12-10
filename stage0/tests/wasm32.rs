@@ -198,7 +198,7 @@ fn usize_wraps_at_the_target_width() {
         eprintln!("skipped: node / wasm-ld-20 / clang のどれかがない");
         return;
     }
-    let src = "fn t.show(v: u64) -> () uses [alloc, io.console.out] panics never\n    let mut s = alloc.string.String.new(std.alloc.SYSTEM)\n    core.mem.drop(s.push_u64(v))\n    core.mem.drop(std.io.print_line(s.as_str()))\nend t.show\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n    let z = 0usize\n    let w = z.wrapping_sub(1usize)\n    t.show(u64.from_usize(w))\n    Ok(())\nend t.main\n";
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n    let z = 0usize\n    let w = (core.num.Wrapping.new(z) - core.num.Wrapping.new(1usize)).get()\n    t.show(u64.from_usize(w))\n    Ok(())\nend t.main\n\nfn t.show(v: u64) -> () uses [alloc, io.console.out] panics never\n    let mut s = std.string.String.new()\n    core.mem.drop(s.push_u64(v))\n    core.mem.drop(std.io.print_line(s.as_str()))\nend t.show\n";
     let t = Tmp::new("wasm_usize_wrap", src);
     let nat = run_native(&build_host(&t.0));
     let wasm = run_wasm(&build_wasm(&t.0));
@@ -253,7 +253,7 @@ fn exit_codes_and_messages_match_native() {
     // Err: 入口が Err を返す
     let err = "fn t.main() -> Result<(), u8> uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"before\"))\n    Err(7u8)\nend t.main\n";
     // スタック: 呼び出しの深さが上限 (100000) を超える
-    let deep = "fn t.down(n: u32) -> u32 uses [] panics never stack 4096\n    if n == 0 {\n        0\n    } else {\n        t.down(n.wrapping_sub(1u32)).wrapping_add(1u32)\n    }\nend t.down\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"start\"))\n    core.mem.drop(t.down(200000u32))\n    Ok(())\nend t.main\n";
+    let deep = "fn t.down(n: u32) -> u32 uses [] panics never stack 4096\n    if n == 0 {\n        0\n    } else {\n        let w25 = (core.num.Wrapping.new(n) - core.num.Wrapping.new(1u32)).get()\n        (core.num.Wrapping.new(t.down(w25)) + core.num.Wrapping.new(1u32)).get()\n    }\nend t.down\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    core.mem.drop(std.io.print_line(\"start\"))\n    core.mem.drop(t.down(200_000u32))\n    Ok(())\nend t.main\n";
     let cases = [
         ("wasm_exit_panic", idx, 101, "panic: index out of bounds: the len is 2 but the index is 5\n"),
         ("wasm_exit_err", err, 1, "Error: 7\n"),

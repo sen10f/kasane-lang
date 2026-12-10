@@ -70,7 +70,7 @@ pub fn adt(ar: &mut Arena, item: usize, ids: &std::vec::Vec<usize>) -> Result<us
 
 // Adt / Tuple の k 番目の引数 (範囲外は UNKNOWN)。
 pub fn arg(ar: &Arena, start: usize, k: usize) -> usize {
-    match ar.lst.as_slice().get(start.wrapping_add(k)) {
+    match ar.lst.as_slice().get((core::num::Wrapping::new(start) + core::num::Wrapping::new(k)).get()) {
         Some(v) => *v,
         None => UNKNOWN,
     }
@@ -121,7 +121,6 @@ pub fn copy(n: &Node) -> Node {
     }
 }
 
-// 既定の型: 束縛されていない整数リテラル変数は i32。
 pub fn default_lit(ar: &mut Arena, v: usize) -> Result<(), alloc::alloc::AllocError> {
     let r = find(ar, v);
     let n = node(ar, r);
@@ -134,14 +133,14 @@ pub fn default_lit(ar: &mut Arena, v: usize) -> Result<(), alloc::alloc::AllocEr
 // 束縛済みの型変数をたどる。
 pub fn find(ar: &Arena, id: usize) -> usize {
     let mut cur = id;
-    let mut steps = 0usize;
+    let mut steps = core::num::Wrapping::new(0usize);
     loop {
         let n = node(ar, cur);
-        if n.k != K::Var || !n.m || steps > 10_000usize {
+        if n.k != K::Var || !n.m || steps.get() > 10_000usize {
             break
         }
         cur = n.a;
-        steps = steps.wrapping_add(1usize)
+        steps = steps + core::num::Wrapping::new(1usize)
     }
     cur
 }
@@ -161,6 +160,8 @@ pub fn fresh_float(ar: &mut Arena) -> Result<usize, alloc::alloc::AllocError> {
 }
 
 // 束縛されていない (整数リテラルでない) 型変数を含むか。
+#[uses()]
+#[panics(never)]
 #[stack(4096)]
 pub fn has_free(ar: &Arena, id: usize, depth: usize) -> bool {
     if depth > 64usize {
@@ -173,41 +174,45 @@ pub fn has_free(ar: &Arena, id: usize, depth: usize) -> bool {
     }
     if n.k == K::Adt || n.k == K::Tuple {
         for k in core::iter::range(0usize, n.c) {
-            if has_free(ar, arg(ar, n.b, k), depth.wrapping_add(1usize)) {
+            let v159 = core::num::Wrapping::new(depth);
+            let w159 = (v159 + core::num::Wrapping::new(1usize)).get();
+            if has_free(ar, arg(ar, n.b, k), w159) {
                 return true
             }
         }
         return false
     }
     if n.k == K::Ref || n.k == K::Array || n.k == K::Slice {
-        return has_free(ar, n.a, depth.wrapping_add(1usize))
+        let v166 = core::num::Wrapping::new(depth);
+        let w166 = (v166 + core::num::Wrapping::new(1usize)).get();
+        return has_free(ar, n.a, w166)
     }
     false
 }
 
 // 整数の名前 (`i32` など) の型。整数でなければ UNKNOWN。
 pub fn int_id(name: &str) -> usize {
-    let mut k = 0usize;
+    let mut k = core::num::Wrapping::new(0usize);
     let names_w = INT_NAMES;
     for w in names_w.split(" ") {
         if w == name {
             let base = INT0;
-            return base.wrapping_add(k)
+            return (core::num::Wrapping::new(base) + core::num::Wrapping::new(k.get())).get()
         }
-        k = k.wrapping_add(1usize)
+        k = k + core::num::Wrapping::new(1usize)
     }
     UNKNOWN
 }
 
 // 整数の種類の名前 (Int の a)。
 pub fn int_name(k: usize) -> &'static str {
-    let mut i = 0usize;
+    let mut i = core::num::Wrapping::new(0usize);
     let names_w = INT_NAMES;
     for w in names_w.split(" ") {
-        if i == k {
+        if i.get() == k {
             return w
         }
-        i = i.wrapping_add(1usize)
+        i = i + core::num::Wrapping::new(1usize)
     }
     "?"
 }
@@ -262,17 +267,16 @@ pub fn push(ar: &mut Arena, n: Node) -> Result<usize, alloc::alloc::AllocError> 
     Ok(at)
 }
 
-// 参照を外す (参照の段数は見ない)。
 pub fn strip(ar: &Arena, id: usize) -> usize {
     let mut cur = find(ar, id);
-    let mut steps = 0usize;
+    let mut steps = core::num::Wrapping::new(0usize);
     loop {
         let n = node(ar, cur);
-        if n.k != K::Ref || steps > 100usize {
+        if n.k != K::Ref || steps.get() > 100usize {
             break
         }
         cur = find(ar, n.a);
-        steps = steps.wrapping_add(1usize)
+        steps = steps + core::num::Wrapping::new(1usize)
     }
     cur
 }

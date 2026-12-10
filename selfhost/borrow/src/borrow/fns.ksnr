@@ -46,7 +46,7 @@ pub fn check_fn(tab: &borrow::base::Tab, cx: &mut borrow::cx::Cx, d: usize) -> R
         }
     }
     let cnt = resolve::ast::count(&cx.p, sg.b);
-    let mut refs = 0usize;
+    let mut refs = core::num::Wrapping::new(0usize);
     let mut sole = 0usize;
     let mut self_k = 0usize;
     for k in core::iter::range(0usize, cnt) {
@@ -58,16 +58,16 @@ pub fn check_fn(tab: &borrow::base::Tab, cx: &mut borrow::cx::Cx, d: usize) -> R
         let life = borrow::base::pick(isref == 1usize, tn.c, 0usize);
         borrow::cx::set_ref_info(cx, idx, isref, life, 1usize);
         if isref == 1usize {
-            refs = refs.wrapping_add(1usize);
-            sole = idx.wrapping_add(1usize);
+            refs = refs + core::num::Wrapping::new(1usize);
+            sole = (core::num::Wrapping::new(idx) + core::num::Wrapping::new(1usize)).get();
             if resolve::ast::tok_text(&cx.p, cx.src.as_slice(), prm.a) == "self" {
-                self_k = idx.wrapping_add(1usize)
+                self_k = (core::num::Wrapping::new(idx) + core::num::Wrapping::new(1usize)).get()
             }
         }
     }
     if self_k != 0usize {
         cx.fnr.elide = self_k
-    } else if refs == 1usize {
+    } else if refs.get() == 1usize {
         cx.fnr.elide = sole
     }
     core::mem::drop(borrow::walk::block(tab, cx, fnode.d, 1usize)?);

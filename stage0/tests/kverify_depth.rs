@@ -26,11 +26,7 @@ fn get<'a>(s: &'a [(String, String, String)], root: &str) -> (&'a str, &'a str) 
 
 fn chain(depth: &str) -> String {
     format!(
-        "fn t.c(x: u64) -> u64 uses [] panics never\n    x.wrapping_add(1u64)\nend t.c\n\n\
-         fn t.b(x: u64) -> u64 uses [] panics never\n    t.c(x).wrapping_mul(2u64)\nend t.b\n\n\
-         fn t.a(x: u64) -> u64 uses [] panics never\n    t.b(x).wrapping_add(t.c(x))\nend t.a\n\n\
-         fn t.main() -> Result<(), std.io.Error> uses [] panics never{}\n    let r = t.a(1u64)\n    core.mem.drop(r)\n    Ok(())\nend t.main\n\n\
-         test t.a.test_one\n    core.check.eq(t.a(1u64), 6u64)\nend t.a.test_one\n",
+        "fn t.a(x: u64) -> u64 uses [] panics never\n    (core.num.Wrapping.new(t.b(x)) + core.num.Wrapping.new(t.c(x))).get()\nend t.a\n\nfn t.b(x: u64) -> u64 uses [] panics never\n    (core.num.Wrapping.new(t.c(x)) * core.num.Wrapping.new(2u64)).get()\nend t.b\n\nfn t.c(x: u64) -> u64 uses [] panics never\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(1u64)).get()\nend t.c\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never {}\n    let r = t.a(1u64)\n    core.mem.drop(r)\n    Ok(())\nend t.main\n\ntest t.a.test_one\n    core.check.eq(t.a(1u64), 6u64)\nend t.a.test_one\n",
         depth
     )
 }
@@ -64,16 +60,12 @@ fn an_acyclic_entry_does_not_overflow_at_its_bound() {
 
 #[test]
 fn recursion_and_indirect_calls_have_no_bound() {
-    let rec = "fn t.down(n: u64) -> u64 uses [] panics never stack 4096\n    if n == 0u64 {\n        return 0u64\n    }\n    t.down(n.wrapping_sub(1u64)).wrapping_add(1u64)\nend t.down\n\n\
-               fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.down(3u64))\n    Ok(())\nend t.main\n";
+    let rec = "fn t.down(n: u64) -> u64 uses [] panics never stack 4096\n    if n == 0u64 {\n        return 0u64\n    }\n    let w20 = (core.num.Wrapping.new(n) - core.num.Wrapping.new(1u64)).get()\n    (core.num.Wrapping.new(t.down(w20)) + core.num.Wrapping.new(1u64)).get()\nend t.down\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.down(3u64))\n    Ok(())\nend t.main\n";
     let s = stats(&Tmp::new("kvd_rec", rec));
     let v = get(&s, "t.main").1;
     assert!(v.starts_with("unbounded:") && v.contains("recursion:t.down"), "{}", v);
 
-    let ind = "type t.Op pub\n    f: fn(i32) -> i32 uses [] panics never\nend t.Op\n\n\
-               fn t.add(x: i32) -> i32 uses [] panics never\n    x.wrapping_add(7i32)\nend t.add\n\n\
-               fn t.apply(o: t.Op, x: i32) -> i32 uses [] panics never\n    let f = o.f\n    f(x)\nend t.apply\n\n\
-               fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let o = t.Op {\n        f: t.add\n    }\n    core.mem.drop(t.apply(o, 3i32))\n    Ok(())\nend t.main\n";
+    let ind = "type t.Op pub\n    f: fn(i32) -> i32 uses [] panics never\nend t.Op\n\nfn t.add(x: i32) -> i32 uses [] panics never\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(7i32)).get()\nend t.add\n\nfn t.apply(o: t.Op, x: i32) -> i32 uses [] panics never\n    let f = o.f\n    f(x)\nend t.apply\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let o = t.Op {\n        f: t.add\n    }\n    core.mem.drop(t.apply(o, 3i32))\n    Ok(())\nend t.main\n";
     let s = stats(&Tmp::new("kvd_ind", ind));
     let v = get(&s, "t.main").1;
     assert!(v.starts_with("unbounded:") && v.contains("indirect:"), "{}", v);

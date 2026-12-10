@@ -5,7 +5,7 @@ end t.It
 
 impl core.iter.Iterator<&u64, [alloc], may> for t.It
 fn t.It.next(self: &mut t.It) -> Option<&u64> uses [alloc] panics may impls core.iter.Iterator<&u64, [alloc], may>
-    self.cur = self.cur.wrapping_add(1u64)
+    self.cur = (core.num.Wrapping.new(self.cur) + core.num.Wrapping.new(1u64)).get()
     for _i in core.iter.range(0u64, 1000u64) {
         self.buf.push(self.cur).unwrap()
     }

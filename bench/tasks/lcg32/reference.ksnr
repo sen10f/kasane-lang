@@ -1,0 +1,15 @@
+use core::num;
+
+fn lcg_next(state: u32) -> u32 {
+    let mult = num::Wrapping::new(1_664_525u32);
+    let inc = num::Wrapping::new(1_013_904_223u32);
+    (num::Wrapping::new(state) * mult + inc).get()
+}
+
+fn lcg_nth(seed: u32, n: u32) -> u32 {
+    let mut s = seed;
+    for _ in core::iter::range(0u32, n) {
+        s = lcg_next(s)
+    }
+    s
+}

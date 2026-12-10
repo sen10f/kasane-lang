@@ -1,6 +1,5 @@
 pub const OP_REF_MUT: usize = 1000usize;
 
-// Adt の引数を Vec に写す。
 pub fn adt_args(ar: &types::ty::Arena, id: usize) -> Result<std::vec::Vec<usize>, alloc::alloc::AllocError> {
     let n = types::ty::node(ar, types::ty::find(ar, id));
     let mut out = std::vec::Vec::new();
@@ -34,6 +33,8 @@ pub fn adt_prefix(env: &types::env::Env, ar: &types::ty::Arena, rs: usize) -> Re
 }
 
 // 二項演算。比較は両辺を見るだけ (PartialEq / PartialOrd の右辺の型は自由)。算術は両辺を揃える。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn bin(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], n: parse::ast::Node, want: usize) -> Result<usize, resolve::Failure> {
     let op = n.a;
@@ -67,6 +68,8 @@ pub fn bin(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk
 }
 
 // 波括弧の文の並び。最後の式文の型が値になる。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn block(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], l: usize, want: usize) -> Result<usize, resolve::Failure> {
     let mark = types::chk::mark(cx);
@@ -75,7 +78,7 @@ pub fn block(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::c
     for j in core::iter::range(0usize, cnt) {
         let s = resolve::ast::item(p, l, j);
         let sn = parse::ast::get(&p.ast, s);
-        let last = j.wrapping_add(1usize) == cnt;
+        let last = (core::num::Wrapping::new(j) + core::num::Wrapping::new(1usize)).get() == cnt;
         out = types::ty::UNIT;
         if sn.kind == parse::ast::Kind::Let {
             let_stmt(env, ar, cx, p, src, sn)?
@@ -112,6 +115,8 @@ pub fn block(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::c
 
 // 関数呼び出し。`名前(..)` は項目の関数・列挙子の構築・局所の値への呼び出し。
 // `受け手.メソッド(..)` はパスの形で来るので、接頭辞を値として見てメソッドに回す。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn call(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], n: parse::ast::Node) -> Result<usize, resolve::Failure> {
     let cn = parse::ast::get(&p.ast, n.a);
@@ -124,7 +129,7 @@ pub fn call(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::ch
             it = types::env::lookup(env, cx.file, name)?
         }
         if it != 0usize {
-            let item = it.wrapping_sub(1usize);
+            let item = (core::num::Wrapping::new(it) - core::num::Wrapping::new(1usize)).get();
             let kind = item_kind(env, item);
             if kind == parse::ast::Kind::FnDef {
                 let (params, ret) = sig_of(env, ar, cx, item)?;
@@ -134,7 +139,8 @@ pub fn call(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::ch
                 return Ok(ret)
             }
             if kind == parse::ast::Kind::Variant {
-                let enum_item = item_owner(env, item).wrapping_sub(1usize);
+                let v126 = core::num::Wrapping::new(item_owner(env, item));
+                let enum_item = (v126 - core::num::Wrapping::new(1usize)).get();
                 let args = fresh_args(env, ar, enum_item)?;
                 let mut params = std::vec::Vec::new();
                 for j in core::iter::range(0usize, variant_arity(env, item)) {
@@ -147,7 +153,9 @@ pub fn call(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::ch
             }
         }
         if loc != 0usize {
-            let lt = types::ty::strip(ar, types::chk::ty_at(cx, loc.wrapping_sub(1usize)));
+            let v139 = core::num::Wrapping::new(loc);
+            let w139 = (v139 - core::num::Wrapping::new(1usize)).get();
+            let lt = types::ty::strip(ar, types::chk::ty_at(cx, w139));
             let ln = types::ty::node(ar, lt);
             if ln.k == types::ty::K::Fnty {
                 let mut params = std::vec::Vec::new();
@@ -177,19 +185,23 @@ pub fn call(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::ch
 }
 
 // 引数の列を、params (の skip 番目以降) と照らす。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn check_args(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], l: usize, params: &std::vec::Vec<usize>, skip: usize, callline: usize) -> Result<(), resolve::Failure> {
     let nargs = resolve::ast::count(p, l);
     let mut expect = 0usize;
     if params.len() >= skip {
-        expect = params.len().wrapping_sub(skip)
+        expect = (core::num::Wrapping::new(params.len()) - core::num::Wrapping::new(skip)).get()
     }
     if nargs != expect {
         types::chk::diag(cx, "E2001", callline, "wrong number of arguments")?
     }
     for j in core::iter::range(0usize, resolve::ast::count(p, l)) {
         let arg = resolve::ast::item(p, l, j);
-        let want = match params.as_slice().get(j.wrapping_add(skip)) {
+        let v179 = core::num::Wrapping::new(j);
+        let w179 = (v179 + core::num::Wrapping::new(skip)).get();
+        let want = match params.as_slice().get(w179) {
             Some(w) => *w,
             None => types::ty::UNKNOWN,
         };
@@ -201,6 +213,8 @@ pub fn check_args(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut typ
 }
 
 // クロージャ: 引数と戻り値の型で本体を検査する。値の型は見ない (UNKNOWN)。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn closure(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], n: parse::ast::Node) -> Result<usize, resolve::Failure> {
     let mut ret = types::ty::UNIT;
@@ -225,6 +239,8 @@ pub fn closure(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types:
 }
 
 // 式の値を型に合わせて検査する。両方が具体的で単一化できないなら E2020。
+#[uses(alloc)]
+#[panics(never)]
 pub fn coerce(ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, got: usize, want: usize, line: usize) -> Result<(), alloc::alloc::AllocError> {
     if got == types::ty::UNKNOWN || want == types::ty::UNKNOWN {
         return Ok(())
@@ -235,7 +251,6 @@ pub fn coerce(ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, got: usize, w
     Ok(())
 }
 
-// 自動の参照外しの先: Vec<T, _> は [T]、String<_> は str。それ以外は UNKNOWN。
 pub fn deref_target(env: &types::env::Env, ar: &mut types::ty::Arena, rs: usize) -> Result<usize, alloc::alloc::AllocError> {
     let n = types::ty::node(ar, rs);
     if n.k != types::ty::K::Adt {
@@ -252,7 +267,6 @@ pub fn deref_target(env: &types::env::Env, ar: &mut types::ty::Arena, rs: usize)
     Ok(types::ty::UNKNOWN)
 }
 
-// 式文の値を捨ててよいか: () と ! と未決まり以外の具体的な値は捨てられない (E2042)。
 pub fn discards(ar: &types::ty::Arena, t: usize) -> bool {
     let n = types::ty::node(ar, types::ty::find(ar, t));
     let a = n.k == types::ty::K::Adt || n.k == types::ty::K::Int || n.k == types::ty::K::Float;
@@ -263,6 +277,8 @@ pub fn discards(ar: &types::ty::Arena, t: usize) -> bool {
 
 // 式。e の型を返す。want は期待する型 (UNKNOWN なら期待なし)。
 // 式 e の型を検査し、型と呼び出しの解決先を表に記録する (本体は types.infer.expr_in)。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn expr(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], e: usize, want: usize) -> Result<usize, resolve::Failure> {
     types::rec::begin(&mut cx.rec);
@@ -273,6 +289,8 @@ pub fn expr(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::ch
     Ok(t)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn expr_in(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], e: usize, want: usize) -> Result<usize, resolve::Failure> {
     let n = parse::ast::get(&p.ast, e);
@@ -415,6 +433,8 @@ pub fn expr_in(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types:
 }
 
 // フィールド: 構造体の名前付きフィールドの型。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn field(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], n: parse::ast::Node) -> Result<usize, resolve::Failure> {
     let rt = expr(env, ar, cx, p, src, n.a, types::ty::UNKNOWN)?;
@@ -429,6 +449,8 @@ pub fn field(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::c
 }
 
 // 型の定義 (TypeDef) のフィールド fname の型。args は型の総称の具体型。見つからなければ UNKNOWN。
+#[uses(alloc)]
+#[panics(never)]
 pub fn field_ty(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, item: usize, args: &std::vec::Vec<usize>, fname: &str) -> Result<usize, resolve::Failure> {
     let node = item_node(env, item);
     let file = item_file(env, item);
@@ -457,6 +479,8 @@ pub fn field_ty(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types
 }
 
 // 残りの成分 (`a.b.c` の b.c) を構造体のフィールドとして辿る。
+#[uses(alloc)]
+#[panics(never)]
 pub fn fields_of(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, t: usize, rest: &str) -> Result<usize, resolve::Failure> {
     let mut cur = t;
     if rest == "" {
@@ -475,6 +499,8 @@ pub fn fields_of(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut type
 }
 
 // for: 要素の型は反復子の next の戻り値 (Option<X>) の X。決まらなければ UNKNOWN。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn forx(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], n: parse::ast::Node) -> Result<usize, resolve::Failure> {
     let it = expr(env, ar, cx, p, src, n.b, types::ty::UNKNOWN)?;
@@ -539,6 +565,8 @@ pub fn has_field(env: &types::env::Env, item: usize, fname: &str) -> bool {
 }
 
 // if: 条件は bool。else が無ければ値は (). 両腕が値を持つなら一致させる。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn ifx(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], n: parse::ast::Node, want: usize) -> Result<usize, resolve::Failure> {
     let line = resolve::ast::line_of(p, parse::ast::get(&p.ast, n.a).tok);
@@ -564,7 +592,6 @@ pub fn ifx(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk
     Ok(t1)
 }
 
-// 列挙や bool の match で、_ か束縛だけの腕 (全部を列挙していない) か。
 pub fn is_catch(env: &types::env::Env, cx: &types::chk::Ctx, p: &parse::cur::P, src: &[u8], pt: usize) -> Result<bool, resolve::Failure> {
     let n = parse::ast::get(&p.ast, pt);
     if n.kind == parse::ast::Kind::PWild {
@@ -620,15 +647,21 @@ pub fn item_node(env: &types::env::Env, item: usize) -> usize {
 }
 
 // 反復子の要素の型: next(&mut self) -> Option<X> の X。
+#[uses(alloc)]
+#[panics(never)]
 pub fn item_of(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, it: usize) -> Result<usize, resolve::Failure> {
     let rs = types::ty::strip(ar, it);
     let key = method_key(env, ar, rs, "next")?;
     let fi = types::env::get_def(&env.tab, key.as_str());
-    let fk = item_kind(env, fi.wrapping_sub(1usize));
+    let v590 = core::num::Wrapping::new(fi);
+    let w590 = (v590 - core::num::Wrapping::new(1usize)).get();
+    let fk = item_kind(env, w590);
     if fi == 0usize || fk != parse::ast::Kind::FnDef {
         return Ok(types::ty::UNKNOWN)
     }
-    let (params, ret) = sig_of(env, ar, cx, fi.wrapping_sub(1usize))?;
+    let v594 = core::num::Wrapping::new(fi);
+    let w594 = (v594 - core::num::Wrapping::new(1usize)).get();
+    let (params, ret) = sig_of(env, ar, cx, w594)?;
     if !params.is_empty() {
         let s0 = param_at(&params, 0usize);
         let self_t = types::ty::strip(ar, s0);
@@ -659,6 +692,8 @@ pub fn item_rec(env: &types::env::Env, item: usize) -> parse::ast::Node {
 }
 
 // let 文: 注釈と初期化式を見て束縛する。決まらない単純な束縛は E2044。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn let_stmt(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], s: parse::ast::Node) -> Result<(), resolve::Failure> {
     let line = resolve::ast::line_of(p, s.tok);
@@ -700,7 +735,6 @@ pub fn let_stmt(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types
     Ok(())
 }
 
-// リテラルの型 (Lit ノード: a = 種類, b = トークン)。
 pub fn literal(ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], lit: parse::ast::Node, want: usize) -> Result<usize, alloc::alloc::AllocError> {
     let class = lit.a;
     if class == 7usize {
@@ -755,6 +789,8 @@ pub fn literal(ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::c
 }
 
 // 別の単位の型を、その単位の名前の並びで下ろす (file の p と本文)。
+#[uses(alloc)]
+#[panics(never)]
 pub fn lower_in(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &types::chk::Ctx, file: usize, t: usize) -> Result<usize, alloc::alloc::AllocError> {
     match env.units.as_slice().get(file) {
         Some(p2) => match env.srcs.as_slice().get(file) {
@@ -766,6 +802,8 @@ pub fn lower_in(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &types::ch
 }
 
 // match: 腕ごとに束縛して本体の型を一致させる。発散する腕 (!) は一致の対象外。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn matchx(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], n: parse::ast::Node, want: usize) -> Result<usize, resolve::Failure> {
     let st = expr(env, ar, cx, p, src, n.a, types::ty::UNKNOWN)?;
@@ -820,6 +858,8 @@ pub fn matchx(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::
 }
 
 // メソッド呼び出し (`受け手.名前(..)` の構文木の形)。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn mcall(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], n: parse::ast::Node) -> Result<usize, resolve::Failure> {
     let rt = expr(env, ar, cx, p, src, n.a, types::ty::UNKNOWN)?;
@@ -828,6 +868,8 @@ pub fn mcall(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::c
 }
 
 // 受け手の型 rt のメソッド mname を、引数の列 l で呼ぶ。署名が決まらなければ UNKNOWN (引数は見る)。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn method_call(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], rt: usize, mname: &str, l: usize, line: usize) -> Result<usize, resolve::Failure> {
     let rs = types::ty::strip(ar, rt);
@@ -854,7 +896,9 @@ pub fn method_call(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut ty
     }
     let mut fk = parse::ast::Kind::Nil;
     if it != 0usize {
-        fk = item_kind(env, it.wrapping_sub(1usize))
+        let v803 = core::num::Wrapping::new(it);
+        let w803 = (v803 - core::num::Wrapping::new(1usize)).get();
+        fk = item_kind(env, w803)
     }
     if it == 0usize || fk != parse::ast::Kind::FnDef {
         for j in core::iter::range(0usize, resolve::ast::count(p, l)) {
@@ -864,7 +908,9 @@ pub fn method_call(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut ty
         types::rec::resolved(&mut cx.rec, 2usize, 0usize);
         return Ok(types::ty::UNKNOWN)
     }
-    let (params, ret) = sig_of(env, ar, cx, it.wrapping_sub(1usize))?;
+    let v813 = core::num::Wrapping::new(it);
+    let w813 = (v813 - core::num::Wrapping::new(1usize)).get();
+    let (params, ret) = sig_of(env, ar, cx, w813)?;
     if !params.is_empty() {
         let s0 = param_at(&params, 0usize);
         let self_t = types::ty::strip(ar, s0);
@@ -875,7 +921,6 @@ pub fn method_call(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut ty
     Ok(ret)
 }
 
-// メソッドの FQN (接頭辞 + `.` + 名前)。Adt は項目の FQN、基本型は core の所属。
 pub fn method_key(env: &types::env::Env, ar: &types::ty::Arena, rs: usize, mname: &str) -> Result<std::string::String, alloc::alloc::AllocError> {
     let mut pre = prefix(ar, rs)?;
     if pre.is_empty() {
@@ -926,6 +971,8 @@ pub fn param_at(params: &std::vec::Vec<usize>, k: usize) -> usize {
 }
 
 // パターンを型 ty に当てて、束縛する名前を cx に押す。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn pat(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], pt: usize, ty: usize) -> Result<(), resolve::Failure> {
     // パターンの節の型 (局所の束縛は PBind の節の型になる)。
@@ -958,8 +1005,9 @@ pub fn pat(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk
             }
             return Ok(())
         }
-        let vitem = it.wrapping_sub(1usize);
-        let enum_item = item_owner(env, vitem).wrapping_sub(1usize);
+        let vitem = (core::num::Wrapping::new(it) - core::num::Wrapping::new(1usize)).get();
+        let v902 = core::num::Wrapping::new(item_owner(env, vitem));
+        let enum_item = (v902 - core::num::Wrapping::new(1usize)).get();
         let rn = types::ty::node(ar, rs);
         let by_ref = types::ty::node(ar, types::ty::find(ar, ty)).k == types::ty::K::Ref;
         let args = if rn.k == types::ty::K::Adt && rn.a == enum_item {
@@ -990,7 +1038,9 @@ pub fn pat(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk
             if it != 0usize {
                 let rs = types::ty::strip(ar, ty);
                 let args = adt_args(ar, rs)?;
-                fty = field_ty(env, ar, cx, it.wrapping_sub(1usize), &args, fname)?
+                let v933 = core::num::Wrapping::new(it);
+                let w933 = (v933 - core::num::Wrapping::new(1usize)).get();
+                fty = field_ty(env, ar, cx, w933, &args, fname)?
             }
             let mut fty2 = fty;
             if types::ty::node(ar, types::ty::find(ar, ty)).k == types::ty::K::Ref {
@@ -1019,12 +1069,16 @@ pub fn pat(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk
 }
 
 // 名前の式 (値)。
+#[uses(alloc)]
+#[panics(never)]
 pub fn path(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, src: &[u8], n: parse::ast::Node) -> Result<usize, resolve::Failure> {
     let name = resolve::ast::text(src, n.a, n.b);
     path_text(env, ar, cx, name)
 }
 
 // 名前の値 (成分の並び): 先頭が局所なら残りはフィールドとして辿る。項目 (定数・静的・列挙子)。
+#[uses(alloc)]
+#[panics(never)]
 pub fn path_text(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, name: &str) -> Result<usize, resolve::Failure> {
     let (first, rest) = match name.split_once(".") {
         Some((a, b)) => (a, b),
@@ -1032,7 +1086,9 @@ pub fn path_text(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut type
     };
     let loc = types::chk::find(cx, first, false);
     if loc != 0usize {
-        let t = types::chk::ty_at(cx, loc.wrapping_sub(1usize));
+        let v973 = core::num::Wrapping::new(loc);
+        let w973 = (v973 - core::num::Wrapping::new(1usize)).get();
+        let t = types::chk::ty_at(cx, w973);
         if rest != "" {
             // 局所に続くフィールド (`p.x`)。呼び出しの前の段でも使うので、呼び出しが決めた種別は後で上書きされる。
             types::rec::resolved(&mut cx.rec, 5usize, 0usize)
@@ -1043,7 +1099,7 @@ pub fn path_text(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut type
     if it == 0usize {
         return Ok(types::ty::UNKNOWN)
     }
-    let item = it.wrapping_sub(1usize);
+    let item = (core::num::Wrapping::new(it) - core::num::Wrapping::new(1usize)).get();
     let kind = item_kind(env, item);
     if kind == parse::ast::Kind::ConstDef || kind == parse::ast::Kind::StaticDef {
         let file = item_file(env, item);
@@ -1051,7 +1107,8 @@ pub fn path_text(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut type
         return Ok(lower_in(env, ar, cx, file, cn.c)?)
     }
     if kind == parse::ast::Kind::Variant && variant_arity(env, item) == 0usize {
-        let enum_item = item_owner(env, item).wrapping_sub(1usize);
+        let v991 = core::num::Wrapping::new(item_owner(env, item));
+        let enum_item = (v991 - core::num::Wrapping::new(1usize)).get();
         let args = fresh_args(env, ar, enum_item)?;
         return Ok(types::ty::adt(ar, enum_item, &args)?)
     }
@@ -1059,6 +1116,8 @@ pub fn path_text(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut type
 }
 
 // 列挙子 vitem のペイロード j 番目の型 (列挙型の総称は args に具体化する)。
+#[uses(alloc)]
+#[panics(never)]
 pub fn payload_ty(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, vitem: usize, enum_item: usize, args: &std::vec::Vec<usize>, j: usize) -> Result<usize, resolve::Failure> {
     let vnode = item_node(env, vitem);
     let file = item_file(env, vitem);
@@ -1080,7 +1139,6 @@ pub fn payload_ty(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut typ
     Ok(t)
 }
 
-// 型の接頭辞 (メソッドの探索先の FQN)。対応しない型は空。
 pub fn prefix(ar: &types::ty::Arena, rs: usize) -> Result<std::string::String, alloc::alloc::AllocError> {
     let n = types::ty::node(ar, rs);
     let mut out = std::string::String::new();
@@ -1115,15 +1173,15 @@ pub fn push_generics(env: &types::env::Env, cx: &mut types::chk::Ctx, item: usiz
             Some(s2) => {
                 let n = parse::ast::get(&p2.ast, node);
                 let toks = types::lower::tparams(p2, n.c)?;
-                let mut k = 0usize;
+                let mut k = core::num::Wrapping::new(0usize);
                 for tk in toks.as_slice().iter() {
                     let nm = resolve::ast::tok_text(p2, s2.text.as_slice(), *tk);
-                    let v = match args.as_slice().get(k) {
+                    let v = match args.as_slice().get(k.get()) {
                         Some(a) => *a,
                         None => types::ty::UNKNOWN,
                     };
                     types::chk::push(cx, nm, v, true)?;
-                    k = k.wrapping_add(1usize)
+                    k = k + core::num::Wrapping::new(1usize)
                 }
             },
             None => core::mem::drop(0u8),
@@ -1142,6 +1200,8 @@ pub fn ref_of(ar: &mut types::ty::Arena, t: usize) -> Result<usize, alloc::alloc
 }
 
 // 関数項目の署名を、総称を新しい型変数にして具体化する。(引数の型の並び, 戻り値の型)。
+#[uses(alloc)]
+#[panics(never)]
 pub fn sig_of(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, item: usize) -> Result<(std::vec::Vec<usize>, usize), resolve::Failure> {
     let mut params = std::vec::Vec::new();
     let node = item_node(env, item);
@@ -1179,10 +1239,14 @@ pub fn sig_of(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::
 }
 
 // 構造体リテラル: 名前付きフィールドを型に合わせて検査する。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn structlit(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], n: parse::ast::Node) -> Result<usize, resolve::Failure> {
     let it = types::env::lookup(env, cx.file, resolve::ast::text(src, n.a, n.b))?;
-    let ik = item_kind(env, it.wrapping_sub(1usize));
+    let v1115 = core::num::Wrapping::new(it);
+    let w1115 = (v1115 - core::num::Wrapping::new(1usize)).get();
+    let ik = item_kind(env, w1115);
     let is_ty = it != 0usize && ik == parse::ast::Kind::TypeDef;
     if !is_ty {
         for j in core::iter::range(0usize, resolve::ast::count(p, n.c)) {
@@ -1191,7 +1255,7 @@ pub fn structlit(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut type
         }
         return Ok(types::ty::UNKNOWN)
     }
-    let item = it.wrapping_sub(1usize);
+    let item = (core::num::Wrapping::new(it) - core::num::Wrapping::new(1usize)).get();
     let args = fresh_args(env, ar, item)?;
     for j in core::iter::range(0usize, resolve::ast::count(p, n.c)) {
         let fi = parse::ast::get(&p.ast, resolve::ast::item(p, n.c, j));
@@ -1210,7 +1274,6 @@ pub fn structlit(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut type
     Ok(types::ty::adt(ar, item, &args)?)
 }
 
-// 整数リテラルの綴りの接尾辞の型 (なければ UNKNOWN)。
 pub fn suffix(text: &str) -> usize {
     let names_w = types::ty::INT_NAMES;
     for w in names_w.split(" ") {
@@ -1228,6 +1291,8 @@ pub fn suffix(text: &str) -> usize {
 }
 
 // 単項演算。& と &mut は参照を作る。* は参照を外す。- と ! は同じ型。
+#[uses(alloc)]
+#[panics(never)]
 #[stack(8192)]
 pub fn unary(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], n: parse::ast::Node, want: usize) -> Result<usize, resolve::Failure> {
     let op = n.a;
@@ -1248,9 +1313,8 @@ pub fn unary(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::c
     expr(env, ar, cx, p, src, n.b, want)
 }
 
-// 型が決まらない束縛の報告 (E2044)。
 pub fn unknown_bind(cx: &mut types::chk::Ctx, line: usize, name: &str) -> Result<(), alloc::alloc::AllocError> {
-    cx.unknown = cx.unknown.wrapping_add(1usize);
+    cx.unknown = (core::num::Wrapping::new(cx.unknown) + core::num::Wrapping::new(1usize)).get();
     types::chk::diag(cx, "E2044", line, name)
 }
 

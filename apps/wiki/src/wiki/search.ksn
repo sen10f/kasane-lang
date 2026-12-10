@@ -24,31 +24,32 @@ fn wiki.search.index_search(index: &std.vec.Vec<std.string.String>, query: &str)
     for word in query.split(" ") {
         if !word.is_empty() {
             let key = std.string.String.from_str(word)?
-            let mut i = 0usize
+            let mut i = core.num.Saturating.new(0usize)
             let n = index.len()
-            while i < n {
-                match index.as_slice().get(i) {
+            while i.get() < n {
+                match index.as_slice().get(i.get()) {
                     Some(entry) => {
                         let es = entry.as_str()
                         let found_space = es.find(" ")
                         if let Some(sp_idx) = found_space {
                             let w = markdown.substring(es, 0usize, sp_idx)
-                            let start = sp_idx.saturating_add(1usize)
+                            let v36 = core.num.Saturating.new(sp_idx)
+                            let start = (v36 + core.num.Saturating.new(1usize)).get()
                             let to = es.len()
                             let page = markdown.substring(es, start, to)
                             let key_str = key.as_str()
                             if w == key_str {
                                 let mut found = false
-                                let mut k = 0usize
+                                let mut k = core.num.Saturating.new(0usize)
                                 let r = results.len()
-                                while k < r {
-                                    match results.as_slice().get(k) {
+                                while k.get() < r {
+                                    match results.as_slice().get(k.get()) {
                                         Some(existing) => if existing.as_str() == page {
                                             found = true
                                         }
                                         None => core.mem.drop(0u8)
                                     }
-                                    k = k.saturating_add(1usize)
+                                    k = k + core.num.Saturating.new(1usize)
                                 }
                                 if !found {
                                     let mut pc = std.string.String.new()
@@ -60,7 +61,7 @@ fn wiki.search.index_search(index: &std.vec.Vec<std.string.String>, query: &str)
                     }
                     None => core.mem.drop(0u8)
                 }
-                i = i.saturating_add(1usize)
+                i = i + core.num.Saturating.new(1usize)
             }
         }
     }
@@ -134,7 +135,7 @@ test wiki.search.index_add_page.test_add_and_search
             }
             None => core.mem.drop(0u8)
         }
-        i = i.saturating_add(1usize)
+        i = (core.num.Saturating.new(i) + core.num.Saturating.new(1usize)).get()
     }
     core.check.eq(found_a, true)
     core.check.eq(found_b, true)
@@ -145,10 +146,10 @@ test wiki.search.index_add_page.test_add_and_search
     let r_ccc = wiki.search.index_search(&index, q_ccc.as_str())?
     let mut found_b2 = false
     let mut found_c = false
-    let mut j = 0usize
+    let mut j = core.num.Saturating.new(0usize)
     let m = r_ccc.len()
-    while j < m {
-        match r_ccc.as_slice().get(j) {
+    while j.get() < m {
+        match r_ccc.as_slice().get(j.get()) {
             Some(p) => {
                 if p.as_str() == "Beta" {
                     found_b2 = true
@@ -159,7 +160,7 @@ test wiki.search.index_add_page.test_add_and_search
             }
             None => core.mem.drop(0u8)
         }
-        j = j.saturating_add(1usize)
+        j = j + core.num.Saturating.new(1usize)
     }
     core.check.eq(found_b2, true)
     core.check.eq(found_c, true)

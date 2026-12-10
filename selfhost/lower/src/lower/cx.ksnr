@@ -72,13 +72,16 @@ pub struct Vs {
 
 // 並びの値を、局所 ks に順に入れる (合流の後)。
 pub fn bind_vals(c: &mut Cx, ks: &std::vec::Vec<usize>, vs: &std::vec::Vec<usize>) -> Result<(), resolve::Failure> {
-    let mut i = 0usize;
+    let mut i = core::num::Wrapping::new(0usize);
     for k in ks.as_slice().iter() {
-        match vs.as_slice().get(i) {
-            Some(v) => set_val(c, *k, v.wrapping_add(1usize))?,
+        match vs.as_slice().get(i.get()) {
+            Some(v) => {
+                let next = (core::num::Wrapping::new(*v) + core::num::Wrapping::new(1usize)).get();
+                set_val(c, *k, next)?
+            },
             None => core::mem::drop(0u8),
         }
-        i = i.wrapping_add(1usize)
+        i = i + core::num::Wrapping::new(1usize)
     }
     Ok(())
 }
@@ -127,7 +130,9 @@ pub fn copy_u(xs: &std::vec::Vec<usize>) -> Result<std::vec::Vec<usize>, resolve
 pub fn cur_vals(c: &Cx, ks: &std::vec::Vec<usize>) -> Result<std::vec::Vec<usize>, resolve::Failure> {
     let mut out = std::vec::Vec::new();
     for k in ks.as_slice().iter() {
-        out.push(get_val(c, *k).wrapping_sub(1usize))?
+        let v116 = core::num::Wrapping::new(get_val(c, *k));
+        let w116 = (v116 - core::num::Wrapping::new(1usize)).get();
+        out.push(w116)?
     }
     Ok(out)
 }
@@ -208,7 +213,8 @@ pub fn finish(c: &mut Cx, op: std::string::String) -> Result<(), resolve::Failur
 pub fn fresh_vals(c: &mut Cx, ks: &std::vec::Vec<usize>) -> Result<std::vec::Vec<usize>, resolve::Failure> {
     let mut out = std::vec::Vec::new();
     for k in ks.as_slice().iter() {
-        let cur = get_val(c, *k).wrapping_sub(1usize);
+        let v188 = core::num::Wrapping::new(get_val(c, *k));
+        let cur = (v188 - core::num::Wrapping::new(1usize)).get();
         let t = tyof(c, cur);
         out.push(newval(c, t.as_str())?)?
     }
@@ -262,18 +268,18 @@ pub fn item_at(c: &Cx, k: usize) -> usize {
 pub fn lt(a: &str, b: &str) -> bool {
     let ab = a.as_bytes();
     let bb = b.as_bytes();
-    let mut i = 0usize;
+    let mut i = core::num::Wrapping::new(0usize);
     loop {
-        match ab.get(i) {
-            Some(x) => match bb.get(i) {
+        match ab.get(i.get()) {
+            Some(x) => match bb.get(i.get()) {
                 Some(y) => if *x != *y {
                     return *x < *y
                 },
                 None => return false,
             },
-            None => return i < bb.len(),
+            None => return i.get() < bb.len(),
         }
-        i = i.wrapping_add(1usize)
+        i = i + core::num::Wrapping::new(1usize)
     }
     false
 }

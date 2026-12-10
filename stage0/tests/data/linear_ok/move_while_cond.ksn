@@ -4,15 +4,15 @@ end t.consume
 
 fn t.continue_after_reassign() -> () uses [] panics never
     let mut s = t.mk()
-    let mut i = 0u8
-    while i < 3u8 {
-        if i == 1u8 {
+    let mut i = core.num.Wrapping.new(0u8)
+    while i.get() < 3u8 {
+        if i.get() == 1u8 {
             t.consume(s)
             s = t.mk()
-            i = i + 1u8
+            i = i + core.num.Wrapping.new(1u8)
             continue
         }
-        i = i.wrapping_add(1u8)
+        i = i + core.num.Wrapping.new(1u8)
     }
     t.consume(s)
 end t.continue_after_reassign

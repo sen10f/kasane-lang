@@ -12,7 +12,8 @@ impl<K: core::enums::Variants, V: 'static> VariantMap<K, V> {
             match nth(index) {
                 Some(key) => {
                     values.push(init(&key))?;
-                    index = index.wrapping_add(1usize)
+                    let wi = core::num::Wrapping::new(index);
+                    index = (wi + core::num::Wrapping::new(1usize)).get()
                 },
                 None => break,
             }

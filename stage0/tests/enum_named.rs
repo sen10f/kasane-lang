@@ -7,52 +7,7 @@ mod common;
 
 use common::*;
 
-const OK: &str = "\
-enum t.Shape derive [Debug, Clone, PartialEq] pub
-    Circle(i32)
-    Rect {
-        w: i32
-        h: i32
-    }
-    Empty
-end t.Shape
-
-fn t.area(s: &t.Shape) -> i32 uses [] panics never
-    match s {
-        t.Shape.Circle(r) => r.wrapping_mul(3i32)
-        t.Shape.Rect {
-            w: w
-            h: h
-        } => w.wrapping_mul(*h)
-        t.Shape.Empty => 0i32
-    }
-end t.area
-
-fn t.width(s: &t.Shape) -> i32 uses [] panics never
-    match s {
-        t.Shape.Circle(r) => *r
-        t.Shape.Rect {
-            w: w
-        } => *w
-        t.Shape.Empty => 0i32
-    }
-end t.width
-
-test t.area.test_rect
-    let s = t.Shape.Rect {
-        h: 4i32
-        w: 3i32
-    }
-    core.check.eq(t.area(&s), 12i32)
-    core.check.eq(t.width(&s), 3i32)
-    core.check.eq(t.area(&t.Shape.Circle(2i32)), 6i32)
-    core.check.is_true(s == t.Shape.Rect {
-        w: 3i32
-        h: 4i32
-    })
-    core.check.is_true(s != t.Shape.Empty)
-end t.area.test_rect
-";
+const OK: &str = "enum t.Shape derive [Debug, Clone, PartialEq] pub\n    Circle(i32)\n    Rect {\n        w: i32\n        h: i32\n    }\n    Empty\nend t.Shape\n\nfn t.area(s: &t.Shape) -> i32 uses [] panics never\n    match s {\n        t.Shape.Circle(r) => (core.num.Wrapping.new(*r) * core.num.Wrapping.new(3i32)).get()\n        t.Shape.Rect {\n            w: w\n            h: h\n        } => (core.num.Wrapping.new(*w) * core.num.Wrapping.new(*h)).get()\n        t.Shape.Empty => 0i32\n    }\nend t.area\n\nfn t.width(s: &t.Shape) -> i32 uses [] panics never\n    match s {\n        t.Shape.Circle(r) => *r\n        t.Shape.Rect {\n            w: w\n        } => *w\n        t.Shape.Empty => 0i32\n    }\nend t.width\n\ntest t.area.test_rect\n    let s = t.Shape.Rect {\n        h: 4i32\n        w: 3i32\n    }\n    core.check.eq(t.area(&s), 12i32)\n    core.check.eq(t.width(&s), 3i32)\n    core.check.eq(t.area(&t.Shape.Circle(2i32)), 6i32)\n    core.check.is_true(s == t.Shape.Rect {\n        w: 3i32\n        h: 4i32\n    })\n    core.check.is_true(s != t.Shape.Empty)\nend t.area.test_rect\n";
 
 #[test]
 fn named_variants_construct_and_match_in_vm_and_native() {
@@ -108,7 +63,7 @@ end t.main
 #[test]
 fn a_positional_variant_with_two_payloads_is_e2088_and_its_uses_are_e2089() {
     let src = format!(
-        "enum t.Shape derive [Debug] pub\n    Circle(i32)\n    Rect(i32, i32)\nend t.Shape\n\nfn t.f(s: &t.Shape) -> i32 uses [] panics never\n    match s {{\n        t.Shape.Circle(r) => *r\n        t.Shape.Rect(w, h) => w.wrapping_mul(*h)\n    }}\nend t.f\n\nfn t.g() -> t.Shape uses [] panics never\n    t.Shape.Rect(1i32, 2i32)\nend t.g\n{}",
+        "enum t.Shape derive [Debug] pub\n    Circle(i32)\n    Rect(i32, i32)\nend t.Shape\n\nfn t.f(s: &t.Shape) -> i32 uses [] panics never\n    match s {{\n        t.Shape.Circle(r) => *r\n        t.Shape.Rect(w, h) => (core.num.Wrapping.new(*w) * core.num.Wrapping.new(*h)).get()\n    }}\nend t.f\n\nfn t.g() -> t.Shape uses [] panics never\n    t.Shape.Rect(1i32, 2i32)\nend t.g\n{}",
         MAIN
     );
     let cs = code_of("enum_named_e2088", &src);
@@ -119,7 +74,7 @@ fn a_positional_variant_with_two_payloads_is_e2088_and_its_uses_are_e2089() {
 #[test]
 fn ksn_fix_names_the_fields_from_their_types_and_rewrites_every_use() {
     let src = format!(
-        "enum t.Shape derive [Debug] pub\n    Circle(i32)\n    Rect(i32, i32)\n    Tagged(std.string.String, t.Id, t.Id)\nend t.Shape\n\ntype t.Id = u32 pub\n\nfn t.f(s: &t.Shape) -> i32 uses [] panics never\n    match s {{\n        t.Shape.Circle(r) => *r\n        t.Shape.Rect(w, h) => w.wrapping_mul(*h)\n        t.Shape.Tagged(_, _, _) => 0i32\n    }}\nend t.f\n\nfn t.g() -> t.Shape uses [] panics never\n    t.Shape.Rect(1i32, 2i32)\nend t.g\n{}",
+        "enum t.Shape derive [Debug] pub\n    Circle(i32)\n    Rect(i32, i32)\n    Tagged(std.string.String, t.Id, t.Id)\nend t.Shape\n\ntype t.Id = u32 pub\n\nfn t.f(s: &t.Shape) -> i32 uses [] panics never\n    match s {{\n        t.Shape.Circle(r) => *r\n        t.Shape.Rect(w, h) => (core.num.Wrapping.new(*w) * core.num.Wrapping.new(*h)).get()\n        t.Shape.Tagged(_, _, _) => 0i32\n    }}\nend t.f\n\nfn t.g() -> t.Shape uses [] panics never\n    t.Shape.Rect(1i32, 2i32)\nend t.g\n{}",
         MAIN
     );
     let t = Tmp::new_raw("enum_named_fix", &src);

@@ -37,7 +37,10 @@ fn t.ok() -> u32 uses [] panics never
         Some(q) => *q
         None => 0u32
     }
-    h.r.wrapping_add(*r).wrapping_add(*a).wrapping_add(from_opt)
+    let v40 = core.num.Wrapping.new(*h.r)
+    let v40a = v40 + core.num.Wrapping.new(*r)
+    let v40b = v40a + core.num.Wrapping.new(*a)
+    (v40b + core.num.Wrapping.new(from_opt)).get()
 end t.ok
 
 fn t.ok_str() -> usize uses [alloc] panics never
@@ -52,5 +55,5 @@ fn t.ok_str() -> usize uses [alloc] panics never
             s: &*x.as_str()
         }
     }
-    r.len().wrapping_add(h.s.len())
+    (core.num.Wrapping.new(r.len()) + core.num.Wrapping.new(h.s.len())).get()
 end t.ok_str

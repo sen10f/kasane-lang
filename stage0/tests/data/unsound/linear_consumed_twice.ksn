@@ -6,7 +6,7 @@ fn t.bad() -> u32 uses [] panics never
     let r = t.open()
     let a = t.close(r)
     let b = t.close(r)
-    a.wrapping_add(b)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
 end t.bad
 
 fn t.check(n: u32) -> Result<u32, std.net.Error> uses [] panics never

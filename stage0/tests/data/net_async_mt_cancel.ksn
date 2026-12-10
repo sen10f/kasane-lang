@@ -3,7 +3,7 @@ static t.COUNT: std.sync.Mutex<usize> = std.sync.Mutex.new(0usize) pub
 fn t.bump(i: usize) -> usize uses [state] panics never
     let mut g = t.COUNT.lock()
     let r = g.get_mut()
-    *r = r.wrapping_add(1usize)
+    *r = (core.num.Wrapping.new(*r) + core.num.Wrapping.new(1usize)).get()
     core.mem.drop(g)
     i
 end t.bump

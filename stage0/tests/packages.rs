@@ -86,7 +86,7 @@ fn code_in(o: &Output, code: &str) -> bool {
 
 // ------------------------------------------------------------ 統合テスト (tests/)
 
-const LIB_SRC: &str = "fn t.add(a: u32, b: u32) -> u32 uses [] panics never pub\n    a.wrapping_add(b)\nend t.add\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"t ok\")\nend t.main\n\nfn t.secret() -> u32 uses [] panics never\n    7u32\nend t.secret\n\ntest t.add.test_unit\n    core.check.eq(t.add(1u32, 2u32), 3u32)\nend t.add.test_unit\n";
+const LIB_SRC: &str = "fn t.add(a: u32, b: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\nend t.add\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"t ok\")\nend t.main\n\nfn t.secret() -> u32 uses [] panics never\n    7u32\nend t.secret\n\ntest t.add.test_unit\n    core.check.eq(t.add(1u32, 2u32), 3u32)\nend t.add.test_unit\n";
 const SUB_SRC: &str = "fn t.sub.twice(x: u32) -> u32 uses [] panics never pub\n    t.add(x, x)\nend t.sub.twice\n";
 const INT_OK: &str = "fn t.tests.basic.helper(x: u32) -> u32 uses [] panics never\n    t.sub.twice(x)\nend t.tests.basic.helper\n\ntest t.tests.basic.test_modules_work_together\n    core.check.eq(t.tests.basic.helper(4u32), 8u32)\n    core.check.eq(t.add(1u32, 1u32), 2u32)\nend t.tests.basic.test_modules_work_together\n";
 
@@ -338,8 +338,8 @@ fn make_git_pkg(root: &Path, name: &str, deps: &str, files: &[(&str, &str)]) -> 
     (format!("file://{}", root.to_string_lossy().replace('\\', "/")), rev)
 }
 
-const GL_SRC: &str = "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_mul(2u32)\nend gl.double\n\ntest gl.double.test_two\n    core.check.eq(gl.double(2u32), 4u32)\nend gl.double.test_two\n";
-const PL_SRC: &str = "fn pl.inc(x: u32) -> u32 uses [] panics never pub\n    x.wrapping_add(1u32)\nend pl.inc\n";
+const GL_SRC: &str = "fn gl.double(x: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(x) * core.num.Wrapping.new(2u32)).get()\nend gl.double\n\ntest gl.double.test_two\n    core.check.eq(gl.double(2u32), 4u32)\nend gl.double.test_two\n";
+const PL_SRC: &str = "fn pl.inc(x: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(1u32)).get()\nend pl.inc\n";
 const APP_SRC: &str = "fn app.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    core.check.eq(gl.double(pl.inc(20u32)), 42u32)\n    std.io.print_line(\"deps ok\")\nend app.main\n\ntest app.main.test_uses_both_dependencies\n    core.check.eq(pl.inc(gl.double(1u32)), 3u32)\nend app.main.test_uses_both_dependencies\n";
 
 /// 8.1 のハッシュの独立な再計算 (処理系のコードは使わない)。

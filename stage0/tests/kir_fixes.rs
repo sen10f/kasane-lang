@@ -140,67 +140,7 @@ fn a_result_of_a_borrowed_owning_element_lowers_natively() {
 /// スカラーのフィールドは値で、所有物のフィールドは番地の借用で束縛する。`None` の番地は読まない。
 #[test]
 fn an_option_of_a_borrowed_enum_matches_variant_patterns() {
-    let src = "enum t.Node pub\n\
-               \x20   Num(alloc.string.String<std.alloc.System>)\n\
-               \x20   Pair {\n\
-               \x20       a: u32\n\
-               \x20       b: u32\n\
-               \x20   }\n\
-               \x20   Empty\n\
-               end t.Node\n\n\
-               fn t.sum_at(nodes: &alloc.vec.Vec<t.Node, std.alloc.System>, at: usize) -> u32 uses [] panics never\n\
-               \x20   match nodes.as_slice().get(at) {\n\
-               \x20       Some(t.Node.Pair {\n\
-               \x20           a: a\n\
-               \x20           b: b\n\
-               \x20       }) => {\n\
-               \x20           let x = *a\n\
-               \x20           x.wrapping_add(*b)\n\
-               \x20       }\n\
-               \x20       Some(t.Node.Num(s)) => {\n\
-               \x20           if s.len() == 3usize {\n\
-               \x20               100u32\n\
-               \x20           } else {\n\
-               \x20               1u32\n\
-               \x20           }\n\
-               \x20       }\n\
-               \x20       Some(t.Node.Empty) => 0u32\n\
-               \x20       None => 0u32\n\
-               \x20   }\n\
-               end t.sum_at\n\n\
-               fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n\
-               \x20   let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)\n\
-               \x20   let mut s = alloc.string.String.new(std.alloc.SYSTEM)\n\
-               \x20   core.mem.drop(match s.push_str(\"abc\") {\n\
-               \x20       Ok(_) => 0u8\n\
-               \x20       Err(_) => 1u8\n\
-               \x20   })\n\
-               \x20   core.mem.drop(match v.push(t.Node.Num(s)) {\n\
-               \x20       Ok(_) => 0u8\n\
-               \x20       Err(_) => 1u8\n\
-               \x20   })\n\
-               \x20   core.mem.drop(match v.push(t.Node.Pair { a: 3u32, b: 4u32 }) {\n\
-               \x20       Ok(_) => 0u8\n\
-               \x20       Err(_) => 1u8\n\
-               \x20   })\n\
-               \x20   core.mem.drop(match v.push(t.Node.Empty) {\n\
-               \x20       Ok(_) => 0u8\n\
-               \x20       Err(_) => 1u8\n\
-               \x20   })\n\
-               \x20   if t.sum_at(&v, 0usize) == 100u32 {\n\
-               \x20       std.io.print_line(\"num\")?\n\
-               \x20   }\n\
-               \x20   if t.sum_at(&v, 1usize) == 7u32 {\n\
-               \x20       std.io.print_line(\"pair\")?\n\
-               \x20   }\n\
-               \x20   if t.sum_at(&v, 2usize) == 0u32 {\n\
-               \x20       std.io.print_line(\"empty\")?\n\
-               \x20   }\n\
-               \x20   if t.sum_at(&v, 9usize) == 0u32 {\n\
-               \x20       std.io.print_line(\"none\")?\n\
-               \x20   }\n\
-               \x20   Ok(())\n\
-               end t.main\n";
+    let src = "enum t.Node pub\n    Num(std.string.String)\n    Pair {\n        a: u32\n        b: u32\n    }\n    Empty\nend t.Node\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never\n    let mut v = std.vec.Vec.new()\n    let mut s = std.string.String.new()\n    core.mem.drop(match s.push_str(\"abc\") {\n        Ok(_) => 0u8\n        Err(_) => 1u8\n    })\n    core.mem.drop(match v.push(t.Node.Num(s)) {\n        Ok(_) => 0u8\n        Err(_) => 1u8\n    })\n    core.mem.drop(match v.push(t.Node.Pair {\n        a: 3u32\n        b: 4u32\n    }) {\n        Ok(_) => 0u8\n        Err(_) => 1u8\n    })\n    core.mem.drop(match v.push(t.Node.Empty) {\n        Ok(_) => 0u8\n        Err(_) => 1u8\n    })\n    if t.sum_at(&v, 0usize) == 100u32 {\n        std.io.print_line(\"num\")?\n    }\n    if t.sum_at(&v, 1usize) == 7u32 {\n        std.io.print_line(\"pair\")?\n    }\n    if t.sum_at(&v, 2usize) == 0u32 {\n        std.io.print_line(\"empty\")?\n    }\n    if t.sum_at(&v, 9usize) == 0u32 {\n        std.io.print_line(\"none\")?\n    }\n    Ok(())\nend t.main\n\nfn t.sum_at(nodes: &std.vec.Vec<t.Node>, at: usize) -> u32 uses [] panics never\n    match nodes.as_slice().get(at) {\n        Some(t.Node.Pair {\n            a: a\n            b: b\n        }) => {\n            let x = *a\n            (core.num.Wrapping.new(x) + core.num.Wrapping.new(*b)).get()\n        }\n        Some(t.Node.Num(s)) => if s.len() == 3usize {\n            100u32\n        } else {\n            1u32\n        }\n        Some(t.Node.Empty) => 0u32\n        None => 0u32\n    }\nend t.sum_at\n";
     assert_eq!(strict_native_matches_run("option_enum_borrow", src), "num\npair\nempty\nnone\n");
 }
 

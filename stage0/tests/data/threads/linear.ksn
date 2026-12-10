@@ -30,11 +30,11 @@ end t.client
 
 fn t.drain(first: std.sync.Receiver<std.net.TcpStream>) -> u32 uses [io.handle, state] panics never
     let mut rx = first
-    let mut sum = 0u32
+    let mut sum = core.num.Wrapping.new(0u32)
     loop {
         match rx.recv() {
             Ok(stream) => {
-                sum = sum.wrapping_add(t.handle(stream))
+                sum = sum + core.num.Wrapping.new(t.handle(stream))
             }
             Err(_e) => match rx.close() {
                 Ok(_) => break
@@ -44,7 +44,7 @@ fn t.drain(first: std.sync.Receiver<std.net.TcpStream>) -> u32 uses [io.handle, 
             }
         }
     }
-    sum
+    sum.get()
 end t.drain
 
 fn t.handle(stream: std.net.TcpStream) -> u32 uses [io.handle] panics never

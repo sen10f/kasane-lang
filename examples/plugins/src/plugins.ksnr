@@ -26,13 +26,13 @@ struct Slot {
 
 impl Bus {
     pub fn dispatch(&mut self, event: &str) -> u32 {
-        let mut total = 0u32;
-        let mut i = 0usize;
-        while i < self.handlers.len() {
-            total = total.wrapping_add(self.handlers[i].handler.handle(event));
-            i = i.wrapping_add(1usize)
+        let mut total = core::num::Wrapping::new(0u32);
+        let mut i = core::num::Wrapping::new(0usize);
+        while i.get() < self.handlers.len() {
+            total = total + core::num::Wrapping::new(self.handlers[i.get()].handler.handle(event));
+            i = i + core::num::Wrapping::new(1usize)
         }
-        total
+        total.get()
     }
 
     pub fn new() -> Bus {
@@ -52,14 +52,14 @@ impl Bus {
 
 impl Handler<uses![], never> for Counter {
     fn handle(&mut self, _event: &str) -> u32 {
-        self.seen = self.seen.wrapping_add(1u32);
+        self.seen = (core::num::Wrapping::new(self.seen) + core::num::Wrapping::new(1u32)).get();
         self.seen
     }
 }
 
 impl Handler<uses![io::console::out], never> for Logger {
     fn handle(&mut self, event: &str) -> u32 {
-        self.calls = self.calls.wrapping_add(1u32);
+        self.calls = (core::num::Wrapping::new(self.calls) + core::num::Wrapping::new(1u32)).get();
         match std::io::print_line(event) {
             Ok(_) => self.calls,
             Err(_) => 0u32,
@@ -87,7 +87,7 @@ fn run() -> Result<u32, alloc::alloc::AllocError> {
     })?;
     let first = bus.dispatch("start");
     let second = bus.dispatch("stop");
-    Ok(first.wrapping_add(second))
+    Ok((core::num::Wrapping::new(first) + core::num::Wrapping::new(second)).get())
 }
 
 #[test(crate::plugins::run)]

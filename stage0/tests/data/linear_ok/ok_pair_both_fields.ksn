@@ -10,7 +10,7 @@ end t.Res
 fn t.both(p: t.Pair) -> u32 uses [] panics never
     let x = t.close(p.a)
     let y = t.close(p.b)
-    x.wrapping_add(y)
+    (core.num.Wrapping.new(x) + core.num.Wrapping.new(y)).get()
 end t.both
 
 fn t.close(r: t.Res) -> u32 uses [] panics never

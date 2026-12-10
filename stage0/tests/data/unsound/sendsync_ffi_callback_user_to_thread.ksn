@@ -3,7 +3,7 @@ extern t.mkcb() -> *mut () link "c:mkcb"
 fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics may
     let mut n = 0i32
     let mut cb = fn(x: i32) -> () capture [&mut n] {
-        n = n.wrapping_add(x)
+        n = (core.num.Wrapping.new(*n) + core.num.Wrapping.new(x)).get()
     }
     let (f, user) = unsafe "ffi" "trampoline" {
         core.ffi.trampoline(&mut cb)

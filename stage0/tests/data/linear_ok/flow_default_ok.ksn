@@ -27,7 +27,7 @@ fn t.closure_after() -> u32 uses [] panics never
     let (cf, _du) = pr
     let seen = cf()
     x = 2u32
-    seen.wrapping_add(x)
+    (core.num.Wrapping.new(seen) + core.num.Wrapping.new(x)).get()
 end t.closure_after
 
 fn t.guarded(m: &std.sync.Mutex<u32>) -> u32 uses [state] panics never
@@ -72,7 +72,7 @@ fn t.swapped() -> u32 uses [] panics never
     let mut y = 2u32
     core.mem.swap(&mut x, &mut y)
     t.swap2(&mut x, &mut y)
-    x = x.wrapping_add(y)
+    x = (core.num.Wrapping.new(x) + core.num.Wrapping.new(y)).get()
     x
 end t.swapped
 

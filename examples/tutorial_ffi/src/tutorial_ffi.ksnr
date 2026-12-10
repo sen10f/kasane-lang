@@ -94,7 +94,7 @@ fn vertex(x: f64, y: f64, user: *mut Acc) {
         let acc = core::ptr::read(user);
         let sum = acc.sum + x + y;
         core::ptr::write(user, Acc {
-            count: acc.count.wrapping_add(1i32),
+            count: (core::num::Wrapping::new(acc.count) + core::num::Wrapping::new(1i32)).get(),
             sum: sum,
         })
     }

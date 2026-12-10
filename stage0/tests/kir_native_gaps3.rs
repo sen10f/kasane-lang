@@ -89,11 +89,12 @@ fn native_range_local_fold_count_and_option_combinators() {
     let factor = 3i32
     let r = core.iter.range(0i32, 5i32)
     let sum = core.iter.fold(r, 0i32, fn(acc: i32, x: i32) -> i32 capture [&factor] {{
-        acc.wrapping_add(x.wrapping_mul(*factor))
+        let w18 = (core.num.Wrapping.new(x) * core.num.Wrapping.new(*factor)).get()
+        (core.num.Wrapping.new(acc) + core.num.Wrapping.new(w18)).get()
     }})
     let e = core.iter.range(7u32, 7u32)
     let none = core.iter.fold(e, 9u32, fn(acc: u32, x: u32) -> u32 capture [] {{
-        acc.wrapping_add(x)
+        (core.num.Wrapping.new(acc) + core.num.Wrapping.new(x)).get()
     }})
     let mut n = 4u8
     let r2 = core.iter.range(0u8, n)
@@ -101,12 +102,12 @@ fn native_range_local_fold_count_and_option_combinators() {
     let cnt = core.iter.count(r2)
     let o = Some(7i32)
     let mo = core.option.Option.map(o, fn(x: i32) -> i32 capture [] {{
-        x.wrapping_mul(2)
+        (core.num.Wrapping.new(x) * core.num.Wrapping.new(2)).get()
     }})
     let m = core.option.Option.unwrap_or(mo, 0i32)
     let z: Option<i32> = None
     let mz = core.option.Option.map(z, fn(x: i32) -> i32 capture [] {{
-        x.wrapping_mul(2)
+        (core.num.Wrapping.new(x) * core.num.Wrapping.new(2)).get()
     }})
     let m2 = core.option.Option.unwrap_or(mz, -1i32)
     let big = Some(2147483647i32)
@@ -119,7 +120,7 @@ fn native_range_local_fold_count_and_option_combinators() {
     let a1 = core.option.Option.unwrap_or(ab, -5i32)
     let lt = Some(3i32)
     let al = core.option.Option.and_then(lt, fn(x: i32) -> Option<i32> capture [] {{
-        Some(x.wrapping_add(1i32))
+        Some((core.num.Wrapping.new(x) + core.num.Wrapping.new(1i32)).get())
     }})
     let a2 = core.option.Option.unwrap_or(al, -5i32)
     let mut s = alloc.string.String.new(std.alloc.SYSTEM)

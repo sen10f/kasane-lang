@@ -59,9 +59,11 @@ fn http.client_receive(stream: &mut std.net.TcpStream) -> Result<usize, http.Err
         return Err(http.Error.BadResponse)
     }
     let length = http.content_length(bytes, head_end)?
-    http.read_body(stream, &mut data, head_end.wrapping_add(length))?
+    let v62 = core.num.Wrapping.new(head_end)
+    let w62 = (v62 + core.num.Wrapping.new(length)).get()
+    http.read_body(stream, &mut data, w62)?
     let full = data.as_slice()
-    if full.len() != head_end.wrapping_add(length) {
+    if full.len() != (core.num.Wrapping.new(head_end) + core.num.Wrapping.new(length)).get() {
         return Err(http.Error.BadResponse)
     }
     if !http.has_prefix(full, head_end, b"Hello, Kasane!") {
@@ -80,15 +82,17 @@ fn http.content_length(buf: &[u8], head_end: usize) -> Result<usize, http.Error>
     let key = b"Content-Length: "
     for i in core.iter.range(0usize, head_end) {
         if http.has_prefix(buf, i, key) {
-            let mut j = i.wrapping_add(key.len())
+            let mut j = (core.num.Wrapping.new(i) + core.num.Wrapping.new(key.len())).get()
             let mut value = 0usize
             let mut seen = false
             loop {
                 match buf.get(j) {
                     Some(c) => if *c >= b'0' && *c <= b'9' {
-                        value = value * 10usize + usize.from_u8(c.wrapping_sub(b'0'))
+                        let v89 = core.num.Wrapping.new(*c)
+                        let w89 = (v89 - core.num.Wrapping.new(b'0')).get()
+                        value = value * 10usize + usize.from_u8(w89)
                         seen = true
-                        j = j.wrapping_add(1usize)
+                        j = (core.num.Wrapping.new(j) + core.num.Wrapping.new(1usize)).get()
                     } else {
                         break
                     }
@@ -131,12 +135,12 @@ end http.exchange
 
 fn http.find_end(buf: &[u8]) -> Option<usize> uses [] panics never
     let len = buf.len()
-    let mut i = 0usize
-    while i.wrapping_add(4usize) <= len {
-        if http.has_prefix(buf, i, b"\r\n\r\n") {
-            return Some(i.wrapping_add(4usize))
+    let mut i = core.num.Wrapping.new(0usize)
+    while (i + core.num.Wrapping.new(4usize)).get() <= len {
+        if http.has_prefix(buf, i.get(), b"\r\n\r\n") {
+            return Some((i + core.num.Wrapping.new(4usize)).get())
         }
-        i = i.wrapping_add(1usize)
+        i = i + core.num.Wrapping.new(1usize)
     }
     None
 end http.find_end
@@ -144,7 +148,7 @@ end http.find_end
 fn http.has_prefix(buf: &[u8], at: usize, lit: &[u8]) -> bool uses [] panics never
     let mut i = 0usize
     while i < lit.len() {
-        if buf.get(at.wrapping_add(i)) != lit.get(i) {
+        if buf.get((core.num.Wrapping.new(at) + core.num.Wrapping.new(i)).get()) != lit.get(i) {
             return false
         }
         i = i + 1usize
@@ -180,9 +184,9 @@ fn http.parse_request_line(buf: &[u8]) -> Result<http.Request, http.Error> uses 
         return Err(http.Error.BadRequest)
     }
     let path_start = 4usize
-    let mut i = path_start
+    let mut i = core.num.Wrapping.new(path_start)
     loop {
-        match buf.get(i) {
+        match buf.get(i.get()) {
             Some(c) => {
                 if *c == b' ' {
                     break
@@ -190,16 +194,16 @@ fn http.parse_request_line(buf: &[u8]) -> Result<http.Request, http.Error> uses 
                 if *c == b'\r' || *c == b'\n' {
                     return Err(http.Error.BadRequest)
                 }
-                i = i.wrapping_add(1usize)
+                i = i + core.num.Wrapping.new(1usize)
             }
             None => return Err(http.Error.BadRequest)
         }
     }
-    if !http.has_prefix(buf, i, b" HTTP/1.1\r\n") {
+    if !http.has_prefix(buf, i.get(), b" HTTP/1.1\r\n") {
         return Err(http.Error.BadRequest)
     }
     Ok(http.Request {
-        path_end: i
+        path_end: i.get()
         path_start: path_start
     })
 end http.parse_request_line

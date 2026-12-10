@@ -4,7 +4,7 @@ fn t.go() -> () uses [] panics may
     let mut n = 0i64
     let mut m = 0i64
     let mut cb = fn(x: i64) -> () capture [&mut n] {
-        n = n.wrapping_add(x)
+        n = (core.num.Wrapping.new(*n) + core.num.Wrapping.new(x)).get()
     }
     let old = core.mem.replace(
         &mut cb,

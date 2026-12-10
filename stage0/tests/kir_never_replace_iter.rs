@@ -37,13 +37,6 @@ fn a_never_returning_fn_in_a_match_arm_exits_with_its_code() {
     std.process.exit(code)
 end t.fail
 
-fn t.pick(o: Option<u32>) -> u32 uses [io.console.out, process.exit] panics never
-    match o {
-        Some(x) => x.wrapping_add(1u32)
-        None => t.fail("none", 2i32)
-    }
-end t.pick
-
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out, process.exit] panics may
     core.check.eq(t.pick(Some(4u32)), 5u32)
     std.io.print_line("picked")?
@@ -51,6 +44,13 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out, process.exit] pani
     std.io.print_line("unreached")?
     Ok(())
 end t.main
+
+fn t.pick(o: Option<u32>) -> u32 uses [io.console.out, process.exit] panics never
+    match o {
+        Some(x) => (core.num.Wrapping.new(x) + core.num.Wrapping.new(1u32)).get()
+        None => t.fail("none", 2i32)
+    }
+end t.pick
 "#;
     native_matches_run("nri_never_match", src, "picked\nnone\n", 2);
 }
@@ -59,7 +59,7 @@ end t.main
 #[test]
 fn a_never_returning_fn_can_call_another_never_returning_fn() {
     let src = r#"fn t.bail(code: i32) -> ! uses [process.exit] panics never
-    std.process.exit(code.wrapping_add(40i32))
+    std.process.exit((core.num.Wrapping.new(code) + core.num.Wrapping.new(40i32)).get())
 end t.bail
 
 fn t.check_all(n: u32) -> ! uses [process.exit] panics never
@@ -81,10 +81,10 @@ end t.main
 #[test]
 fn process_exit_with_zero_after_a_loop_keeps_the_output() {
     let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out, process.exit] panics never
-    let mut i = 0u32
+    let mut i = core.num.Wrapping.new(0u32)
     loop {
-        i = i.wrapping_add(1u32)
-        if i == 5u32 {
+        i = i + core.num.Wrapping.new(1u32)
+        if i.get() == 5u32 {
             break
         }
     }
@@ -183,7 +183,7 @@ end t.main
 #[test]
 fn for_over_a_split_value_supports_break_and_continue() {
     let src = r#"fn t.count_words(s: &str) -> usize uses [] panics never
-    let mut n = 0usize
+    let mut n = core.num.Wrapping.new(0usize)
     for w in s.split(",") {
         if w.is_empty() {
             continue
@@ -191,9 +191,9 @@ fn for_over_a_split_value_supports_break_and_continue() {
         if w == "stop" {
             break
         }
-        n = n.wrapping_add(1usize)
+        n = n + core.num.Wrapping.new(1usize)
     }
-    n
+    n.get()
 end t.count_words
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
@@ -209,7 +209,7 @@ end t.main
 #[test]
 fn for_over_a_chars_value_supports_break_and_continue() {
     let src = r#"fn t.count_chars(s: &str) -> u32 uses [] panics never
-    let mut n = 0u32
+    let mut n = core.num.Wrapping.new(0u32)
     for c in s.chars() {
         if c == 'z' {
             break
@@ -217,9 +217,9 @@ fn for_over_a_chars_value_supports_break_and_continue() {
         if c == 'a' {
             continue
         }
-        n = n.wrapping_add(1u32)
+        n = n + core.num.Wrapping.new(1u32)
     }
-    n
+    n.get()
 end t.count_chars
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
@@ -276,11 +276,11 @@ end t.main
 fn for_over_a_split_of_a_trimmed_value_runs_natively() {
     let src = r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let text = " a,bb ,ccc "
-    let mut n = 0usize
+    let mut n = core.num.Wrapping.new(0usize)
     for w in text.trim().split(",") {
-        n = n.wrapping_add(w.len())
+        n = n + core.num.Wrapping.new(w.len())
     }
-    core.check.eq(n, 7usize)
+    core.check.eq(n.get(), 7usize)
     std.io.print_line("trim ok")?
     Ok(())
 end t.main

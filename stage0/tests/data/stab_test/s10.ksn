@@ -3,7 +3,8 @@ static t.CACHE: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64)
 static t.COUNT: core.sync.AtomicU64 = core.sync.AtomicU64.new(0u64) pub
 
 fn t.bump() -> u64 uses [] panics never
-    t.COUNT.fetch_add(1u64, core.sync.Ordering.SeqCst).wrapping_add(1u64)
+    let v6 = core.num.Wrapping.new(t.COUNT.fetch_add(1u64, core.sync.Ordering.SeqCst))
+    (v6 + core.num.Wrapping.new(1u64)).get()
 end t.bump
 
 fn t.main() -> () uses [] panics never

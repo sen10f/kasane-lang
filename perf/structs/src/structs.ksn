@@ -10,17 +10,18 @@ type structs.Body pub
 end structs.Body
 
 fn structs.Body.energy(self: &structs.Body) -> i64 uses [] panics never pub
-    self.x.wrapping_mul(3i64).wrapping_add(self.y)
+    let v13 = core.num.Wrapping.new(self.x)
+    (v13 * core.num.Wrapping.new(3i64) + core.num.Wrapping.new(self.y)).get()
 end structs.Body.energy
 
 fn structs.Body.step(self: &mut structs.Body) -> () uses [] panics never pub
-    self.x = self.x.wrapping_add(self.vx)
-    self.y = self.y.wrapping_add(self.vy)
+    self.x = (core.num.Wrapping.new(self.x) + core.num.Wrapping.new(self.vx)).get()
+    self.y = (core.num.Wrapping.new(self.y) + core.num.Wrapping.new(self.vy)).get()
     if self.x > 1000i64 || self.x < -1000i64 {
-        self.vx = self.vx.wrapping_neg()
+        self.vx = (-core.num.Wrapping.new(self.vx)).get()
     }
     if self.y > 1000i64 || self.y < -1000i64 {
-        self.vy = self.vy.wrapping_neg()
+        self.vy = (-core.num.Wrapping.new(self.vy)).get()
     }
 end structs.Body.step
 
@@ -36,10 +37,10 @@ fn structs.run(n: u64) -> i64 uses [] panics never pub
         vx: 7i64
         vy: -5i64
     }
-    let mut acc = 0i64
+    let mut acc = core.num.Wrapping.new(0i64)
     for _ in core.iter.range(0u64, n) {
         b.step()
-        acc = acc.wrapping_add(b.energy())
+        acc = acc + core.num.Wrapping.new(b.energy())
     }
-    acc
+    acc.get()
 end structs.run

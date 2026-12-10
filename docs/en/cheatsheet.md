@@ -7,15 +7,15 @@
 Read this before writing. "Wrong" is a form that is stopped by the diagnostic shown; "Right" is the form that passes in the same place (verified with `ksn check`).
 
 - **Integer `+ - *`** (E4004): a `panics never` function cannot use operators that can overflow.
-  - Wrong: `a + b`　Right: the fix is decided by the function's return type. For `Result<_, app.Error>` write `match a.checked_add(b) { Some(v) => v, None => return Err(app.Error.Overflow) }`, for `Option<_>` use `match` with `None => return None`, otherwise `panics may` (`saturating_*` and `wrapping_*` clamp or wrap around, which means something else, so do not use them. `/` and `%` by a positive integer literal (`x / 2u32`) can be written as is; otherwise use `checked_div` / `checked_rem` or `panics may`)
+  - Wrong: `a + b`　Right: the fix is decided by the function's return type. For `Result<_, app.Error>` write `match a.checked_add(b) { Some(v) => v, None => return Err(app.Error.Overflow) }`, for `Option<_>` use `match` with `None => return None`, otherwise `panics may` (if you intend to wrap or clamp, wrap the value in `core.num.Wrapping<T>` / `core.num.Saturating<T>`; see the section on integers. `/` and `%` by a positive integer literal (`x / 2u32`) can be written as is; otherwise use `checked_div` / `checked_rem` or `panics may`)
 - **`,` after a `match` arm** (E0049): arms are separated by lines. Do not write a trailing `,`.
   - Wrong: `Some(v) => v,`　Right: `Some(v) => v`
 - **`as` casts** (E0042): there are no casts. Use `from_*` to widen and `try_from_*` (returns `Result`) to narrow.
   - Wrong: `let y = x as u64`　Right: `let y = core.num.u64.from_u32(x)` / `let y = core.num.u8.try_from_u32(x)`
 - **One-line blocks** (E0056): always break the line right after `{`.
   - Wrong: `if flag { return 1u32 }`　Right: put `return 1u32` on the line after `if flag {`, and `}` on its own line
-- **How to call a method** (E2029): a method with a receiver is called only as `x.m(..)`. `T.m(&x)`, `u32.wrapping_add(a, b)` and `(*r).m()` are errors. Only associated functions without `self` are called as `T.m(..)`.
-  - Wrong: `std.vec.Vec.len(&v)`, `u32.wrapping_add(a, 1u32)`, `(*r).len()`　Right: `v.len()`, `a.wrapping_add(1u32)`, `r.len()`
+- **How to call a method** (E2029): a method with a receiver is called only as `x.m(..)`. `T.m(&x)`, `u32.max(a, b)` and `(*r).m()` are errors. Only associated functions without `self` are called as `T.m(..)`.
+  - Wrong: `std.vec.Vec.len(&v)`, `u32.max(a, 1u32)`, `(*r).len()`　Right: `v.len()`, `a.max(1u32)`, `r.len()`
 - **Integer literal suffixes** (E2028): always write an integer literal like `1u32`. Only the array length in `[T; N]` and the number in `stack N` have no suffix. Write numbers as `16u32`, not `0016`; five or more digits as `65_536u32`; four or fewer digits as `9999u32` (no separators); floats as `1.5f64` / `1.0e-5f64`.
   - Wrong: `core.check.eq(x, 1)`, `v[0]`, `let n: u32 = 5`　Right: `core.check.eq(x, 1u32)`, `v[0usize]`, `let n: u32 = 5u32`
 - **Trailing `;`** (E0040): a statement ends at the end of the line.
@@ -44,17 +44,34 @@ Read this before writing. "Wrong" is a form that is stopped by the diagnostic sh
 
 ## Small examples that run as they are
 
+### Wrapping arithmetic (hashes, random numbers)
+
+Hold the variable itself as `Wrapping<T>`. Wrap each constant once up front, write `h = h * p`, and turn it back into a plain integer with `h.get()` at the end (after `import core.num`, write `num.Wrapping` in the body; `ksn fmt` fixes it). Do not wrap each operand and call `.get()` on every expression.
+
+```
+import core.num
+
+fn app.fnv1a(text: &str) -> u32 uses [] panics never
+    let prime = num.Wrapping.new(16_777_619u32)
+    let mut h = num.Wrapping.new(2_166_136_261u32)
+    for b in text.as_bytes().iter() {
+        h = (h ^ num.Wrapping.new(u32.from_u8(*b))) * prime
+    }
+    h.get()
+end app.fnv1a
+```
+
 ### An integer loop
 
 ```
 fn app.count_odd(n: u32) -> u32 uses [] panics never
-    let mut odd = 0u32
+    let mut odd = core.num.Wrapping.new(0u32)
     for i in core.iter.range(0u32, n) {
         if i & 1u32 == 1u32 {
-            odd = odd.wrapping_add(1u32)
+            odd = odd + core.num.Wrapping.new(1u32)
         }
     }
-    odd
+    odd.get()
 end app.count_odd
 
 fn app.main() -> () uses [] panics never
@@ -82,7 +99,7 @@ end app.main
 fn app.wait_secs(l: app.Light) -> u32 uses [] panics never pub
     match l {
         app.Light.Red => 30u32
-        app.Light.Blink(n) => n.wrapping_add(1u32)
+        app.Light.Blink(n) => (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()
         app.Light.Green => 0u32
     }
 end app.wait_secs
@@ -152,19 +169,19 @@ For unimplemented places, use `core.panic.panic("todo")`, and for unreachable pl
 
 ## Integers
 
-In a `panics never` function, `+` `-` `*` `/` `%` and unary `-` panic on overflow or division by zero (E4004), so basically do not use them. However, `/` and `%` by a positive integer literal (`x / 2u32`, `x % 8usize`) do not panic, so they can be written as is. `+` and `-` that provably cannot overflow can be written too: `i + 1` when a dominating `i < n` holds (the body of `while i < n`, the then-branch of `if i < n`), and `x - k` (k an integer literal) when `x >= k`, `x > 0` (k = 1), etc. dominates. Assigning after the condition drops the fact. `v.len() - 1` is not a term, so bind `let n = v.len()` first. A provable `x.wrapping_add(1)` is E4037 (`ksn fix` rewrites it to `x + 1`). The fix is decided by the function's return type (the E4004 diagnostic shows the same one): if it returns `Result<_, E>`, write `a.checked_add(b).ok_or(<a value of E>)?` (a variant if E is an enum, e.g. `app.Error.Overflow`); if it returns `Option<_>`, take `checked_*` with `match` and `None => return None`; otherwise declare `panics may` on the function. `/` `%` use `checked_div` / `checked_rem`, and unary `-` uses `checked_neg`. `saturating_*` (clamp) and `wrapping_*` (wrap around) mean something else, so do not use them unless that is the intent.
+In a `panics never` function, `+` `-` `*` `/` `%` and unary `-` panic on overflow or division by zero (E4004), so basically do not use them. However, `/` and `%` by a positive integer literal (`x / 2u32`, `x % 8usize`) do not panic, so they can be written as is. `+` and `-` that provably cannot overflow can be written too: `i + 1` when a dominating `i < n` holds (the body of `while i < n`, the then-branch of `if i < n`), and `x - k` (k an integer literal) when `x >= k`, `x > 0` (k = 1), etc. dominates. Assigning after the condition drops the fact. `v.len() - 1` is not a term, so bind `let n = v.len()` first. The fix is decided by the function's return type (the E4004 diagnostic shows the same one): if it returns `Result<_, E>`, write `a.checked_add(b).ok_or(<a value of E>)?` (a variant if E is an enum, e.g. `app.Error.Overflow`); if it returns `Option<_>`, take `checked_*` with `match` and `None => return None`; otherwise declare `panics may` on the function. `/` `%` use `checked_div` / `checked_rem`, and unary `-` uses `checked_neg`. Plain integers have no wrapping or clamping arithmetic (`wrapping_add` etc. is E2093); wrap the value in `core.num.Wrapping<T>` / `core.num.Saturating<T>` (second bullet below).
 
 ```ksn fragment
 let total = match a.checked_add(b) { Some(v) => v, None => return Err(app.Error.Overflow) }  // write the arms on separate lines in real code
 let diff  = match a.checked_sub(b) { Some(v) => v, None => return Err(app.Error.Underflow) }
 let prod  = match a.checked_mul(b) { Some(v) => v, None => return Err(app.Error.Overflow) }
-let wrapped = a.wrapping_add(b)   // 巻き戻しを意図
-let clamped = a.saturating_add(b) // 上端・下端で打ち止め
+let wrapped = (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()     // wrap around on purpose
+let clamped = (core.num.Saturating.new(a) + core.num.Saturating.new(b)).get() // clamp at the top and bottom
 ```
 
 - There is no `as` cast. Use `i32.try_from_i64(x)`, `x.to_f64()`, `c.to_u32()`.
-- `wrapping_*` / `checked_*` are `add sub mul neg shl shr` (`checked_` also has `div rem abs`). `wrapping_*` returns a value, so it can be used in `panics never`, but if you do not intend to wrap, use `checked_*`.
-- Comparisons and `& | ^ !` can be written as operators. There are no shift operators `<<` `>>`: use `x.wrapping_shl(n)` / `x.wrapping_shr(n)` (wrapping) or `x.checked_shl(n)` (`Option`). The shift amount `n` is `u32`.
+- `checked_*` are `add sub mul neg shl shr div rem abs`. Wrapping and clamping are expressed in the type, not as methods on plain integers: for repeated updates (hashes, random numbers) hold the variable itself as `core.num.Wrapping<T>` (see "Wrapping arithmetic" above); for a single operation wrap the value with `core.num.Wrapping.new(x)` or `core.num.Saturating.new(x)`, write operators, and get the value back with `.get()` (usable in `panics never`). If an E4004 overflow is meant to wrap, use a `Wrapping` variable. `Wrapping<T>` has `+ - * & | ^`, unary `-`, `<< >>` (the amount is `u32`) and `rotate_left` / `rotate_right`; `Saturating<T>` has only `+ - *`. Operations are accepted only between the same wrapper type: mixing with a plain integer is E2091, and an operator the type does not have (`/ % !`, and bit operations or shifts on `Saturating`) is E2092. The plain-integer `wrapping_*` / `saturating_*` methods are E2093 (`ksn fix` rewrites them). For `/` `%`, take the value back with `.get()` and use `checked_div` / `checked_rem`.
+- Comparisons and `& | ^ !` can be written as operators on plain integers. Plain integers have no shift operators `<<` `>>` (E2092): use `x.checked_shl(n)` (`Option`), or `(core.num.Wrapping.new(x) << n).get()` when wrapping is acceptable. The shift amount `n` is `u32`.
 
 ## Control flow and values
 
@@ -331,7 +348,7 @@ fn app.fact(n: u64) -> Option<u64> uses [] panics never stack 4096
     if n == 0u64 {
         return Some(1u64)
     }
-    match app.fact(n.wrapping_sub(1u64)) {
+    match app.fact((core.num.Wrapping.new(n) - core.num.Wrapping.new(1u64)).get()) {
         Some(r) => r.checked_mul(n)
         None => None
     }
@@ -651,7 +668,7 @@ static app.HITS: std.sync.Mutex<u64> = std.sync.Mutex.new(0u64) pub
 fn app.hit() -> u64 uses [state] panics never
     let mut guard = app.HITS.lock()
     let cur = *guard.get()
-    let next = cur.wrapping_add(1u64)
+    let next = (core.num.Wrapping.new(cur) + core.num.Wrapping.new(1u64)).get()
     *guard.get_mut() = next
     next
 end app.hit
@@ -712,8 +729,9 @@ Except for definition header lines and lines containing strings, a line may be a
 fn t.long() -> u32 uses [] panics never
     let a = 1u32
     let b = 2u32
-    let ab = a.wrapping_add(b)
-    ab.wrapping_mul(3u32).wrapping_add(4u32)
+    let wa = core.num.Wrapping.new(a) + core.num.Wrapping.new(b)
+    let wb = wa * core.num.Wrapping.new(3u32) + core.num.Wrapping.new(4u32)
+    wb.get()
 end t.long
 ```
 
@@ -867,7 +885,8 @@ end t.main
 
 ### What Kasane does not have
 - The `as` cast (`E0042`: use `u64.from_u8(x)` / `u8.try_from_u32(x)` / `c.to_u32()`)
-- The `<<` / `>>` operators (`E0044`: `x.wrapping_shl(n)` / `x.wrapping_shr(n)`)
+- Compound shift assignment `<<=` / `>>=` (`E0044`: write `x = x << n`; `<<` `>>` exist only on `core.num.Wrapping<T>`)
+- The plain-integer `wrapping_*` / `saturating_*` methods (`E2093`: wrap the value in `core.num.Wrapping<T>` / `core.num.Saturating<T>`)
 - `core.cmp.max` (`E1101`: there are per-type methods such as `1u32.max(2u32)`)
 - Type aliases (`type t.Alias = u32` is a grammar error: `type` is only for declaring structs and enums)
 - Tuple index access `p.0` (`E0002`: destructure with `let (a, b) = p`)

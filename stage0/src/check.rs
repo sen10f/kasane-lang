@@ -3545,9 +3545,15 @@ impl<'a> Checker<'a> {
         let cause = if matches!(name, "div" | "rem") { "(division by zero or overflow)" } else { "on overflow" };
         let call = if name == "neg" { "x.checked_neg()".to_string() } else { format!("a.checked_{}(b)", name) };
         let head = format!("integer {} may panic {}", what, cause);
+        // 巻き戻しが目的 (ハッシュ・乱数の状態) なら、変数ごと `Wrapping<T>` で持つ書き方 (決定 29)。
+        let wrap = if matches!(name, "add" | "sub" | "mul") {
+            "; if wrapping is the intent, hold the variable itself as `core.num.Wrapping<T>`: `let mut h = core.num.Wrapping.new(seed)`, `h = h * p` (p is a `Wrapping` too), `h.get()` at the end"
+        } else {
+            ""
+        };
         let ret = &self.def(self.d).ret;
         let outer = if self.tc_closure_depth == 0 && tag(ret) == "named" { st(tel(ret, 1)) } else { String::new() };
-        match outer.as_str() {
+        let base = match outer.as_str() {
             "Option" => format!("{}; the function returns Option, so write `match {} {{ Some(v) => v, None => return None }}`", head, call),
             "Result" if items(tel(ret, 2)).len() == 2 => {
                 let e = &items(tel(ret, 2))[1];
@@ -3570,7 +3576,8 @@ impl<'a> Checker<'a> {
                 }
             }
             _ => format!("{}; declare `panics may` on the function header", head),
-        }
+        };
+        base + wrap
     }
 
     /// `const` / `static` の初期化式に含まれる整数リテラル・定数式が、

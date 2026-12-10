@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gen_borrow  # noqa: E402
+import wrapconv  # noqa: E402
 
 TOML = '[package]\nname = "t"\nversion = "0.1.0"\nedition = 1\nentry = "t.main"\n\n[dependencies]\n'
 
@@ -36,6 +37,8 @@ def check(ksn, src):
             subprocess.run([ksn, "fmt"], cwd=d, capture_output=True, text=True, timeout=60)
             if "applied" not in q.stdout + q.stderr:
                 break
+        if wrapconv.fallback(os.path.join(d, "src", "t.ksn")):  # fix が直せなかった wrapping_* (決定 29)
+            subprocess.run([ksn, "fmt"], cwd=d, capture_output=True, text=True, timeout=60)
         p = subprocess.run([ksn, "check", "--json"], cwd=d, capture_output=True, text=True, timeout=60)
         codes = []
         for l in p.stdout.splitlines():

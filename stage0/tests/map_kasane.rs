@@ -50,53 +50,65 @@ fn scratch_source() -> String {
     let ksn = drop_from(&ksn, "fn alloc.collections.HashSet.contains[", "end alloc.collections.HashSetIter.next");
     let ksn = drop_from(&ksn, "fn alloc.collections.HashMap.iter[", "end alloc.collections.HashMap.iter");
     let ksn = drop_from(&ksn, "impl['a, K, V] core.iter.Iterator<(&'a K, &'a V)", "end alloc.collections.HashMapIter.next");
-    let main = drop_from(MAIN, "    // 反復は挿入順", "    core.check.eq(j, keys.len())\n");
+    let main = drop_from(MAIN, "    // 反復は挿入順", "    core.check.eq(j.get(), keys.len())\n");
     format!("{}\n\n{}\n\n{}", types, ksn, main).replace("alloc.collections.", "scr.")
 }
 
-const MAIN: &str = r#"
-fn scr.unwrap_alloc[T](r: Result<T, alloc.alloc.AllocError>) -> T uses [] panics may
-    match r {
-        Ok(x) => {
-            x
-        }
-        Err(_e) => {
-            core.panic.panic("alloc")
-        }
-    }
-end scr.unwrap_alloc
-
-fn scr.model_find(keys: &alloc.vec.Vec<u32, std.alloc.System>, key: u32) -> Option<usize> uses [] panics never
-    let mut i = 0usize
-    while i < keys.len() {
-        match keys.as_slice().get(i) {
-            Some(k) => {
-                if *k == key {
-                    return Some(i)
+const MAIN: &str = r#"fn scr.check_get(m: &scr.HashMap<u32, u32, std.alloc.System>, keys: &std.vec.Vec<u32>, vals: &std.vec.Vec<u32>, key: u32) -> () uses [] panics may
+    match m.get(&key) {
+        Some(v) => match scr.model_find(keys, key) {
+            Some(i) => match vals.as_slice().get(i) {
+                Some(w) => core.check.eq(*v, *w)
+                None => {
                 }
             }
+            None => core.panic.panic("found but absent")
+        }
+        None => match scr.model_find(keys, key) {
+            Some(_) => core.panic.panic("absent but in model")
             None => {
             }
         }
-        i = i + 1usize
     }
-    None
-end scr.model_find
+end scr.check_get
+
+fn scr.check_get_b(m: &scr.BtreeMap<u32, u32, std.alloc.System>, keys: &std.vec.Vec<u32>, vals: &std.vec.Vec<u32>, key: u32) -> () uses [] panics may
+    match m.get(&key) {
+        Some(v) => match scr.model_find(keys, key) {
+            Some(i) => match vals.as_slice().get(i) {
+                Some(w) => core.check.eq(*v, *w)
+                None => {
+                }
+            }
+            None => core.panic.panic("found but absent")
+        }
+        None => match scr.model_find(keys, key) {
+            Some(_) => core.panic.panic("absent but in model")
+            None => {
+            }
+        }
+    }
+end scr.check_get_b
 
 fn scr.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let cells0 = alloc.raw.Buf.new(std.alloc.SYSTEM)
     let slots0 = 0usize
-    let mut m = scr.HashMap { cells: cells0, slots: slots0, dead: 0usize, seed: 0u64 }
+    let mut m = scr.HashMap {
+        cells: cells0
+        slots: slots0
+        dead: 0usize
+        seed: 0u64
+    }
     let mut b = scr.BtreeMap.new_empty(std.alloc.SYSTEM)
-    let mut keys: alloc.vec.Vec<u32, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut vals: alloc.vec.Vec<u32, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut seed = 7u32
-    let mut step = 0u32
-    while step < 1200u32 {
-        seed = seed.wrapping_mul(1103515245u32).wrapping_add(12345u32)
-        let key = seed.wrapping_shr(16u32) & 255u32
-        let op = seed.wrapping_shr(8u32) & 3u32
-        let value = seed.wrapping_shr(4u32)
+    let mut keys: std.vec.Vec<u32> = std.vec.Vec.new()
+    let mut vals: std.vec.Vec<u32> = std.vec.Vec.new()
+    let mut seed = core.num.Wrapping.new(7u32)
+    let mut step = core.num.Wrapping.new(0u32)
+    while step.get() < 1200u32 {
+        seed = seed * core.num.Wrapping.new(1_103_515_245u32) + core.num.Wrapping.new(12_345u32)
+        let key = (seed >> 16u32).get() & 255u32
+        let op = (seed >> 8u32).get() & 3u32
+        let value = (seed >> 4u32).get()
         if op == 0u32 {
             let got = m.remove(&key)
             let gotb = b.remove(&key)
@@ -139,101 +151,53 @@ fn scr.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics ma
         scr.check_get_b(&b, &keys, &vals, key)
         core.check.eq(m.len(), keys.len())
         core.check.eq(b.len(), keys.len())
-        step = step.wrapping_add(1u32)
+        step = step + core.num.Wrapping.new(1u32)
     }
     // 反復は挿入順 (削除後も残りの相対順を保つ)。
     let mut it = m.iter()
-    let mut j = 0usize
+    let mut j = core.num.Wrapping.new(0usize)
     loop {
         match it.next() {
             Some((k, v)) => {
-                match keys.as_slice().get(j) {
-                    Some(x) => {
-                        core.check.eq(*k, *x)
-                    }
-                    None => {
-                        core.panic.panic("too many entries")
-                    }
+                match keys.as_slice().get(j.get()) {
+                    Some(x) => core.check.eq(*k, *x)
+                    None => core.panic.panic("too many entries")
                 }
-                match vals.as_slice().get(j) {
-                    Some(y) => {
-                        core.check.eq(*v, *y)
-                    }
-                    None => {
-                        core.panic.panic("too many entries")
-                    }
+                match vals.as_slice().get(j.get()) {
+                    Some(y) => core.check.eq(*v, *y)
+                    None => core.panic.panic("too many entries")
                 }
-                j = j.wrapping_add(1usize)
+                j = j + core.num.Wrapping.new(1usize)
             }
-            None => {
-                break
-            }
+            None => break
         }
     }
-    core.check.eq(j, keys.len())
+    core.check.eq(j.get(), keys.len())
     core.mem.drop(std.io.print_line("ok"))
     Ok(())
 end scr.main
 
-fn scr.check_get(m: &scr.HashMap<u32, u32, std.alloc.System>, keys: &alloc.vec.Vec<u32, std.alloc.System>, vals: &alloc.vec.Vec<u32, std.alloc.System>, key: u32) -> () uses [] panics may
-    match m.get(&key) {
-        Some(v) => {
-            match scr.model_find(keys, key) {
-                Some(i) => {
-                    match vals.as_slice().get(i) {
-                        Some(w) => {
-                            core.check.eq(*v, *w)
-                        }
-                        None => {
-                        }
-                    }
-                }
-                None => {
-                    core.panic.panic("found but absent")
-                }
+fn scr.model_find(keys: &std.vec.Vec<u32>, key: u32) -> Option<usize> uses [] panics never
+    let mut i = 0usize
+    while i < keys.len() {
+        match keys.as_slice().get(i) {
+            Some(k) => if *k == key {
+                return Some(i)
+            }
+            None => {
             }
         }
-        None => {
-            match scr.model_find(keys, key) {
-                Some(_i) => {
-                    core.panic.panic("absent but in model")
-                }
-                None => {
-                }
-            }
-        }
+        i = i + 1usize
     }
-end scr.check_get
+    None
+end scr.model_find
 
-fn scr.check_get_b(m: &scr.BtreeMap<u32, u32, std.alloc.System>, keys: &alloc.vec.Vec<u32, std.alloc.System>, vals: &alloc.vec.Vec<u32, std.alloc.System>, key: u32) -> () uses [] panics may
-    match m.get(&key) {
-        Some(v) => {
-            match scr.model_find(keys, key) {
-                Some(i) => {
-                    match vals.as_slice().get(i) {
-                        Some(w) => {
-                            core.check.eq(*v, *w)
-                        }
-                        None => {
-                        }
-                    }
-                }
-                None => {
-                    core.panic.panic("found but absent")
-                }
-            }
-        }
-        None => {
-            match scr.model_find(keys, key) {
-                Some(_i) => {
-                    core.panic.panic("absent but in model")
-                }
-                None => {
-                }
-            }
-        }
+fn scr.unwrap_alloc[T](r: Result<T, alloc.alloc.AllocError>) -> T uses [] panics may
+    match r {
+        Ok(x) => x
+        Err(_) => core.panic.panic("alloc")
     }
-end scr.check_get_b
+end scr.unwrap_alloc
 "#;
 
 struct Tmp(PathBuf);

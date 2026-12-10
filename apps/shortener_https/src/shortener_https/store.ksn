@@ -162,9 +162,9 @@ fn shortener_https.store.test_path(name: &str) -> std.string.String uses [alloc]
 end shortener_https.store.test_path
 
 fn shortener_https.store.write_all(file: &mut std.fs.File, data: &[u8]) -> Result<(), shortener_https.error.Error> uses [io.handle] panics never
-    let mut sent = 0usize
-    while sent < data.len() {
-        let rest = match data.sub(sent, data.len()) {
+    let mut sent = core.num.Saturating.new(0usize)
+    while sent.get() < data.len() {
+        let rest = match data.sub(sent.get(), data.len()) {
             Some(r) => r
             None => return Err(error.io_failed())
         }
@@ -172,7 +172,7 @@ fn shortener_https.store.write_all(file: &mut std.fs.File, data: &[u8]) -> Resul
         if n == 0usize {
             return Err(error.io_failed())
         }
-        sent = sent.saturating_add(n)
+        sent = sent + core.num.Saturating.new(n)
     }
     file.flush()?
     Ok(())

@@ -23,7 +23,7 @@ fn app.util.show[T: app.net.Describe](x: &T) -> u32 uses [] panics never pub
 end app.util.show
 
 fn app.util.total(h: &app.net.Header) -> u32 uses [] panics never pub
-    h.double().wrapping_add(h.len)
+    (core.num.Wrapping.new(h.double()) + core.num.Wrapping.new(h.len)).get()
 end app.util.total
 
 test app.util.total.test_total

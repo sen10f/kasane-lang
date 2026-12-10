@@ -19,7 +19,7 @@
 | `mutability.rs` | E3031 |
 | `effects_exact.rs` / `effects_inst.rs` / `effects_conv.rs` / `captures.rs` | E4020 E4025 / E4001 E4002 (効果の厳密・実体化ごと・変換・閉包の取り込み) |
 | `impl_sig.rs` | E1112 E1122 E2046 E4021 E4025 |
-| `type_eq.rs` / `ref_levels.rs` | E2020 E2023 E2024 E2087 (範囲のパターンの端が値の範囲の外・空) |
+| `type_eq.rs` / `ref_levels.rs` | E2020 E2023 E2024 E2087 (範囲のパターンの端が値の範囲の外・空) E2091 (Wrapping・Saturating と素の整数の混ぜ書き) E2092 (Wrapping に無い演算子・素の整数のシフト。`types.rs::wrap_chk` と共有) |
 | `exhaustive.rs` | E2021 E2052 (整数・範囲型の `match` は腕の区間の和で数える `range_cover`) |
 | `range_lit.rs` | E2086 (範囲型の `T.new` は範囲内の整数リテラルだけ) |
 | `contract_call.rs` | E4043 E4044 E4045 (契約 `pre` / `post` の義務。`panics never` の呼ぶ側の `pre`・`panics never` の関数の `post` は静的に示す義務: 前段 `arith_proof.rs::prove` / `post_proven` が支配する条件・自分の `pre` から示せたら通し、検算器 `kverify/arith.rs::unproven` (K12) が KIR の `contract` の表と支配する分岐の辺から呼ぶ直前の `pre`・各 `ret` の `post` を確かめ直す。示せなければ拒み、E4043 には `pre` の案を添える。`panics may` は実行時に確かめる: `contract_fns.rs`・`kir_lower.rs::call_def`)。書ける形・置き場は構文解析 (`contract.rs`・`program.rs::parse_contracts`) の E0074 E0075 E0076 |
@@ -32,7 +32,7 @@
 
 | 系 | コード | 出す場所 (関数) | 残る理由 |
 |---|---|---|---|
-| 型推論 | E2001 E2022 E2025〜E2029 E2044 E2045 E2049 E2053 E2054 | `types.rs` (`infer_inner`・`finish_literals`・`report_undetermined`・`check_try_err` ほか)、`infer.rs` (`annotate_int_lits`) | TAST を作るための型決めそのもの。TAST の前段なので移せない |
+| 型推論 | E2001 E2022 E2025〜E2029 E2044 E2045 E2049 E2053 E2054 E2093 (素の整数の `wrapping_*`・`saturating_*` は無い。`removed_int_method`。直しは `fixes.rs::wrapping_fix`) | `types.rs` (`infer_inner`・`finish_literals`・`report_undetermined`・`check_try_err` ほか)、`infer.rs` (`annotate_int_lits`) | TAST を作るための型決めそのもの。TAST の前段なので移せない |
 | 型の一致・境界 (旧側) | E2020 E2023 E2024 E2030 E2037 | `types.rs` | TAST の規則と二重。型決め中の報告が残る (TAST 版が主) |
 | 可変性 (旧側) | E3031 | `types.rs` (`need_mut`) | 型決め中の判断。TAST 版 `mutability.rs` と併存 |
 | ぶら下がり | E3030 | `types.rs::check_dangling` | 型の位置に依る旧い判断 |

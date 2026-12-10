@@ -6,39 +6,7 @@ use common::*;
 use std::fs;
 
 /// リンク・モジュールの説明・コード例を含む、正しいパッケージの本体。
-const DEMO: &str = "/// テスト用のモジュール。
-///
-/// カウンタは [`t.Counter`] を使う。短い名前 [`Counter`] も一意なら通る。
-
-/// カウンタ。`bump` は [`t.Counter.bump`] で増やす。
-type t.Counter pub
-    n: u32 pub
-end t.Counter
-
-/// 1 増やす。**重要**。
-///
-/// ```ksn
-/// let mut c = t.Counter {
-///     n: 0u32
-/// }
-/// core.check.eq(c.bump(), 1u32)
-/// ```
-fn t.Counter.bump(self: &mut t.Counter) -> u32 uses [] panics never pub
-    self.n = self.n.wrapping_add(1u32)
-    self.n
-end t.Counter.bump
-
-fn t.main() -> Result<(), std.io.Error> uses [] panics never
-    Ok(())
-end t.main
-
-test t.Counter.bump.test_once
-    let mut c = t.Counter {
-        n: 4u32
-    }
-    core.check.eq(c.bump(), 5u32)
-end t.Counter.bump.test_once
-";
+const DEMO: &str = "/// テスト用のモジュール。\n///\n/// カウンタは [`t.Counter`] を使う。短い名前 [`Counter`] も一意なら通る。\n\n/// カウンタ。`bump` は [`t.Counter.bump`] で増やす。\ntype t.Counter pub\n    n: u32 pub\nend t.Counter\n\n/// 1 増やす。**重要**。\n///\n/// ```ksn\n/// let mut c = t.Counter {\n///     n: 0u32\n/// }\n/// core.check.eq(c.bump(), 1u32)\n/// ```\nfn t.Counter.bump(self: &mut t.Counter) -> u32 uses [] panics never pub\n    self.n = (core.num.Wrapping.new(self.n) + core.num.Wrapping.new(1u32)).get()\n    self.n\nend t.Counter.bump\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    Ok(())\nend t.main\n\ntest t.Counter.bump.test_once\n    let mut c = t.Counter {\n        n: 4u32\n    }\n    core.check.eq(c.bump(), 5u32)\nend t.Counter.bump.test_once\n";
 
 /// 生成された `target/doc` の 1 ファイルを読む。
 fn doc_file(t: &Tmp, n: &str) -> String {

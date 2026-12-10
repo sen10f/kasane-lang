@@ -3,14 +3,6 @@ use crate::csvtool::error;
 
 const USAGE: &str = "usage: csvtool <summary|groupby|head|select|count|cols> <path> [column...]";
 
-// CSV/TSV の集計ツール。
-//   csvtool summary <path> [column...]   列ごとの件数・合計・最小・最大・平均
-//   csvtool groupby <path> <key> <val>   キーの値ごとに値の列を集計
-//   csvtool head <path> <n>              先頭 n 行
-//   csvtool select <path> <column...>    列の選択
-//   csvtool count <path>                 データ行数
-//   csvtool cols <path>                  列の一覧
-// 列は 1 基準の番号 ("2") かヘッダー名 ("amount") で指定する。
 #[uses(alloc, env::args, io::console::out, io::fs::read)]
 #[panics(never)]
 pub fn main() -> Result<(), csvtool::error::Error> {

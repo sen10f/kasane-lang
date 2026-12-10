@@ -71,25 +71,25 @@ impl Vec {
         if n < 2usize {
             return
         }
-        let mut keep = 1usize;
+        let mut keep = core::num::Wrapping::new(1usize);
         for i in core::iter::range(1usize, n) {
             let same = match self.as_slice().get(i) {
-                Some(x) => match self.as_slice().get(keep.wrapping_sub(1usize)) {
+                Some(x) => match self.as_slice().get((keep - core::num::Wrapping::new(1usize)).get()) {
                     Some(y) => x.eq(y),
                     None => false,
                 },
                 None => true,
             };
             if !same {
-                match self.as_mut_slice().swap(keep, i) {
+                match self.as_mut_slice().swap(keep.get(), i) {
                     Ok(_done) => {
                     },
                     Err(_) => return,
                 }
-                keep = keep.wrapping_add(1usize)
+                keep = keep + core::num::Wrapping::new(1usize)
             }
         }
-        self.truncate(keep)
+        self.truncate(keep.get())
     }
 
     #[uses(alloc)]
@@ -126,7 +126,9 @@ impl Vec {
         match self.buf.insert_within_cap(index, value) {
             Ok(_) => Ok(()),
             Err(back) => {
-                match self.buf.grow(self.buf.cap().wrapping_mul(2usize).wrapping_add(4usize)) {
+                let gw = core::num::Wrapping::new(self.buf.cap());
+                let grow_to = (gw * core::num::Wrapping::new(2usize) + core::num::Wrapping::new(4usize)).get();
+                match self.buf.grow(grow_to) {
                     Ok(_grown) => {
                     },
                     Err(error) => return Err(InsertError::Alloc(error)),
@@ -165,7 +167,9 @@ impl Vec {
         match self.buf.push_within_cap(value) {
             Ok(_) => Ok(()),
             Err(back) => {
-                match self.buf.grow(self.buf.cap().wrapping_mul(2usize).wrapping_add(4usize)) {
+                let gw = core::num::Wrapping::new(self.buf.cap());
+                let grow_to = (gw * core::num::Wrapping::new(2usize) + core::num::Wrapping::new(4usize)).get();
+                match self.buf.grow(grow_to) {
                     Ok(_grown) => {
                     },
                     Err(error) => return Err(error),
@@ -189,10 +193,11 @@ impl Vec {
     #[uses(alloc)]
     #[panics(never)]
     pub fn reserve<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, additional: usize) -> Result<(), alloc::alloc::AllocError> {
-        let want = self.buf.len().wrapping_add(additional);
+        let want = (core::num::Wrapping::new(self.buf.len()) + core::num::Wrapping::new(additional)).get();
         let cap = self.buf.cap();
         if want > cap {
-            let doubled = cap.wrapping_mul(2usize).wrapping_add(4usize);
+            let w164 = core::num::Wrapping::new(cap);
+            let doubled = (w164 * core::num::Wrapping::new(2usize) + core::num::Wrapping::new(4usize)).get();
             let target = if want > doubled {
                 want
             } else {

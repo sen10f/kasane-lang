@@ -9,7 +9,7 @@ pub fn fib(n: u64) -> u64 {
     if n < 2u64 {
         return n
     }
-    fib(n - 1u64).wrapping_add(fib(n - 2u64))
+    (core::num::Wrapping::new(fib(n - 1u64)) + core::num::Wrapping::new(fib(n - 2u64))).get()
 }
 
 fn main() -> Result<(), std::io::Error> {

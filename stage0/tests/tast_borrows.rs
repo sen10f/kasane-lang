@@ -169,8 +169,8 @@ fn borrow_rule_rephrasings_still_rejected() {
 
 #[test]
 fn borrow_rule_allows_copy_out_and_loop_reassign() {
-    let copy = "fn t.ok() -> u32 uses [] panics never\n    let mut x = 1u32\n    let a = &x\n    let c = *a\n    x = 2u32\n    c.wrapping_add(x)\nend t.ok\n";
-    let looped = "fn t.ok() -> u32 uses [] panics never\n    let mut x = 1u32\n    let mut r = &x\n    let mut i = 0u32\n    while i < 2u32 {\n        x = 2u32\n        r = &x\n        i = i.wrapping_add(1u32)\n    }\n    *r\nend t.ok\n";
+    let copy = "fn t.ok() -> u32 uses [] panics never\n    let mut x = 1u32\n    let a = &x\n    let c = *a\n    x = 2u32\n    (core.num.Wrapping.new(c) + core.num.Wrapping.new(x)).get()\nend t.ok\n";
+    let looped = "fn t.ok() -> u32 uses [] panics never\n    let mut x = 1u32\n    let mut r = &x\n    let mut i = core.num.Wrapping.new(0u32)\n    while i.get() < 2u32 {\n        x = 2u32\n        r = &x\n        i = i + core.num.Wrapping.new(1u32)\n    }\n    *r\nend t.ok\n";
     for (name, body) in [("copy", copy), ("loop", looped)] {
         let got = new_checker(&format!("tast_bw_ok_{}", name), &format!("{}{}", body, MAIN));
         assert!(got.is_empty(), "{}: unexpected E3010 {:?}", name, got);

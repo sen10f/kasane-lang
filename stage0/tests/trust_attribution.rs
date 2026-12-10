@@ -52,7 +52,7 @@ const DEP_TOML: &str = "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition 
 const DEP_RAW: &str = "extern dep.raw.getpid() -> i32 uses [] panics never link \"c:getpid\"\n\n\
 fn dep.raw.pid() -> i32 uses [] panics never pub\n    unsafe \"pid\" \"call libc\" {\n        dep.raw.getpid()\n    }\nend dep.raw.pid\n";
 const DEP_SRC: &str = "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n\n\
-fn dep.twice(x: u32) -> u32 uses [] panics never pub\n    dep.one().wrapping_add(x)\nend dep.twice\n";
+fn dep.twice(x: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(dep.one()) + core.num.Wrapping.new(x)).get()\nend dep.twice\n";
 const MAIN: &str = "fn a.main() -> () uses [] panics never\n    core.mem.drop(dep.raw.pid())\n    core.mem.drop(dep.twice(1u32))\nend a.main\n";
 
 /// 依存の unsafe の面を根の `[trusted]` で承認した 2 パッケージ。`ksn check` が示す承認の行をそのまま書く (人が承認する操作の代わり)。

@@ -202,34 +202,7 @@ fn identity(e: &TExpr) -> Option<String> {
     }
     let (recv, name, args) = parts(e)?;
     match (name, args.len()) {
-        ("wrapping_shl" | "wrapping_shr" | "shl" | "shr", 1) if int_lit(&args[0]) == Some(0) => Some(format!("[call0] `.{name}(0)` changes nothing: remove the call")),
-        ("wrapping_neg", 0) => {
-            if let Recv::Inner(i) = &recv {
-                if let Some((_, "wrapping_neg", a)) = parts(i) {
-                    if a.is_empty() {
-                        return Some("[neg2] `.wrapping_neg().wrapping_neg()` changes nothing: remove both calls".into());
-                    }
-                }
-            }
-            None
-        }
-        ("wrapping_sub" | "wrapping_add", 1) => {
-            if let (Recv::Inner(i), Some(c)) = (&recv, lit_text(&args[0])) {
-                if let Some((_, other, a)) = parts(i) {
-                    if a.len() == 1 && lit_text(&a[0]) == Some(c) && ((name == "wrapping_sub" && other == "wrapping_add") || (name == "wrapping_add" && other == "wrapping_sub")) {
-                        return Some("[addsub] `.wrapping_add(c).wrapping_sub(c)` changes nothing: remove both calls".into());
-                    }
-                }
-            }
-            if name == "wrapping_sub" {
-                if let (Some(k), Some(a)) = (recv_key(&recv), path_key(&args[0])) {
-                    if k == a {
-                        return Some(format!("[subself:{}] `x.wrapping_sub(x)` is `0`: write the literal", e.ty.show()));
-                    }
-                }
-            }
-            None
-        }
+        ("shl" | "shr", 1) if int_lit(&args[0]) == Some(0) => Some(format!("[call0] `.{name}(0)` changes nothing: remove the call")),
         ("max" | "min", 1) => {
             let (k, a) = (recv_key(&recv)?, path_key(&args[0])?);
             (k == a).then(|| format!("[maxmin] `x.{name}(x)` is `x`"))
@@ -481,7 +454,7 @@ fn shapes(p: &Program, lin_params: &[String], e: &TExpr, found: &mut Vec<(usize,
                     continue;
                 }
                 let Some(TStmt::Assign { place, value }) = bs.last() else { continue };
-                let step = matches!(&value.kind, TKind::Call { callee, args } if matches!(&callee.kind, TKind::Path(q) if q.len() == 2 && q[0] == i && q[1] == "wrapping_add") && args.len() == 1 && int_lit(&args[0]) == Some(1));
+                let step = matches!(&value.kind, TKind::Binary { op, lhs, rhs } if op == "+" && path_is(lhs, &[i]) && int_lit(rhs) == Some(1));
                 if !path_is(place, &[i]) || !step {
                     continue;
                 }
@@ -840,13 +813,6 @@ pub fn check(p: &Program, user: &[usize], tast: &Tast) -> Vec<Diag> {
                 }
                 if let Some(Callee::Def(d)) = &e.res {
                     let n = p.defs[*d].name.as_str();
-                    let last = n.rsplit('.').next().unwrap_or("");
-                    if args.len() == 1 && n.starts_with("core.num.") {
-                        let v = int_lit(&args[0]);
-                        if matches!((last, v), ("wrapping_add" | "wrapping_sub", Some(0)) | ("wrapping_mul", Some(1))) {
-                            found.push((e.line, 0, "E2062", format!("`.{last}(..)` with this literal changes nothing: remove the call")));
-                        }
-                    }
                     if n == "core.bool.bool.then_some" {
                         found.push((e.line, 0, "E2063", "`then_some` is removed: write `if c { Some(v) } else { None }`".into()));
                     }

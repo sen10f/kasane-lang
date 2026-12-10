@@ -129,50 +129,7 @@ fn kir_tuple_eq_matches_tree_walker() {
 fn kir_array_literal_of_aggregates_matches_tree_walker() {
     // 所有物を持たない集成体 (列挙型・構造体) の配列リテラルを `for` で回す。木走査と値が一致し (`--run` / `--native`)、
     // 要素が `String` のときは、移動と解放を伴うので理由付きで止める。
-    let src = "type t.P derive [Clone] pub
-    x: i32
-end t.P
-
-enum t.Shape derive [Clone] pub
-    Circle(i32)
-    Rect {
-        w: i32
-        h: i32
-    }
-    Unit
-end t.Shape
-
-fn t.shapes() -> i32 uses [] panics never
-    let a = t.Shape.Circle(3i32)
-    let b = t.Shape.Rect { w: 4i32, h: 6i32 }
-    let c = t.Shape.Unit
-    let mut sum = 0i32
-    for s in [a, b, c] {
-        sum = sum.wrapping_add(match s {
-            t.Shape.Circle(r) => r.wrapping_mul(2i32)
-            t.Shape.Rect { w: w, h: h } => w.wrapping_mul(h)
-            t.Shape.Unit => 0i32
-        })
-    }
-    sum
-end t.shapes
-
-fn t.pts() -> i32 uses [] panics never
-    let a = t.P { x: 3i32 }
-    let b = t.P { x: 4i32 }
-    let mut sum = 0i32
-    for p in [a, b] {
-        sum = sum.wrapping_add(p.x)
-    }
-    sum
-end t.pts
-
-fn t.main() -> Result<(), std.io.Error> uses [] panics may
-    core.check.eq(t.shapes(), 30i32)
-    core.check.eq(t.pts(), 7i32)
-    Ok(())
-end t.main
-";
+    let src = "type t.P derive [Clone] pub\n    x: i32\nend t.P\n\nenum t.Shape derive [Clone] pub\n    Circle(i32)\n    Rect {\n        w: i32\n        h: i32\n    }\n    Unit\nend t.Shape\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics may\n    core.check.eq(t.shapes(), 30i32)\n    core.check.eq(t.pts(), 7i32)\n    Ok(())\nend t.main\n\nfn t.pts() -> i32 uses [] panics never\n    let a = t.P {\n        x: 3i32\n    }\n    let b = t.P {\n        x: 4i32\n    }\n    let mut sum = core.num.Wrapping.new(0i32)\n    for p in [a, b] {\n        sum = sum + core.num.Wrapping.new(p.x)\n    }\n    sum.get()\nend t.pts\n\nfn t.shapes() -> i32 uses [] panics never\n    let a = t.Shape.Circle(3i32)\n    let b = t.Shape.Rect {\n        w: 4i32\n        h: 6i32\n    }\n    let c = t.Shape.Unit\n    let mut sum = 0i32\n    for s in [a, b, c] {\n        sum = (core.num.Wrapping.new(sum) + core.num.Wrapping.new(match s {\n            t.Shape.Circle(r) => (core.num.Wrapping.new(r) * core.num.Wrapping.new(2i32)).get()\n            t.Shape.Rect { w: w, h: h } => (core.num.Wrapping.new(w) * core.num.Wrapping.new(h)).get()\n            t.Shape.Unit => 0i32\n        })).get()\n    }\n    sum\nend t.shapes\n";
     let t = Tmp::new("kir_arr_agg", src);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0), "tree-walker\n{}", text(&o.stderr));
@@ -182,20 +139,7 @@ end t.main
         assert_eq!(text(&k.stdout).trim(), want, "kir value of {}", f);
     }
     // 所有物の要素 (`String`) は理由付きで未対応。
-    let owned = "fn t.own() -> usize uses [] panics never
-    let s = alloc.string.String.new(std.alloc.SYSTEM)
-    let mut n = 0usize
-    for x in [s] {
-        n = n.wrapping_add(x.len())
-    }
-    n
-end t.own
-
-fn t.main() -> Result<(), std.io.Error> uses [] panics may
-    core.check.eq(t.own(), 0usize)
-    Ok(())
-end t.main
-";
+    let owned = "fn t.main() -> Result<(), std.io.Error> uses [] panics may\n    core.check.eq(t.own(), 0usize)\n    Ok(())\nend t.main\n\nfn t.own() -> usize uses [] panics never\n    let s = std.string.String.new()\n    let mut n = core.num.Wrapping.new(0usize)\n    for x in [s] {\n        n = n + core.num.Wrapping.new(x.len())\n    }\n    n.get()\nend t.own\n";
     let t2 = Tmp::new("kir_arr_owned", owned);
     let k = run(&["kir", "t.own"], &t2.0);
     let msg = format!("{}{}", text(&k.stdout), text(&k.stderr));
@@ -223,19 +167,7 @@ fn kir_btree_map_matches_tree_walker() {
     core.check.eq(m.is_empty(), false)
     true"),
         // 負のキーと、ソートの順 (先頭・末尾・中ほどの削除)
-        ("t.bt_neg", "    let mut m = alloc.collections.BtreeMap.new(std.alloc.SYSTEM)
-    for k in [5i32, -3i32, 9i32, 0i32, -10i32, 7i32] {
-        core.mem.drop(m.insert(k, k.wrapping_mul(2i32)))
-    }
-    core.check.eq(m.get(&-3i32), Some(&-6i32))
-    core.check.eq(m.get(&4i32), None)
-    core.check.eq(m.remove(&5i32), Some(10i32))
-    core.check.eq(m.remove(&5i32), None)
-    core.check.eq(m.remove(&-10i32), Some(-20i32))
-    core.check.eq(m.remove(&9i32), Some(18i32))
-    core.check.eq(m.len(), 3usize)
-    core.check.eq(m.get(&7i32), Some(&14i32))
-    true"),
+        ("t.bt_neg", "    let mut m = alloc.collections.BtreeMap.new(std.alloc.SYSTEM)\n    for k in [5i32, -3i32, 9i32, 0i32, -10i32, 7i32] {\n        core.mem.drop(m.insert(k, (core.num.Wrapping.new(k) * core.num.Wrapping.new(2i32)).get()))\n    }\n    core.check.eq(m.get(&-3i32), Some(&-6i32))\n    core.check.eq(m.get(&4i32), None)\n    core.check.eq(m.remove(&5i32), Some(10i32))\n    core.check.eq(m.remove(&5i32), None)\n    core.check.eq(m.remove(&-10i32), Some(-20i32))\n    core.check.eq(m.remove(&9i32), Some(18i32))\n    core.check.eq(m.len(), 3usize)\n    core.check.eq(m.get(&7i32), Some(&14i32))\n    true"),
         // 容量を何度も広げる (降順に 40 個入れる)、偶数の削除、先頭の削除
         ("t.bt_grow", "    let mut m = alloc.collections.BtreeMap.new(std.alloc.SYSTEM)
     for k in core.iter.range(1i64, 41i64) {
@@ -674,8 +606,8 @@ end t.Sh
 
 fn t.area(s: t.Sh) -> i64 uses [] panics never
     match s {
-        t.Sh.Circle(r) => r.wrapping_mul(3i64)
-        t.Sh.Rect { w: w, h: h } => w.wrapping_mul(h)
+        t.Sh.Circle(r) => (core.num.Wrapping.new(r) * core.num.Wrapping.new(3i64)).get()
+        t.Sh.Rect { w: w, h: h } => (core.num.Wrapping.new(w) * core.num.Wrapping.new(h)).get()
         t.Sh.Tag { on: b, n: n } => {
             if b {
                 n
@@ -688,7 +620,8 @@ fn t.area(s: t.Sh) -> i64 uses [] panics never
 end t.area
 
 fn t.area_of(c: i64) -> i64 uses [] panics never
-    t.area(t.Sh.Rect { w: c, h: 2i64 }).wrapping_add(t.area(t.Sh.Tag { on: true, n: c }))
+    let v35 = core.num.Wrapping.new(t.area(t.Sh.Rect { w: c, h: 2i64 }))
+    (v35 + core.num.Wrapping.new(t.area(t.Sh.Tag { on: true, n: c }))).get()
 end t.area_of
 
 fn t.arm(s: t.Sh) -> i64 uses [] panics never
@@ -713,13 +646,13 @@ fn t.arm(s: t.Sh) -> i64 uses [] panics never
         t.Sh.Circle(_) => cur
         t.Sh.Rect { w: _, h: _ } => cur
         t.Sh.Tag { on: _, n: _ } => cur
-        t.Sh.Empty => cur.wrapping_add(100i64)
+        t.Sh.Empty => (core.num.Wrapping.new(cur) + core.num.Wrapping.new(100i64)).get()
     }
 end t.arm
 
 fn t.box_n(bx: t.Box) -> i64 uses [] panics never
     if bx.ok {
-        bx.n.wrapping_add(10i64)
+        (core.num.Wrapping.new(bx.n) + core.num.Wrapping.new(10i64)).get()
     } else {
         bx.n
     }
@@ -728,7 +661,7 @@ end t.box_n
 fn t.first(pr: (i32, bool)) -> i32 uses [] panics never
     match pr {
         (x, true) => x
-        (_x, false) => 0i32
+        (_, false) => 0i32
     }
 end t.first
 
@@ -759,8 +692,15 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics may
 end t.main
 
 fn t.mk_box(a: i32, b: i32, f: bool) -> t.Box uses [] panics never
-    let p = t.Pt { x: a, y: b }
-    t.Box { p: p, ok: f, n: 5i64 }
+    let p = t.Pt {
+        x: a
+        y: b
+    }
+    t.Box {
+        p: p
+        ok: f
+        n: 5i64
+    }
 end t.mk_box
 
 fn t.pair(a: i32) -> (i32, bool) uses [] panics never
@@ -777,7 +717,8 @@ fn t.pick(s: t.Sh) -> t.Sh uses [] panics never
 end t.pick
 
 fn t.px(bx: t.Box) -> i32 uses [] panics never
-    bx.p.x.wrapping_mul(1000i32).wrapping_add(bx.p.y)
+    let v124 = core.num.Wrapping.new(bx.p.x)
+    (v124 * core.num.Wrapping.new(1000i32) + core.num.Wrapping.new(bx.p.y)).get()
 end t.px
 
 fn t.run_arm(c: i64) -> i64 uses [] panics never
@@ -818,14 +759,18 @@ fn t.tup(a: i32) -> i32 uses [] panics never
 end t.tup
 
 fn t.walk(n: i32) -> i32 uses [] panics never
-    let mut acc = t.Pt { x: 0i32, y: 0i32 }
+    let mut acc = t.Pt {
+        x: 0i32
+        y: 0i32
+    }
     let mut i = 0i32
     while i < n {
-        acc.x = acc.x.wrapping_add(i)
-        acc.y = acc.y.wrapping_add(1i32)
+        acc.x = (core.num.Wrapping.new(acc.x) + core.num.Wrapping.new(i)).get()
+        acc.y = (core.num.Wrapping.new(acc.y) + core.num.Wrapping.new(1i32)).get()
         i = i + 1i32
     }
-    acc.x.wrapping_mul(100i32).wrapping_add(acc.y)
+    let v172 = core.num.Wrapping.new(acc.x)
+    (v172 * core.num.Wrapping.new(100i32) + core.num.Wrapping.new(acc.y)).get()
 end t.walk
 "#;
 
@@ -861,123 +806,7 @@ fn kir_agg_values_match_tree_walker() {
 // ---- KIR の数値 (浮動小数・128 ビット・ビット演算・シフト・数値のメソッド・変換): kir_scalar_* ----
 
 /// 数値の関数の試験用の定義。名前の順に並べる (E0020)。`t.main` は呼び出し側が最後に付ける。
-const SCALAR_FNS: &str = "fn t.a_band(a: u32, b: u32) -> u32 uses [] panics never
-    a & b
-end t.a_band
-
-fn t.a_big() -> i128 uses [] panics never
-    let a = 170141183460469231731687303715884105727i128
-    a.wrapping_add(1i128)
-end t.a_big
-
-fn t.a_bnot8(a: u8) -> u8 uses [] panics never
-    !a
-end t.a_bnot8
-
-fn t.a_bnoti(a: i32) -> i32 uses [] panics never
-    !a
-end t.a_bnoti
-
-fn t.a_cnt(a: u32) -> u32 uses [] panics never
-    a.count_ones()
-end t.a_cnt
-
-fn t.a_conv1() -> i64 uses [] panics never
-    i64.from_i8(-5i8)
-end t.a_conv1
-
-fn t.a_conv2() -> f64 uses [] panics never
-    f64.from_i32_nearest(7i32)
-end t.a_conv2
-
-fn t.a_conv3() -> u64 uses [] panics never
-    f64.from_bits(4607182418800017408u64).to_bits()
-end t.a_conv3
-
-fn t.a_conv4() -> u32 uses [] panics never
-    0.1f64.nearest_to_f32().to_bits()
-end t.a_conv4
-
-fn t.a_f32trig() -> u32 uses [] panics never
-    let x = 0.7f32
-    (x.sin() + x.exp() * x).to_bits()
-end t.a_f32trig
-
-fn t.a_fl1() -> f64 uses [] panics never
-    let a = 9.0f64
-    let b = a.sqrt()
-    let c = b * 2.0 + 1.5
-    c.floor()
-end t.a_fl1
-
-fn t.a_fromu128() -> f64 uses [] panics never
-    f64.from_u128_nearest(0u128.wrapping_sub(1u128))
-end t.a_fromu128
-
-fn t.a_lz(a: u16) -> u32 uses [] panics never
-    a.leading_zeros()
-end t.a_lz
-
-fn t.a_max(a: i64, b: i64) -> i64 uses [] panics never
-    a.max(b)
-end t.a_max
-
-fn t.a_nan() -> bool uses [] panics never
-    let n = 0.0f64 / 0.0f64
-    n == n
-end t.a_nan
-
-fn t.a_sat(a: u8, b: u8) -> u8 uses [] panics never
-    a.saturating_add(b)
-end t.a_sat
-
-fn t.a_satadd128() -> i128 uses [] panics never
-    let a = -170141183460469231731687303715884105727i128
-    a.saturating_add(-10i128)
-end t.a_satadd128
-
-fn t.a_satneg(a: i8) -> i8 uses [] panics never
-    a.saturating_neg()
-end t.a_satneg
-
-fn t.a_satneg128() -> i128 uses [] panics never
-    let a = -170141183460469231731687303715884105727i128
-    a.saturating_sub(10i128)
-end t.a_satneg128
-
-fn t.a_shl8(a: u8, n: u32) -> u8 uses [] panics never
-    a.wrapping_shl(n)
-end t.a_shl8
-
-fn t.a_shri8(a: i8, n: u32) -> i8 uses [] panics never
-    a.wrapping_shr(n)
-end t.a_shri8
-
-fn t.a_trig() -> u64 uses [] panics never
-    let x = 0.7f64
-    (x.sin() + x.cos() * x.tan() + x.exp() + x.ln() + x.atan2(0.3f64) + x.powi(5i32)).to_bits()
-end t.a_trig
-
-fn t.a_tz(a: i32) -> u32 uses [] panics never
-    a.trailing_zeros()
-end t.a_tz
-
-fn t.a_ucmp() -> bool uses [] panics never
-    t.a_umax() > 1u128
-end t.a_ucmp
-
-fn t.a_umax() -> u128 uses [] panics never
-    0u128.wrapping_sub(1u128)
-end t.a_umax
-
-fn t.a_wneg(a: u8) -> u8 uses [] panics never
-    a.wrapping_neg()
-end t.a_wneg
-
-fn t.a_wshr64(a: u64, n: u32) -> u64 uses [] panics never
-    a.wrapping_shr(n)
-end t.a_wshr64
-";
+const SCALAR_FNS: &str = "fn t.a_band(a: u32, b: u32) -> u32 uses [] panics never\n    a & b\nend t.a_band\n\nfn t.a_big() -> i128 uses [] panics never\n    let a = 170_141_183_460_469_231_731_687_303_715_884_105_727i128\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(1i128)).get()\nend t.a_big\n\nfn t.a_bnot8(a: u8) -> u8 uses [] panics never\n    !a\nend t.a_bnot8\n\nfn t.a_bnoti(a: i32) -> i32 uses [] panics never\n    !a\nend t.a_bnoti\n\nfn t.a_cnt(a: u32) -> u32 uses [] panics never\n    a.count_ones()\nend t.a_cnt\n\nfn t.a_conv1() -> i64 uses [] panics never\n    i64.from_i8(-5i8)\nend t.a_conv1\n\nfn t.a_conv2() -> f64 uses [] panics never\n    f64.from_i32_nearest(7i32)\nend t.a_conv2\n\nfn t.a_conv3() -> u64 uses [] panics never\n    f64.from_bits(4_607_182_418_800_017_408u64).to_bits()\nend t.a_conv3\n\nfn t.a_conv4() -> u32 uses [] panics never\n    0.1f64.nearest_to_f32().to_bits()\nend t.a_conv4\n\nfn t.a_f32trig() -> u32 uses [] panics never\n    let x = 0.7f32\n    (x.sin() + x.exp() * x).to_bits()\nend t.a_f32trig\n\nfn t.a_fl1() -> f64 uses [] panics never\n    let a = 9.0f64\n    let b = a.sqrt()\n    let c = b * 2.0 + 1.5\n    c.floor()\nend t.a_fl1\n\nfn t.a_fromu128() -> f64 uses [] panics never\n    f64.from_u128_nearest((core.num.Wrapping.new(0u128) - core.num.Wrapping.new(1u128)).get())\nend t.a_fromu128\n\nfn t.a_lz(a: u16) -> u32 uses [] panics never\n    a.leading_zeros()\nend t.a_lz\n\nfn t.a_max(a: i64, b: i64) -> i64 uses [] panics never\n    a.max(b)\nend t.a_max\n\nfn t.a_nan() -> bool uses [] panics never\n    let n = 0.0f64 / 0.0f64\n    n == n\nend t.a_nan\n\nfn t.a_sat(a: u8, b: u8) -> u8 uses [] panics never\n    (core.num.Saturating.new(a) + core.num.Saturating.new(b)).get()\nend t.a_sat\n\nfn t.a_satadd128() -> i128 uses [] panics never\n    let a = -170_141_183_460_469_231_731_687_303_715_884_105_727i128\n    (core.num.Saturating.new(a) + core.num.Saturating.new(-10i128)).get()\nend t.a_satadd128\n\nfn t.a_satneg(a: i8) -> i8 uses [] panics never\n    (core.num.Saturating.new(0i8) - core.num.Saturating.new(a)).get()\nend t.a_satneg\n\nfn t.a_satneg128() -> i128 uses [] panics never\n    let a = -170_141_183_460_469_231_731_687_303_715_884_105_727i128\n    (core.num.Saturating.new(a) - core.num.Saturating.new(10i128)).get()\nend t.a_satneg128\n\nfn t.a_shl8(a: u8, n: u32) -> u8 uses [] panics never\n    (core.num.Wrapping.new(a) << n).get()\nend t.a_shl8\n\nfn t.a_shri8(a: i8, n: u32) -> i8 uses [] panics never\n    (core.num.Wrapping.new(a) >> n).get()\nend t.a_shri8\n\nfn t.a_trig() -> u64 uses [] panics never\n    let x = 0.7f64\n    (x.sin() + x.cos() * x.tan() + x.exp() + x.ln() + x.atan2(0.3f64) + x.powi(5i32)).to_bits()\nend t.a_trig\n\nfn t.a_tz(a: i32) -> u32 uses [] panics never\n    a.trailing_zeros()\nend t.a_tz\n\nfn t.a_ucmp() -> bool uses [] panics never\n    t.a_umax() > 1u128\nend t.a_ucmp\n\nfn t.a_umax() -> u128 uses [] panics never\n    (core.num.Wrapping.new(0u128) - core.num.Wrapping.new(1u128)).get()\nend t.a_umax\n\nfn t.a_wneg(a: u8) -> u8 uses [] panics never\n    (-core.num.Wrapping.new(a)).get()\nend t.a_wneg\n\nfn t.a_wshr64(a: u64, n: u32) -> u64 uses [] panics never\n    (core.num.Wrapping.new(a) >> n).get()\nend t.a_wshr64\n";
 
 /// `SCALAR_FNS` に `main` (本体 `body`) を付けたパッケージを作る。
 fn scalar_pkg(name: &str, body: &str) -> Tmp {
@@ -1042,164 +871,7 @@ fn kir_const_str_match_tree_walker() {
 // ---- 参照 (設計_KIR.md 段階 1: `&T` / `&mut T`、`*r`、`*r = v`。kir_lower_refs.rs) ----
 
 /// 参照を使う関数と、整数の引数だけで呼べる包み (`t.w_*`)。`t.main` は含まない。
-const REFS_FNS: &str = "fn t.bump(p: &mut i32) -> () uses [] panics may
-    *p = *p + 1i32
-end t.bump
-
-fn t.twice(n: i32) -> i32 uses [] panics may
-    let mut a = n
-    t.bump(&mut a)
-    t.bump(&mut a)
-    a
-end t.twice
-
-fn t.peek(r: &i32) -> i32 uses [] panics never
-    *r
-end t.peek
-
-fn t.peek_mut(a: &mut i32) -> i32 uses [] panics never
-    t.peek(a)
-end t.peek_mut
-
-fn t.sum2(a: &i32, b: &i32) -> i32 uses [] panics may
-    *a + *b
-end t.sum2
-
-fn t.swap(a: &mut i32, b: &mut i32) -> () uses [] panics never
-    let tmp = *a
-    *a = *b
-    *b = tmp
-end t.swap
-
-fn t.pick['a](a: &'a i32, b: &'a i32, first: bool) -> &'a i32 uses [] panics never
-    if first {
-        a
-    } else {
-        b
-    }
-end t.pick
-
-fn t.temp() -> i32 uses [] panics may
-    let r = &(3i32 + 4i32)
-    *r * 2i32
-end t.temp
-
-fn t.loop_bump(n: i32) -> i32 uses [] panics may
-    let mut total = 0i32
-    let mut i = 0i32
-    while i < n {
-        t.bump(&mut total)
-        i = i + 1i32
-    }
-    total
-end t.loop_bump
-
-fn t.bump_w(p: &mut i32) -> () uses [] panics never
-    let s = (*p).wrapping_add(1i32)
-    *p = s
-end t.bump_w
-
-fn t.down(p: &mut i32, n: i32) -> () uses [] panics never stack 128
-    if n > 0i32 {
-        t.bump_w(p)
-        t.down(p, n - 1i32)
-    }
-end t.down
-
-fn t.assign_branch(n: i32) -> i32 uses [] panics may
-    let mut x = 0i32
-    if n > 0i32 {
-        x = n
-    } else {
-        x = 0i32 - n
-    }
-    let r = &mut x
-    *r = *r * 10i32
-    x
-end t.assign_branch
-
-fn t.wrap_ref(v: u8) -> u8 uses [] panics never
-    let mut w = v
-    let s = w.wrapping_add(200u8)
-    let r = &mut w
-    *r = s
-    w
-end t.wrap_ref
-
-fn t.bump8(p: &mut u8) -> () uses [] panics may
-    *p = *p + 100u8
-end t.bump8
-
-fn t.overflow_via_ref(v: u8) -> u8 uses [] panics may
-    let mut w = v
-    t.bump8(&mut w)
-    w
-end t.overflow_via_ref
-
-fn t.reborrow_read(r: &mut i32) -> i32 uses [] panics never
-    let s: &i32 = &*r
-    *s
-end t.reborrow_read
-
-fn t.early(n: i32) -> i32 uses [] panics may
-    let mut total = 0i32
-    let mut i = 0i32
-    while true {
-        if i > n {
-            break
-        }
-        total = total + i
-        let v = t.peek(&total)
-        if v > 100i32 {
-            return v
-        }
-        i = i + 1i32
-    }
-    total
-end t.early
-
-fn t.mixed(n: i32) -> i32 uses [] panics may
-    let mut acc = 1i32
-    let r = &mut acc
-    let mut k = 0i32
-    while k < n {
-        *r = *r + 2i32
-        k = k + 1i32
-    }
-    acc = acc + 1i32
-    t.peek(&acc) + t.reborrow_read(&mut acc)
-end t.mixed
-
-fn t.w_swap(a: i32, b: i32) -> i32 uses [] panics never
-    let mut x = a
-    let mut y = b
-    t.swap(&mut x, &mut y)
-    x.wrapping_mul(10i32).wrapping_add(y)
-end t.w_swap
-
-fn t.w_pick(a: i32, b: i32, first: bool) -> i32 uses [] panics never
-    let x = a
-    let y = b
-    *t.pick(&x, &y, first)
-end t.w_pick
-
-fn t.w_peek(n: i32) -> i32 uses [] panics never
-    let mut x = n
-    t.peek_mut(&mut x)
-end t.w_peek
-
-fn t.w_down(n: i32) -> i32 uses [] panics never
-    let mut d = 0i32
-    t.down(&mut d, n)
-    d
-end t.w_down
-
-fn t.w_sum(a: i32, b: i32) -> i32 uses [] panics may
-    let x = a
-    let y = b
-    t.sum2(&x, &y)
-end t.w_sum
-";
+const REFS_FNS: &str = "fn t.assign_branch(n: i32) -> i32 uses [] panics may\n    let mut x = 0i32\n    if n > 0i32 {\n        x = n\n    } else {\n        x = 0i32 - n\n    }\n    let r = &mut x\n    *r = *r * 10i32\n    x\nend t.assign_branch\n\nfn t.bump(p: &mut i32) -> () uses [] panics may\n    *p = *p + 1i32\nend t.bump\n\nfn t.bump8(p: &mut u8) -> () uses [] panics may\n    *p = *p + 100u8\nend t.bump8\n\nfn t.bump_w(p: &mut i32) -> () uses [] panics never\n    let s = (core.num.Wrapping.new(*p) + core.num.Wrapping.new(1i32)).get()\n    *p = s\nend t.bump_w\n\nfn t.down(p: &mut i32, n: i32) -> () uses [] panics never stack 128\n    if n > 0i32 {\n        t.bump_w(p)\n        t.down(p, n - 1i32)\n    }\nend t.down\n\nfn t.early(n: i32) -> i32 uses [] panics may\n    let mut total = 0i32\n    let mut i = 0i32\n    loop {\n        if i > n {\n            break\n        }\n        total = total + i\n        let v = t.peek(&total)\n        if v > 100i32 {\n            return v\n        }\n        i = i + 1i32\n    }\n    total\nend t.early\n\nfn t.loop_bump(n: i32) -> i32 uses [] panics may\n    let mut total = 0i32\n    let mut i = 0i32\n    while i < n {\n        t.bump(&mut total)\n        i = i + 1i32\n    }\n    total\nend t.loop_bump\n\nfn t.mixed(n: i32) -> i32 uses [] panics may\n    let mut acc = 1i32\n    let r = &mut acc\n    let mut k = 0i32\n    while k < n {\n        *r = *r + 2i32\n        k = k + 1i32\n    }\n    acc = acc + 1i32\n    t.peek(&acc) + t.reborrow_read(&mut acc)\nend t.mixed\n\nfn t.overflow_via_ref(v: u8) -> u8 uses [] panics may\n    let mut w = v\n    t.bump8(&mut w)\n    w\nend t.overflow_via_ref\n\nfn t.peek(r: &i32) -> i32 uses [] panics never\n    *r\nend t.peek\n\nfn t.peek_mut(a: &mut i32) -> i32 uses [] panics never\n    t.peek(a)\nend t.peek_mut\n\nfn t.pick['a](a: &'a i32, b: &'a i32, first: bool) -> &'a i32 uses [] panics never\n    if first {\n        a\n    } else {\n        b\n    }\nend t.pick\n\nfn t.reborrow_read(r: &mut i32) -> i32 uses [] panics never\n    let s: &i32 = &*r\n    *s\nend t.reborrow_read\n\nfn t.sum2(a: &i32, b: &i32) -> i32 uses [] panics may\n    *a + *b\nend t.sum2\n\nfn t.swap(a: &mut i32, b: &mut i32) -> () uses [] panics never\n    let tmp = *a\n    *a = *b\n    *b = tmp\nend t.swap\n\nfn t.temp() -> i32 uses [] panics may\n    let r = &(3i32 + 4i32)\n    *r * 2i32\nend t.temp\n\nfn t.twice(n: i32) -> i32 uses [] panics may\n    let mut a = n\n    t.bump(&mut a)\n    t.bump(&mut a)\n    a\nend t.twice\n\nfn t.w_down(n: i32) -> i32 uses [] panics never\n    let mut d = 0i32\n    t.down(&mut d, n)\n    d\nend t.w_down\n\nfn t.w_peek(n: i32) -> i32 uses [] panics never\n    let mut x = n\n    t.peek_mut(&mut x)\nend t.w_peek\n\nfn t.w_pick(a: i32, b: i32, first: bool) -> i32 uses [] panics never\n    let x = a\n    let y = b\n    *t.pick(&x, &y, first)\nend t.w_pick\n\nfn t.w_sum(a: i32, b: i32) -> i32 uses [] panics may\n    let x = a\n    let y = b\n    t.sum2(&x, &y)\nend t.w_sum\n\nfn t.w_swap(a: i32, b: i32) -> i32 uses [] panics never\n    let mut x = a\n    let mut y = b\n    t.swap(&mut x, &mut y)\n    (core.num.Wrapping.new(x) * core.num.Wrapping.new(10i32) + core.num.Wrapping.new(y)).get()\nend t.w_swap\n\nfn t.wrap_ref(v: u8) -> u8 uses [] panics never\n    let mut w = v\n    let s = (core.num.Wrapping.new(w) + core.num.Wrapping.new(200u8)).get()\n    let r = &mut w\n    *r = s\n    w\nend t.wrap_ref\n";
 
 /// 参照を使う関数の包みのパッケージを作る。
 fn refs_pkg(name: &str, main_body: &str) -> Tmp {
@@ -1408,7 +1080,7 @@ fn kir_scalar_floats_and_wide_ints_match_tree_walker() {
         ("t.a_conv1", "t.a_conv1()", "-5i64", "-5"),
         ("t.a_fromu128", "t.a_fromu128()", "3.402823669209385e38f64", "340282366920938500000000000000000000000"),
         ("t.a_big", "t.a_big()", "-170141183460469231731687303715884105728i128", "-170141183460469231731687303715884105728"),
-        ("t.a_umax", "t.a_umax().wrapping_add(2u128)", "1u128", "340282366920938463463374607431768211455"),
+        ("t.a_umax", "(core.num.Wrapping.new(t.a_umax()) + core.num.Wrapping.new(2u128)).get()", "1u128", "340282366920938463463374607431768211455"),
         ("t.a_ucmp", "t.a_ucmp()", "true", "true"),
         ("t.a_satadd128", "t.a_satadd128()", "-170141183460469231731687303715884105728i128", "-170141183460469231731687303715884105728"),
         ("t.a_satneg128", "t.a_satneg128()", "-170141183460469231731687303715884105728i128", "-170141183460469231731687303715884105728"),
@@ -1554,18 +1226,18 @@ fn t.q11() -> u32 uses [] panics never
 end t.q11
 
 fn t.q12() -> i128 uses [] panics never
-    let a = -170141183460469231731687303715884105727i128
-    a.wrapping_neg()
+    let a = -170_141_183_460_469_231_731_687_303_715_884_105_727i128
+    (-core.num.Wrapping.new(a)).get()
 end t.q12
 
 fn t.q13() -> u128 uses [] panics never
     let a = 0u128
-    (!a).wrapping_add(2u128)
+    (core.num.Wrapping.new(!a) + core.num.Wrapping.new(2u128)).get()
 end t.q13
 
 fn t.q14() -> u32 uses [] panics never
     let a = -1i8
-    a.leading_zeros().wrapping_add((-1i128).count_ones())
+    (core.num.Wrapping.new(a.leading_zeros()) + core.num.Wrapping.new(-1i128.count_ones())).get()
 end t.q14
 
 fn t.q15() -> u32 uses [] panics never
@@ -1575,17 +1247,17 @@ end t.q15
 
 fn t.q16() -> i128 uses [] panics never
     let a = -256i128
-    a.wrapping_shr(4u32)
+    (core.num.Wrapping.new(a) >> 4u32).get()
 end t.q16
 
 fn t.q17() -> u128 uses [] panics never
-    let a = 0u128.wrapping_sub(1u128)
-    let b = a.wrapping_shr(1u32)
+    let a = (core.num.Wrapping.new(0u128) - core.num.Wrapping.new(1u128)).get()
+    let b = (core.num.Wrapping.new(a) >> 1u32).get()
     b.min(a)
 end t.q17
 
 fn t.q18() -> i64 uses [] panics never
-    i64.from_u32(4000000000u32)
+    i64.from_u32(4_000_000_000u32)
 end t.q18
 
 fn t.q19() -> usize uses [] panics never
@@ -1593,11 +1265,11 @@ fn t.q19() -> usize uses [] panics never
 end t.q19
 
 fn t.q20() -> u64 uses [] panics never
-    f64.from_i64_nearest(9007199254740993i64).to_bits()
+    f64.from_i64_nearest(9_007_199_254_740_993i64).to_bits()
 end t.q20
 
 fn t.q21() -> u32 uses [] panics never
-    f32.from_i32_nearest(16777217i32).to_bits()
+    f32.from_i32_nearest(16_777_217i32).to_bits()
 end t.q21
 
 fn t.q22() -> u64 uses [] panics never
@@ -1607,18 +1279,21 @@ end t.q22
 
 fn t.q23() -> i8 uses [] panics never
     let a = -128i8
-    a.saturating_mul(-1i8).wrapping_add(a.saturating_sub(1i8))
+    let v112 = core.num.Saturating.new(a)
+    let w112 = (v112 * core.num.Saturating.new(-1i8)).get()
+    let w16 = (core.num.Saturating.new(a) - core.num.Saturating.new(1i8)).get()
+    (core.num.Wrapping.new(w112) + core.num.Wrapping.new(w16)).get()
 end t.q23
 
 fn t.q24() -> u32 uses [] panics never
     let a = 1u32
-    a.wrapping_shl(35u32)
+    (core.num.Wrapping.new(a) << 35u32).get()
 end t.q24
 
 fn t.q25() -> bool uses [] panics never
     let x = 1.0f32
     let y = 2.0f32
-    (x < y) && (y >= 2.0f32) && (x != y)
+    x < y && y >= 2.0f32 && x != y
 end t.q25
 
 fn t.q26() -> bool uses [] panics never
@@ -1632,7 +1307,9 @@ end t.q27
 
 fn t.q28() -> i64 uses [] panics never
     let a = 5i64
-    a.wrapping_mul(-3i64).max(a.wrapping_neg())
+    (core.num.Wrapping.new(a) * core.num.Wrapping.new(-3i64)).get().max(
+        (-core.num.Wrapping.new(a)).get(),
+    )
 end t.q28
 "#;
 
@@ -1729,145 +1406,7 @@ end t.first
 // ---- KIR の段階 1 の拡張: Vec・String・&str・for・添字・クロージャ (kir/collections、設計_KIR.md 10.9) ----
 
 /// コレクション系の試験用の関数。値は木走査 (`ksn run`) と参照実行器 (`ksn kir --run`) で比べる。
-const KIR_COLL_FNS: &str = "fn t.vlen() -> usize uses [] panics never
-    let v: alloc.vec.Vec<u8, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    v.len()
-end t.vlen
-
-fn t.vempty() -> bool uses [] panics never
-    let v: alloc.vec.Vec<u8, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    v.is_empty()
-end t.vempty
-
-fn t.str_len() -> usize uses [] panics never
-    let s = \"héllo\"
-    s.len()
-end t.str_len
-
-fn t.string_len() -> usize uses [] panics never
-    let s = alloc.string.String.new(std.alloc.SYSTEM)
-    s.len()
-end t.string_len
-
-fn t.pick(c: bool) -> usize uses [] panics never
-    let s = if c {
-        \"ab\"
-    } else {
-        \"cde\"
-    }
-    s.len()
-end t.pick
-
-fn t.sum_skip(n: usize) -> usize uses [] panics may
-    let mut total = 0usize
-    for i in core.iter.range(0usize, n) {
-        if i == 3usize {
-            continue
-        }
-        total = total + i
-    }
-    total
-end t.sum_skip
-
-fn t.first_at(n: usize) -> usize uses [] panics never
-    let mut k = 0usize
-    for i in core.iter.range(0usize, n) {
-        let s = alloc.string.String.new(std.alloc.SYSTEM)
-        if i == 2usize {
-            return k.wrapping_add(s.len())
-        }
-        k = k.wrapping_add(i)
-    }
-    k
-end t.first_at
-
-fn t.brk(n: u32) -> u32 uses [] panics never
-    let mut last = 0u32
-    for i in core.iter.range(0u32, n) {
-        last = i
-        if i == 4u32 {
-            break
-        }
-    }
-    last
-end t.brk
-
-fn t.empty_loop(n: u32) -> u32 uses [] panics never
-    let v: alloc.vec.Vec<u32, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut total = n
-    for x in v {
-        if x == 7u32 {
-            return 99u32
-        }
-        total = total.wrapping_add(x)
-    }
-    total
-end t.empty_loop
-
-fn t.find(n: usize) -> usize uses [] panics never
-    let mut i = 0usize
-    while i < 10usize {
-        for j in core.iter.range(0usize, 10usize) {
-            if i.wrapping_mul(j) == n {
-                return i.wrapping_add(j)
-            }
-        }
-        i = i + 1usize
-    }
-    0usize
-end t.find
-
-fn t.nested(n: usize) -> usize uses [] panics may
-    let mut total = 0usize
-    for i in core.iter.range(0usize, n) {
-        let v: alloc.vec.Vec<u8, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-        if !v.is_empty() {
-            continue
-        }
-        for j in core.iter.range(0usize, i) {
-            if j == 2usize {
-                break
-            }
-            total = total + j
-        }
-        total = total + 100usize
-    }
-    total
-end t.nested
-
-fn t.idx_empty() -> u8 uses [] panics may
-    let v: alloc.vec.Vec<u8, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    v[5usize]
-end t.idx_empty
-
-fn t.clos_let() -> u32 uses [] panics never
-    let add = fn(a: u32, b: u32) -> u32 capture [] {
-        a.wrapping_add(b)
-    }
-    let k = add(3u32, 4u32)
-    add(k, 1u32)
-end t.clos_let
-
-fn t.apply_n[F: core.ops.Fn<(u64,), u64, E, P>, E: uses, P: panics](f: F, n: u64) -> u64 uses [E] panics P
-    let mut acc = 0u64
-    let mut i = 0u64
-    while i < n {
-        acc = acc.wrapping_add(f(i))
-        i = i + 1u64
-    }
-    acc
-end t.apply_n
-
-fn t.total(n: u64) -> u64 uses [] panics never
-    t.apply_n(
-        fn(x: u64) -> u64 capture [] {
-            x.wrapping_mul(3u64).wrapping_add(1u64)
-        },
-        n,
-    )
-end t.total
-
-";
+const KIR_COLL_FNS: &str = "fn t.apply_n[F: core.ops.Fn<(u64,), u64, E, P>, E: uses, P: panics](f: F, n: u64) -> u64 uses [E] panics P\n    let mut acc = core.num.Wrapping.new(0u64)\n    let mut i = 0u64\n    while i < n {\n        acc = acc + core.num.Wrapping.new(f(i))\n        i = i + 1u64\n    }\n    acc.get()\nend t.apply_n\n\nfn t.brk(n: u32) -> u32 uses [] panics never\n    let mut last = 0u32\n    for i in core.iter.range(0u32, n) {\n        last = i\n        if i == 4u32 {\n            break\n        }\n    }\n    last\nend t.brk\n\nfn t.clos_let() -> u32 uses [] panics never\n    let add = fn(a: u32, b: u32) -> u32 capture [] {\n        (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\n    }\n    let k = add(3u32, 4u32)\n    add(k, 1u32)\nend t.clos_let\n\nfn t.empty_loop(n: u32) -> u32 uses [] panics never\n    let v: std.vec.Vec<u32> = std.vec.Vec.new()\n    let mut total = core.num.Wrapping.new(n)\n    for x in v {\n        if x == 7u32 {\n            return 99u32\n        }\n        total = total + core.num.Wrapping.new(x)\n    }\n    total.get()\nend t.empty_loop\n\nfn t.find(n: usize) -> usize uses [] panics never\n    let mut i = 0usize\n    while i < 10usize {\n        for j in core.iter.range(0usize, 10usize) {\n            if (core.num.Wrapping.new(i) * core.num.Wrapping.new(j)).get() == n {\n                return (core.num.Wrapping.new(i) + core.num.Wrapping.new(j)).get()\n            }\n        }\n        i = i + 1usize\n    }\n    0usize\nend t.find\n\nfn t.first_at(n: usize) -> usize uses [] panics never\n    let mut k = core.num.Wrapping.new(0usize)\n    for i in core.iter.range(0usize, n) {\n        let s = std.string.String.new()\n        if i == 2usize {\n            return (k + core.num.Wrapping.new(s.len())).get()\n        }\n        k = k + core.num.Wrapping.new(i)\n    }\n    k.get()\nend t.first_at\n\nfn t.idx_empty() -> u8 uses [] panics may\n    let v: std.vec.Vec<u8> = std.vec.Vec.new()\n    v[5usize]\nend t.idx_empty\n\nfn t.nested(n: usize) -> usize uses [] panics may\n    let mut total = 0usize\n    for i in core.iter.range(0usize, n) {\n        let v: std.vec.Vec<u8> = std.vec.Vec.new()\n        if !v.is_empty() {\n            continue\n        }\n        for j in core.iter.range(0usize, i) {\n            if j == 2usize {\n                break\n            }\n            total = total + j\n        }\n        total = total + 100usize\n    }\n    total\nend t.nested\n\nfn t.pick(c: bool) -> usize uses [] panics never\n    let s = if c {\n        \"ab\"\n    } else {\n        \"cde\"\n    }\n    s.len()\nend t.pick\n\nfn t.str_len() -> usize uses [] panics never\n    let s = \"héllo\"\n    s.len()\nend t.str_len\n\nfn t.string_len() -> usize uses [] panics never\n    let s = std.string.String.new()\n    s.len()\nend t.string_len\n\nfn t.sum_skip(n: usize) -> usize uses [] panics may\n    let mut total = 0usize\n    for i in core.iter.range(0usize, n) {\n        if i == 3usize {\n            continue\n        }\n        total = total + i\n    }\n    total\nend t.sum_skip\n\nfn t.total(n: u64) -> u64 uses [] panics never\n    t.apply_n(\n        fn(x: u64) -> u64 capture [] {\n            let v133 = core.num.Wrapping.new(x)\n            (v133 * core.num.Wrapping.new(3u64) + core.num.Wrapping.new(1u64)).get()\n        },\n        n,\n    )\nend t.total\n\nfn t.vempty() -> bool uses [] panics never\n    let v: std.vec.Vec<u8> = std.vec.Vec.new()\n    v.is_empty()\nend t.vempty\n\nfn t.vlen() -> usize uses [] panics never\n    let v: std.vec.Vec<u8> = std.vec.Vec.new()\n    v.len()\nend t.vlen\n";
 
 /// `KIR_COLL_FNS` に `main` を付けたパッケージを作る。
 fn kir_coll_pkg(name: &str, main_body: &str) -> Tmp {
@@ -1916,10 +1455,10 @@ fn kir_str_for_matches_tree_walker() {
     // `for x in s.split(sep)` / `for c in s.chars()` (`s` は `&str` = fat) が、木走査と
     // 参照実行器・機械語で同じ結果になること。空の区切り・末尾・連続・マルチバイトを含む。
     let split = |s: &str, sep: &str| -> String {
-        format!("fn t.f() -> usize uses [] panics never\n    let mut n = 0usize\n    for _ in {:?}.split({:?}) {{\n        n = n.wrapping_add(1usize)\n    }}\n    n\nend t.f\n", s, sep)
+        format!("fn t.f() -> usize uses [] panics never\n    let mut n = 0usize\n    for _ in {:?}.split({:?}) {{\n        n = (core.num.Wrapping.new(n) + core.num.Wrapping.new(1usize)).get()\n    }}\n    n\nend t.f\n", s, sep)
     };
     let chars = |s: &str| -> String {
-        format!("fn t.f() -> usize uses [] panics never\n    let mut n = 0usize\n    for _ in {:?}.chars() {{\n        n = n.wrapping_add(1usize)\n    }}\n    n\nend t.f\n", s)
+        format!("fn t.f() -> usize uses [] panics never\n    let mut n = 0usize\n    for _ in {:?}.chars() {{\n        n = (core.num.Wrapping.new(n) + core.num.Wrapping.new(1usize)).get()\n    }}\n    n\nend t.f\n", s)
     };
     let cases: &[(&str, &str)] = &[
         (&split("a,b,c", ","), "3"),
@@ -2004,280 +1543,7 @@ fn kir_coll_dump_shows_drops_and_static_data() {
 // ---- 集成体への参照とスライス・&str (設計_KIR.md 10.10、kir/agg-refs) ----
 
 /// 集成体への `&` / `&mut`、入れ子のフィールド、スライス、`&str` の試験用の関数。
-const AGG_REFS_FNS: &str = "type t.P
-    x: i32
-    y: i32
-end t.P
-
-type t.Line
-    a: t.P
-    b: t.P
-    len: u32
-end t.Line
-
-fn t.p_sum(p: &t.P) -> i32 uses [] panics may
-    p.x + p.y
-end t.p_sum
-
-fn t.p_bump(p: &mut t.P, d: i32) -> () uses [] panics may
-    p.x = p.x + d
-    p.y = p.y + d
-end t.p_bump
-
-fn t.p_run(a: i32, b: i32) -> i32 uses [] panics may
-    let mut p = t.P { x: a, y: b }
-    t.p_bump(&mut p, 10i32)
-    t.p_bump(&mut p, 1i32)
-    t.p_sum(&p)
-end t.p_run
-
-fn t.p_via_ref(a: i32) -> i32 uses [] panics may
-    let mut p = t.P { x: a, y: 1i32 }
-    let r = &mut p
-    r.x = r.x * 2i32
-    t.p_bump(r, 3i32)
-    t.p_sum(r)
-end t.p_via_ref
-
-fn t.px(p: &mut t.P) -> &mut i32 uses [] panics never
-    &mut p.x
-end t.px
-
-fn t.p_field_ref(a: i32) -> i32 uses [] panics may
-    let mut p = t.P { x: 0i32, y: 5i32 }
-    *t.px(&mut p) = a
-    p.x * 100i32 + p.y
-end t.p_field_ref
-
-fn t.line_move(l: &mut t.Line, dx: i32) -> () uses [] panics may
-    l.a.x = l.a.x + dx
-    l.b.x = l.b.x + dx
-    l.len = l.len + 1u32
-end t.line_move
-
-fn t.line_span(l: &t.Line) -> i32 uses [] panics may
-    l.b.x - l.a.x + l.b.y
-end t.line_span
-
-fn t.line_run(n: i32) -> i32 uses [] panics may
-    let mut l = t.Line { a: t.P { x: 1i32, y: 2i32 }, b: t.P { x: 5i32, y: 9i32 }, len: 0u32 }
-    let mut i = 0i32
-    while i < n {
-        t.line_move(&mut l, 3i32)
-        i = i + 1i32
-    }
-    t.p_bump(&mut l.b, 100i32)
-    t.line_span(&l) * 1000i32 + l.a.x
-end t.line_run
-
-fn t.line_len(n: u32) -> u32 uses [] panics may
-    let mut l = t.Line { a: t.P { x: 0i32, y: 0i32 }, b: t.P { x: 0i32, y: 0i32 }, len: 0u32 }
-    let mut i = 0u32
-    while i < n {
-        t.line_move(&mut l, 1i32)
-        i = i + 1u32
-    }
-    l.len
-end t.line_len
-
-fn t.s_len(s: &str) -> usize uses [] panics never
-    s.len()
-end t.s_len
-
-fn t.s_len_lit() -> usize uses [] panics never
-    t.s_len(\"héllo\")
-end t.s_len_lit
-
-fn t.s_len_empty() -> usize uses [] panics never
-    t.s_len(\"\")
-end t.s_len_empty
-
-fn t.b_at(s: &[u8], i: usize) -> u8 uses [] panics may
-    s[i]
-end t.b_at
-
-fn t.b_sum(s: &[u8]) -> u8 uses [] panics may
-    let mut acc = 0u8
-    for i in core.iter.range(0usize, s.len()) {
-        acc = acc.wrapping_add(s[i])
-    }
-    acc
-end t.b_sum
-
-fn t.pass_through(s: &str) -> &str uses [] panics never
-    s
-end t.pass_through
-
-fn t.str_byte(s: &str, i: usize) -> u8 uses [] panics may
-    let b = s.as_bytes()
-    t.b_at(b, i)
-end t.str_byte
-
-fn t.lit_byte(i: usize) -> u8 uses [] panics may
-    t.str_byte(\"héllo\", i)
-end t.lit_byte
-
-fn t.lit_sum() -> u8 uses [] panics may
-    t.b_sum(\"abc\".as_bytes())
-end t.lit_sum
-
-fn t.lit_sum_empty() -> u8 uses [] panics may
-    t.b_sum(\"\".as_bytes())
-end t.lit_sum_empty
-
-fn t.lit_last() -> u8 uses [] panics may
-    let b = \"abc\".as_bytes()
-    b[b.len() - 1usize]
-end t.lit_last
-
-fn t.lit_oob() -> u8 uses [] panics may
-    let b = \"abc\".as_bytes()
-    b[3usize]
-end t.lit_oob
-
-fn t.empty_oob() -> u8 uses [] panics may
-    t.str_byte(\"\", 0usize)
-end t.empty_oob
-
-fn t.pass_len(n: u32) -> usize uses [] panics never
-    let s = if n > 1u32 {
-        t.pass_through(\"abcd\")
-    } else {
-        \"x\"
-    }
-    s.len()
-end t.pass_len
-
-fn t.is_hex(c: u8) -> bool uses [] panics never
-    (c >= b'0' && c <= b'9') || (c >= b'a' && c <= b'f') || (c >= b'A' && c <= b'F')
-end t.is_hex
-
-fn t.hex_of(c: u8) -> u32 uses [] panics never
-    if t.is_hex(c) {
-        1u32
-    } else {
-        0u32
-    }
-end t.hex_of
-
-fn t.digits(src: &[u8], pos: usize) -> usize uses [] panics never
-    let mut i = pos
-    loop {
-        match src.get(i) {
-            Some(c) => {
-                if *c >= b'0' && *c <= b'9' {
-                    i = i.wrapping_add(1usize)
-                } else {
-                    break
-                }
-            }
-            None => break
-        }
-    }
-    i
-end t.digits
-
-fn t.digits_at(n: usize) -> usize uses [] panics never
-    t.digits(\"12a45\".as_bytes(), n)
-end t.digits_at
-
-fn t.skip_ws(src: &[u8], pos: usize) -> usize uses [] panics never
-    let mut i = pos
-    loop {
-        match src.get(i) {
-            Some(c) => {
-                if *c == b' ' || *c == b'\\n' || *c == b'\\t' || *c == b'\\r' {
-                    i = i.wrapping_add(1usize)
-                } else {
-                    break
-                }
-            }
-            None => break
-        }
-    }
-    i
-end t.skip_ws
-
-fn t.skip_at(n: usize) -> usize uses [] panics never
-    t.skip_ws(\" \\t\\n x\".as_bytes(), n)
-end t.skip_at
-
-fn t.str_digits(s: &str, n: usize) -> usize uses [] panics never
-    t.digits(s.as_bytes(), n)
-end t.str_digits
-
-fn t.str_digits_empty(n: usize) -> usize uses [] panics never
-    t.str_digits(\"\", n)
-end t.str_digits_empty
-
-type t.Doc
-    links: alloc.vec.Vec<usize, std.alloc.System>
-    nodes: alloc.vec.Vec<u8, std.alloc.System>
-    n: u32
-end t.Doc
-
-fn t.doc_count(d: &t.Doc) -> usize uses [] panics may
-    d.links.len() + d.nodes.len()
-end t.doc_count
-
-fn t.doc_bump(d: &mut t.Doc) -> () uses [] panics may
-    d.n = d.n + 1u32
-end t.doc_bump
-
-fn t.doc_empty(d: &t.Doc) -> bool uses [] panics never
-    d.nodes.is_empty()
-end t.doc_empty
-
-fn t.doc_by_ref(d: &mut t.Doc, k: u32) -> usize uses [] panics may
-    let mut i = 0u32
-    while i < k {
-        t.doc_bump(d)
-        i = i + 1u32
-    }
-    t.doc_count(d) + 10usize
-end t.doc_by_ref
-
-fn t.doc_n(d: &t.Doc) -> u32 uses [] panics never
-    d.n
-end t.doc_n
-
-fn t.doc_run(k: u32) -> u32 uses [] panics may
-    let a: alloc.vec.Vec<usize, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let b: alloc.vec.Vec<u8, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let mut d = t.Doc { links: a, nodes: b, n: 0u32 }
-    core.mem.drop(t.doc_by_ref(&mut d, k))
-    t.doc_n(&d)
-end t.doc_run
-
-fn t.vec_len(v: &alloc.vec.Vec<u8, std.alloc.System>) -> usize uses [] panics never
-    v.len()
-end t.vec_len
-
-fn t.vec_first(v: &alloc.vec.Vec<u8, std.alloc.System>) -> u8 uses [] panics may
-    v[0usize]
-end t.vec_first
-
-fn t.vec_run() -> usize uses [] panics never
-    let v: alloc.vec.Vec<u8, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    t.vec_len(&v)
-end t.vec_run
-
-fn t.vec_oob() -> u8 uses [] panics may
-    let v: alloc.vec.Vec<u8, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    t.vec_first(&v)
-end t.vec_oob
-
-fn t.vec_empty_loop() -> usize uses [] panics may
-    let v: alloc.vec.Vec<u8, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let len = t.vec_len(&v)
-    let mut n = 0usize
-    for _x in v {
-        n = n + 1usize
-    }
-    n + len
-end t.vec_empty_loop
-
-";
+const AGG_REFS_FNS: &str = "type t.Doc\n    links: std.vec.Vec<usize>\n    nodes: std.vec.Vec<u8>\n    n: u32\nend t.Doc\n\ntype t.Line\n    a: t.P\n    b: t.P\n    len: u32\nend t.Line\n\ntype t.P\n    x: i32\n    y: i32\nend t.P\n\nfn t.b_at(s: &[u8], i: usize) -> u8 uses [] panics may\n    s[i]\nend t.b_at\n\nfn t.b_sum(s: &[u8]) -> u8 uses [] panics may\n    let mut acc = core.num.Wrapping.new(0u8)\n    for i in core.iter.range(0usize, s.len()) {\n        acc = acc + core.num.Wrapping.new(s[i])\n    }\n    acc.get()\nend t.b_sum\n\nfn t.digits(src: &[u8], pos: usize) -> usize uses [] panics never\n    let mut i = core.num.Wrapping.new(pos)\n    loop {\n        match src.get(i.get()) {\n            Some(c) => if *c >= b'0' && *c <= b'9' {\n                i = i + core.num.Wrapping.new(1usize)\n            } else {\n                break\n            }\n            None => break\n        }\n    }\n    i.get()\nend t.digits\n\nfn t.digits_at(n: usize) -> usize uses [] panics never\n    t.digits(\"12a45\".as_bytes(), n)\nend t.digits_at\n\nfn t.doc_bump(d: &mut t.Doc) -> () uses [] panics may\n    d.n = d.n + 1u32\nend t.doc_bump\n\nfn t.doc_by_ref(d: &mut t.Doc, k: u32) -> usize uses [] panics may\n    let mut i = 0u32\n    while i < k {\n        t.doc_bump(d)\n        i = i + 1u32\n    }\n    t.doc_count(d) + 10usize\nend t.doc_by_ref\n\nfn t.doc_count(d: &t.Doc) -> usize uses [] panics may\n    d.links.len() + d.nodes.len()\nend t.doc_count\n\nfn t.doc_empty(d: &t.Doc) -> bool uses [] panics never\n    d.nodes.is_empty()\nend t.doc_empty\n\nfn t.doc_n(d: &t.Doc) -> u32 uses [] panics never\n    d.n\nend t.doc_n\n\nfn t.doc_run(k: u32) -> u32 uses [] panics may\n    let a: std.vec.Vec<usize> = std.vec.Vec.new()\n    let b: std.vec.Vec<u8> = std.vec.Vec.new()\n    let mut d = t.Doc {\n        links: a\n        nodes: b\n        n: 0u32\n    }\n    core.mem.drop(t.doc_by_ref(&mut d, k))\n    t.doc_n(&d)\nend t.doc_run\n\nfn t.empty_oob() -> u8 uses [] panics may\n    t.str_byte(\"\", 0usize)\nend t.empty_oob\n\nfn t.hex_of(c: u8) -> u32 uses [] panics never\n    if t.is_hex(c) {\n        1u32\n    } else {\n        0u32\n    }\nend t.hex_of\n\nfn t.is_hex(c: u8) -> bool uses [] panics never\n    c >= b'0' && c <= b'9' || c >= b'a' && c <= b'f' || c >= b'A' && c <= b'F'\nend t.is_hex\n\nfn t.line_len(n: u32) -> u32 uses [] panics may\n    let mut l = t.Line {\n        a: t.P {\n            x: 0i32\n            y: 0i32\n        }\n        b: t.P {\n            x: 0i32\n            y: 0i32\n        }\n        len: 0u32\n    }\n    let mut i = 0u32\n    while i < n {\n        t.line_move(&mut l, 1i32)\n        i = i + 1u32\n    }\n    l.len\nend t.line_len\n\nfn t.line_move(l: &mut t.Line, dx: i32) -> () uses [] panics may\n    l.a.x = l.a.x + dx\n    l.b.x = l.b.x + dx\n    l.len = l.len + 1u32\nend t.line_move\n\nfn t.line_run(n: i32) -> i32 uses [] panics may\n    let mut l = t.Line {\n        a: t.P {\n            x: 1i32\n            y: 2i32\n        }\n        b: t.P {\n            x: 5i32\n            y: 9i32\n        }\n        len: 0u32\n    }\n    let mut i = 0i32\n    while i < n {\n        t.line_move(&mut l, 3i32)\n        i = i + 1i32\n    }\n    t.p_bump(&mut l.b, 100i32)\n    t.line_span(&l) * 1000i32 + l.a.x\nend t.line_run\n\nfn t.line_span(l: &t.Line) -> i32 uses [] panics may\n    l.b.x - l.a.x + l.b.y\nend t.line_span\n\nfn t.lit_byte(i: usize) -> u8 uses [] panics may\n    t.str_byte(\"héllo\", i)\nend t.lit_byte\n\nfn t.lit_last() -> u8 uses [] panics may\n    let b = \"abc\".as_bytes()\n    b[b.len() - 1usize]\nend t.lit_last\n\nfn t.lit_oob() -> u8 uses [] panics may\n    let b = \"abc\".as_bytes()\n    b[3usize]\nend t.lit_oob\n\nfn t.lit_sum() -> u8 uses [] panics may\n    t.b_sum(\"abc\".as_bytes())\nend t.lit_sum\n\nfn t.lit_sum_empty() -> u8 uses [] panics may\n    t.b_sum(\"\".as_bytes())\nend t.lit_sum_empty\n\nfn t.p_bump(p: &mut t.P, d: i32) -> () uses [] panics may\n    p.x = p.x + d\n    p.y = p.y + d\nend t.p_bump\n\nfn t.p_field_ref(a: i32) -> i32 uses [] panics may\n    let mut p = t.P {\n        x: 0i32\n        y: 5i32\n    }\n    *t.px(&mut p) = a\n    p.x * 100i32 + p.y\nend t.p_field_ref\n\nfn t.p_run(a: i32, b: i32) -> i32 uses [] panics may\n    let mut p = t.P {\n        x: a\n        y: b\n    }\n    t.p_bump(&mut p, 10i32)\n    t.p_bump(&mut p, 1i32)\n    t.p_sum(&p)\nend t.p_run\n\nfn t.p_sum(p: &t.P) -> i32 uses [] panics may\n    p.x + p.y\nend t.p_sum\n\nfn t.p_via_ref(a: i32) -> i32 uses [] panics may\n    let mut p = t.P {\n        x: a\n        y: 1i32\n    }\n    let r = &mut p\n    r.x = r.x * 2i32\n    t.p_bump(r, 3i32)\n    t.p_sum(r)\nend t.p_via_ref\n\nfn t.pass_len(n: u32) -> usize uses [] panics never\n    let s = if n > 1u32 {\n        t.pass_through(\"abcd\")\n    } else {\n        \"x\"\n    }\n    s.len()\nend t.pass_len\n\nfn t.pass_through(s: &str) -> &str uses [] panics never\n    s\nend t.pass_through\n\nfn t.px(p: &mut t.P) -> &mut i32 uses [] panics never\n    &mut p.x\nend t.px\n\nfn t.s_len(s: &str) -> usize uses [] panics never\n    s.len()\nend t.s_len\n\nfn t.s_len_empty() -> usize uses [] panics never\n    t.s_len(\"\")\nend t.s_len_empty\n\nfn t.s_len_lit() -> usize uses [] panics never\n    t.s_len(\"héllo\")\nend t.s_len_lit\n\nfn t.skip_at(n: usize) -> usize uses [] panics never\n    t.skip_ws(\" \\t\\n x\".as_bytes(), n)\nend t.skip_at\n\nfn t.skip_ws(src: &[u8], pos: usize) -> usize uses [] panics never\n    let mut i = core.num.Wrapping.new(pos)\n    loop {\n        match src.get(i.get()) {\n            Some(c) => if *c == b' ' || *c == b'\\n' || *c == b'\\t' || *c == b'\\r' {\n                i = i + core.num.Wrapping.new(1usize)\n            } else {\n                break\n            }\n            None => break\n        }\n    }\n    i.get()\nend t.skip_ws\n\nfn t.str_byte(s: &str, i: usize) -> u8 uses [] panics may\n    let b = s.as_bytes()\n    t.b_at(b, i)\nend t.str_byte\n\nfn t.str_digits(s: &str, n: usize) -> usize uses [] panics never\n    t.digits(s.as_bytes(), n)\nend t.str_digits\n\nfn t.str_digits_empty(n: usize) -> usize uses [] panics never\n    t.str_digits(\"\", n)\nend t.str_digits_empty\n\nfn t.vec_empty_loop() -> usize uses [] panics may\n    let v: std.vec.Vec<u8> = std.vec.Vec.new()\n    let len = t.vec_len(&v)\n    let mut n = 0usize\n    for _x in v {\n        n = n + 1usize\n    }\n    n + len\nend t.vec_empty_loop\n\nfn t.vec_first(v: &std.vec.Vec<u8>) -> u8 uses [] panics may\n    v[0usize]\nend t.vec_first\n\nfn t.vec_len(v: &std.vec.Vec<u8>) -> usize uses [] panics never\n    v.len()\nend t.vec_len\n\nfn t.vec_oob() -> u8 uses [] panics may\n    let v: std.vec.Vec<u8> = std.vec.Vec.new()\n    t.vec_first(&v)\nend t.vec_oob\n\nfn t.vec_run() -> usize uses [] panics never\n    let v: std.vec.Vec<u8> = std.vec.Vec.new()\n    t.vec_len(&v)\nend t.vec_run\n";
 
 /// `AGG_REFS_FNS` に `main` を付けたパッケージを作る。
 fn agg_refs_pkg(name: &str, main_body: &str) -> Tmp {
@@ -2338,9 +1604,7 @@ fn kir_agg_refs_values_match_tree_walker() {
 fn kir_agg_get_match_tree_walker() {
     // 構造体の Vec の `get(i)` が `Option<構造体>` を返し、`match` で分解でき、
     // 木走査 (`ksn run`) と参照実行器 / 機械語 (`ksn kir --run` / `--native`) が一致する。
-    let fns = "type t.Item derive [Copy, Clone]\n    kind: u8\n    v: u32\nend t.Item\n\n\
-               fn t.make(n: u32) -> alloc.vec.Vec<t.Item, std.alloc.System> uses [alloc] panics never\n    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)\n    let mut i = 0u32\n    while i < n {\n        core.mem.drop(v.push(t.Item { kind: 1u8, v: i.wrapping_mul(7u32) }))\n        i = i.wrapping_add(1u32)\n    }\n    v\nend t.make\n\n\
-               fn t.pick(i: usize) -> u32 uses [alloc] panics never\n    let v = t.make(4u32)\n    match v.get(i) {\n        None => 0u32\n        Some(t.Item { kind: _, v: x }) => x\n    }\nend t.pick\n";
+    let fns = "type t.Item derive [Clone, Copy]\n    kind: u8\n    v: u32\nend t.Item\n\nfn t.make(n: u32) -> std.vec.Vec<t.Item> uses [alloc] panics never\n    let mut v = std.vec.Vec.new()\n    let mut i = core.num.Wrapping.new(0u32)\n    while i.get() < n {\n        core.mem.drop(v.push(t.Item {\n            kind: 1u8\n            v: (i * core.num.Wrapping.new(7u32)).get()\n        }))\n        i = i + core.num.Wrapping.new(1u32)\n    }\n    v\nend t.make\n\nfn t.pick(i: usize) -> u32 uses [alloc] panics never\n    let v = t.make(4u32)\n    match v.get(i) {\n        None => 0u32\n        Some(t.Item {\n            kind: _\n            v: x\n        }) => x\n    }\nend t.pick\n";
     let cases: &[(&str, &[&str], &str, &str)] = &[
         ("t.pick", &["2"], "14u32", "14"),
         ("t.pick", &["9"], "0u32", "0"),
@@ -2459,24 +1723,10 @@ fn kir_native_without_clang_is_an_error_with_a_reason() {
 
 /// ループの中の配列リテラル (フレームの確保) を周回ごとに積まない。以前の LLVM 版は `alloca` を評価のたびに
 /// 出していたので、100 万周でスタックが溢れて落ちた (参照実行器は正しかった)。確保は関数の先頭で 1 回、
-/// 0 埋めは評価のたびに行う。
+/// 0 埋めは評価のたびに行う。(ループの中で関数を呼ぶと参照実行器の関数の終わりの漏れ検査が積まれた領域を毎回走査して遅くなるので、呼びを避け素の `+` で書く)
 #[test]
 fn kir_array_literal_in_a_long_loop_does_not_grow_the_native_stack() {
-    let src = "fn t.sum(n: u32) -> u64 uses [] panics never
-    let mut i = 0u32
-    let mut acc = 0u64
-    while i < n {
-        for x in [1u64, 2u64, 3u64, 4u64] {
-            acc = acc.wrapping_add(x)
-        }
-        i = i + 1u32
-    }
-    acc
-end t.sum
-
-fn t.main() -> () uses [] panics never
-end t.main
-";
+    let src = "fn t.main() -> () uses [] panics never\nend t.main\n\nfn t.sum(n: u32) -> u64 uses [] panics may\n    let mut i = 0u32\n    let mut acc = 0u64\n    while i < n {\n        for x in [1u64, 2u64, 3u64, 4u64] {\n            acc = acc + x\n        }\n        i = i + 1u32\n    }\n    acc\nend t.sum\n";
     let t = Tmp::new("kir_array_loop_stack", src);
     let o = kir_run(&["kir", "t.sum", "--run", "1000000"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));

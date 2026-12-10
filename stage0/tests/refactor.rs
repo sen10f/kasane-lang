@@ -250,7 +250,7 @@ fn rename_test_itself() {
 fn rename_method_updates_call_sites_by_receiver_type() {
     let p = Pkg::fixture("method");
     // 無関係な型にも `double` というメソッドを足す: そちらの呼び出しは書き換わらない。
-    let extra = "\ntype app.util.Other pub\n    n: u32\nend app.util.Other\n\nfn app.util.Other.double(self: &app.util.Other) -> u32 uses [] panics never pub\n    self.n\nend app.util.Other.double\n\nfn app.util.use_both(h: &app.net.Header, o: &app.util.Other) -> u32 uses [] panics never pub\n    h.double().wrapping_add(o.double())\nend app.util.use_both\n";
+    let extra = "\ntype app.util.Other pub\n    n: u32\nend app.util.Other\n\nfn app.util.Other.double(self: &app.util.Other) -> u32 uses [] panics never pub\n    self.n\nend app.util.Other.double\n\nfn app.util.use_both(h: &app.net.Header, o: &app.util.Other) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(h.double()) + core.num.Wrapping.new(o.double())).get()\nend app.util.use_both\n";
     // fmt で正規の並びにしてから始める
     let mut src = p.read("src/app/util.ksn");
     src.push_str(extra);
@@ -259,7 +259,7 @@ fn rename_method_updates_call_sites_by_receiver_type() {
     p.assert_healthy("setup");
     p.rename_ok("app.net.Header.double", "app.net.Header.twice");
     let s = p.read("src/app/util.ksn");
-    assert!(s.contains("h.twice().wrapping_add(o.double())"), "{}", s);
+    assert!(s.contains("(core.num.Wrapping.new(h.twice()) + core.num.Wrapping.new(o.double())).get()"), "{}", s);
     assert!(s.contains("fn app.util.Other.double"), "{}", s);
     assert!(p.read("src/app/net.ksn").contains("end app.net.Header.twice"));
 }
@@ -291,7 +291,7 @@ fn rename_field_and_variant() {
 fn rename_method_with_unknown_receiver_type_fails_and_lists_the_sites() {
     // 型推論が通っていれば、クロージャ・for・Option の中でもレシーバの型は決まる。
     let p = Pkg::fixture("typed");
-    let extra = "\ntype app.util.Other pub\n    n: u32\nend app.util.Other\n\nfn app.util.Other.double(self: &app.util.Other) -> u32 uses [] panics never pub\n    self.n\nend app.util.Other.double\n\nfn app.util.via_slice(hs: &[app.net.Header]) -> u32 uses [] panics never pub\n    let mut total = 0u32\n    for h in hs.iter() {\n        total = total.wrapping_add(h.double())\n    }\n    total\nend app.util.via_slice\n\nfn app.util.via_opt(hs: &[app.net.Header]) -> u32 uses [] panics never pub\n    match hs.get(0usize) {\n        Some(h) => h.double()\n        None => 0u32\n    }\nend app.util.via_opt\n\nfn app.util.via_closure(h: app.net.Header) -> u32 uses [] panics never pub\n    let f = fn(x: &app.net.Header) -> u32 capture [] {\n        x.double()\n    }\n    f(&h)\nend app.util.via_closure\n";
+    let extra = "\ntype app.util.Other pub\n    n: u32\nend app.util.Other\n\nfn app.util.Other.double(self: &app.util.Other) -> u32 uses [] panics never pub\n    self.n\nend app.util.Other.double\n\nfn app.util.via_slice(hs: &[app.net.Header]) -> u32 uses [] panics never pub\n    let mut total = core.num.Wrapping.new(0u32)\n    for h in hs.iter() {\n        total = total + core.num.Wrapping.new(h.double())\n    }\n    total.get()\nend app.util.via_slice\n\nfn app.util.via_opt(hs: &[app.net.Header]) -> u32 uses [] panics never pub\n    match hs.get(0usize) {\n        Some(h) => h.double()\n        None => 0u32\n    }\nend app.util.via_opt\n\nfn app.util.via_closure(h: app.net.Header) -> u32 uses [] panics never pub\n    let f = fn(x: &app.net.Header) -> u32 capture [] {\n        x.double()\n    }\n    f(&h)\nend app.util.via_closure\n";
     let mut u = p.read("src/app/util.ksn");
     u.push_str(extra);
     p.write("src/app/util.ksn", &u);
@@ -445,7 +445,7 @@ fn short_name_ambiguity_is_refused() {
     // app.util と app.wire.util が同じファイルで import されると末尾名 `util` が曖昧になる。
     let p = Pkg::fixture("ambiguous_tail");
     p.write("src/app/other.ksn", "fn app.other.one() -> u32 uses [] panics never pub\n    1u32\nend app.other.one\n");
-    let app = p.read("src/app.ksn").replace("import app.util", "import app.other\nimport app.util").replace("fn app.twice", "fn app.twice2(n: u32) -> u32 uses [] panics never\n    other.one().wrapping_add(n)\nend app.twice2\n\nfn app.twice");
+    let app = p.read("src/app.ksn").replace("import app.util", "import app.other\nimport app.util").replace("fn app.twice", "fn app.twice2(n: u32) -> u32 uses [] panics never\n    (core.num.Wrapping.new(other.one()) + core.num.Wrapping.new(n)).get()\nend app.twice2\n\nfn app.twice");
     p.write("src/app.ksn", &app);
     let _ = p.ksn(&["fmt"]);
     p.assert_healthy("setup");
@@ -486,7 +486,7 @@ fn doc_comment_mentions_are_not_rewritten_but_reported() {
 fn rename_finds_both_spellings_and_keeps_each_form() {
     let p = Pkg::fixture("both_forms");
     // 本体の FQN 形 (import 済みモジュール) とヘッダの短縮形 (正規形ではないが受け入れられる) を足す。
-    let u = p.read("src/app/util.ksn").replace("h.double().wrapping_add(h.len)", "h.double().wrapping_add(net.make(h.len).len).wrapping_add(app.net.make(0u32).len)");
+    let u = p.read("src/app/util.ksn").replace("(core.num.Wrapping.new(h.double()) + core.num.Wrapping.new(h.len)).get()", "let w15 = core.num.Wrapping.new(h.double()) + core.num.Wrapping.new(net.make(h.len).len)\n    let w32 = (w15 + core.num.Wrapping.new(app.net.make(0u32).len)).get()\n    w32");
     let u = u.replace("fn app.util.total(h: &app.net.Header)", "fn app.util.total(h: &net.Header)");
     p.write("src/app/util.ksn", &u);
     // 正規形でない書き方は check の誤り (E0020、書き方は 1 通り)。rename はそれでも両方の形を見つけて、それぞれの形のまま直す。
@@ -496,13 +496,13 @@ fn rename_finds_both_spellings_and_keeps_each_form() {
     let o = p.ksn(&["rename", "app.net.make", "app.net.build"]);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let s = p.read("src/app/util.ksn");
-    assert!(s.contains("h.double().wrapping_add(net.build(h.len).len).wrapping_add(app.net.build(0u32).len)"), "{}", s);
+    assert!(s.contains("let w15 = core.num.Wrapping.new(h.double()) + core.num.Wrapping.new(net.build(h.len).len)\n    let w32 = (w15 + core.num.Wrapping.new(app.net.build(0u32).len)).get()\n    w32"), "{}", s);
     let o = p.ksn(&["rename", "app.net.Header", "app.net.Head"]);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let s = p.read("src/app/util.ksn");
     assert!(s.contains("fn app.util.total(h: &net.Head)"), "{}", s);
     // `fmt` が正規形にすれば check も test も通る。
-    assert_eq!(p.ksn(&["fmt"]).status.code(), Some(0));
+    { let o = p.ksn(&["fmt"]); assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr)); }
     assert_eq!(p.ksn(&["check"]).status.code(), Some(0), "{}", text(&p.ksn(&["check"]).stdout));
     assert_eq!(p.ksn(&["test"]).status.code(), Some(0));
 }
@@ -548,7 +548,7 @@ fn vis_fixture(name: &str) -> Pkg {
     .unwrap();
     fs::write(
         src.join("src/v/shape.ksn"),
-        "const v.shape.SCALE: u32 = 1u32\n\ntype v.shape.Sq pub\n    side: u32\nend v.shape.Sq\n\nfn v.shape.area(s: &v.shape.Sq) -> u32 uses [] panics never pub\n    v.shape.mul(s.side, s.side)\nend v.shape.area\n\nfn v.shape.make(side: u32) -> v.shape.Sq uses [] panics never pub\n    v.shape.Sq {\n        side: side\n    }\nend v.shape.make\n\nfn v.shape.mul(a: u32, b: u32) -> u32 uses [] panics never\n    a.wrapping_mul(b).wrapping_mul(v.shape.SCALE)\nend v.shape.mul\n\nfn v.shape.side_twice(s: &v.shape.Sq) -> u32 uses [] panics never pub\n    s.side.wrapping_mul(2u32).wrapping_mul(v.shape.SCALE)\nend v.shape.side_twice\n",
+        "const v.shape.SCALE: u32 = 1u32\n\ntype v.shape.Sq pub\n    side: u32\nend v.shape.Sq\n\nfn v.shape.area(s: &v.shape.Sq) -> u32 uses [] panics never pub\n    v.shape.mul(s.side, s.side)\nend v.shape.area\n\nfn v.shape.make(side: u32) -> v.shape.Sq uses [] panics never pub\n    v.shape.Sq {\n        side: side\n    }\nend v.shape.make\n\nfn v.shape.mul(a: u32, b: u32) -> u32 uses [] panics never\n    let v18 = core.num.Wrapping.new(a)\n    (v18 * core.num.Wrapping.new(b) * core.num.Wrapping.new(v.shape.SCALE)).get()\nend v.shape.mul\n\nfn v.shape.side_twice(s: &v.shape.Sq) -> u32 uses [] panics never pub\n    let v22 = core.num.Wrapping.new(s.side)\n    (v22 * core.num.Wrapping.new(2u32) * core.num.Wrapping.new(v.shape.SCALE)).get()\nend v.shape.side_twice\n",
     )
     .unwrap();
     fs::write(src.join("src/v/other.ksn"), "fn v.other.one() -> u32 uses [] panics never pub\n    1u32\nend v.other.one\n").unwrap();
@@ -567,7 +567,7 @@ fn moving_a_definition_makes_it_pub_when_the_old_module_still_uses_it() {
     assert!(text(&d.stdout).contains("+fn app.util.twice(n: u32) -> u32 uses [] panics never pub"), "{}", text(&d.stdout));
     assert!(text(&d.stderr).contains("made app.util.twice `pub`"), "{}", text(&d.stderr));
     p.rename_ok("app.twice", "app.util.twice");
-    assert!(p.read("src/app/util.ksn").contains("panics never pub\n    n.wrapping_mul(2u32)\nend app.util.twice"));
+    assert!(p.read("src/app/util.ksn").contains("panics never pub\n    (core.num.Wrapping.new(n) * core.num.Wrapping.new(2u32)).get()\nend app.util.twice"));
 }
 
 #[test]

@@ -40,7 +40,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics neve
         Some(w) => w
         None => 0u32
     }
-    if a.wrapping_add(b) == 10u32 {
+    if (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get() == 10u32 {
         std.io.print_line("sum ok")?
     }
     Ok(())

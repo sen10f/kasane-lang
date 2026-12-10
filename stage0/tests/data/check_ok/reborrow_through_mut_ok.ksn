@@ -10,7 +10,7 @@ fn t.ok() -> u32 uses [] panics never
     *r = 3u32
     let s = &x
     let n = *s
-    x.wrapping_add(n)
+    (core.num.Wrapping.new(x) + core.num.Wrapping.new(n)).get()
 end t.ok
 
 fn t.pass(x: &mut u32) -> &mut u32 uses [] panics never

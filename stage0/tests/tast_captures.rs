@@ -64,10 +64,10 @@ fn with_run(body: &str) -> String {
 fn missing_capture_is_rejected_in_many_spellings() {
     let cases: &[(&str, &str)] = &[
         ("direct", "    let f = fn() -> u8 capture [&y] {\n        x\n    }\n    core.mem.drop(f())\n"),
-        ("field_path", "    let f = fn() -> u8 capture [] {\n        x.wrapping_add(1u8)\n    }\n    core.mem.drop(f())\n"),
-        ("block", "    let f = fn() -> u8 capture [] {\n        let z = 2u8\n        {\n            z.wrapping_add(x)\n        }\n    }\n    core.mem.drop(f())\n"),
+        ("field_path", "    let f = fn() -> u8 capture [] {\n        (core.num.Wrapping.new(x) + core.num.Wrapping.new(1u8)).get()\n    }\n    core.mem.drop(f())\n"),
+        ("block", "    let f = fn() -> u8 capture [] {\n        let z = 2u8\n        {\n            (core.num.Wrapping.new(z) + core.num.Wrapping.new(x)).get()\n        }\n    }\n    core.mem.drop(f())\n"),
         ("match_arm", "    let f = fn() -> u8 capture [] {\n        match c {\n            true => x\n            false => 0u8\n        }\n    }\n    core.mem.drop(f())\n"),
-        ("call_arg", "    core.mem.drop((fn(a: u8) -> u8 capture [] {\n        a.wrapping_add(x)\n    })(1u8))\n"),
+        ("call_arg", "    core.mem.drop((fn(a: u8) -> u8 capture [] {\n        (core.num.Wrapping.new(a) + core.num.Wrapping.new(x)).get()\n    })(1u8))\n"),
         ("nested", "    let f = fn() -> u8 capture [&x] {\n        let g = fn() -> u8 capture [] {\n            x\n        }\n        g()\n    }\n    core.mem.drop(f())\n"),
         ("outer_not_reachable", "    let f = fn() -> u8 capture [&x] {\n        let g = fn() -> u8 capture [] {\n            y\n        }\n        g()\n    }\n    core.mem.drop(f())\n"),
     ];

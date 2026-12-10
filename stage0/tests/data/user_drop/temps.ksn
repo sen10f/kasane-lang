@@ -21,7 +21,7 @@ fn t.W.drop(self: &mut t.W) -> () uses [] panics never impls core.ops.Drop
 end t.W.drop
 
 fn t.bump(d: &mut t.D) -> () uses [] panics never
-    d.id = d.id.wrapping_add(10u64)
+    d.id = (core.num.Wrapping.new(d.id) + core.num.Wrapping.new(10u64)).get()
 end t.bump
 
 fn t.eat(d: t.D) -> u64 uses [] panics never
@@ -63,7 +63,9 @@ end t.mk
 fn t.note(log: *mut u64, id: u64) -> () uses [] panics never
     unsafe "drop" "append to the drop log owned by the test" {
         let old = core.ptr.read(core.ptr.as_const(log))
-        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(id))
+        let v66 = core.num.Wrapping.new(old)
+        let w66 = (v66 * core.num.Wrapping.new(10u64) + core.num.Wrapping.new(id)).get()
+        core.ptr.write(log, w66)
     }
 end t.note
 

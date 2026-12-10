@@ -130,7 +130,10 @@ fn emit.inst.arith(g: &mut emit.G, dst: usize, ty: usize, op: &str, mode: &str, 
                 "rem0"
             })
             if signed {
-                let mv = 0i128.wrapping_sub(emit.inst.pow2(w.wrapping_sub(1usize)))
+                let v133 = core.num.Wrapping.new(w)
+                let w133 = (v133 - core.num.Wrapping.new(1usize)).get()
+                let v135 = core.num.Wrapping.new(0i128)
+                let mv = (v135 - core.num.Wrapping.new(emit.inst.pow2(w133))).get()
                 let minv = emit.inst.const_int(g, ty, mv)
                 let mn = emit.tmp(g)
                 emit.inst.icmp(g, mn, "eq", ty, a, minv)
@@ -231,19 +234,19 @@ fn emit.inst.call(g: &mut emit.G, dst: usize, ty: usize, rest: &str) -> () uses 
     emit.w(g, " @\"k.")
     emit.w(g, name)
     emit.w(g, "\"(")
-    let mut j = 0usize
+    let mut j = core.num.Wrapping.new(0usize)
     let np_item_ii = emit.util.piece_count(argstr, ", ")
     for kk_item_ii in core.iter.range(0usize, np_item_ii) {
         let item = emit.util.piece_at(argstr, ", ", kk_item_ii)
         if !item.is_empty() {
             let v = emit.util.vid(item.trim())
-            if j > 0usize {
+            if j.get() > 0usize {
                 emit.w(g, ", ")
             }
             emit.ty.wlty(g, emit.inst.vt(g, v))
             emit.w(g, " ")
             emit.wv(g, v)
-            j = j.wrapping_add(1usize)
+            j = j + core.num.Wrapping.new(1usize)
         }
     }
     emit.w(g, ")\n")
@@ -365,14 +368,14 @@ fn emit.inst.def_head(g: &mut emit.G, dst: usize) -> () uses [alloc] panics may 
 end emit.inst.def_head
 
 fn emit.inst.edges_of(g: &mut emit.G, to: usize, args: &str) -> () uses [alloc] panics may pub
-    let mut j = 0usize
+    let mut j = core.num.Wrapping.new(0usize)
     let np_item_np = emit.util.piece_count(args, ", ")
     for kk_item_np in core.iter.range(0usize, np_item_np) {
         let item = emit.util.piece_at(args, ", ", kk_item_np)
         if !item.is_empty() {
             let v = emit.util.vid(item.trim())
-            emit.edge(g, to, j, v)
-            j = j.wrapping_add(1usize)
+            emit.edge(g, to, j.get(), v)
+            j = j + core.num.Wrapping.new(1usize)
         }
     }
 end emit.inst.edges_of
@@ -478,7 +481,7 @@ fn emit.inst.extract(g: &mut emit.G, a: usize, n: usize, off: usize, w: usize) -
         emit.w(g, " ")
         emit.wv(g, a)
         emit.w(g, ", ")
-        emit.wn(g, off.wrapping_mul(8usize))
+        emit.wn(g, (core.num.Wrapping.new(off) * core.num.Wrapping.new(8usize)).get())
         emit.w(g, "\n")
         x = s
     }
@@ -866,22 +869,24 @@ end emit.inst.inst
 fn emit.inst.int_text(g: &mut emit.G, dst: usize, t: usize, lit: &str) -> () uses [alloc] panics may pub
     let w = emit.ty.int_bits(g, t)
     let v = emit.util.lit_i128(lit)
-    let mut r = v
+    let mut r = core.num.Wrapping.new(v)
     if w < 128usize {
         let m = emit.inst.pow2(w)
-        r = v % m
-        if r < 0i128 {
-            r = r.wrapping_add(m)
+        r = core.num.Wrapping.new(v % m)
+        if r.get() < 0i128 {
+            r = r + core.num.Wrapping.new(m)
         }
-        if r >= emit.inst.pow2(w.wrapping_sub(1usize)) {
-            r = r.wrapping_sub(m)
+        let v878 = core.num.Wrapping.new(w)
+        let w878 = (v878 - core.num.Wrapping.new(1usize)).get()
+        if r.get() >= emit.inst.pow2(w878) {
+            r = r - core.num.Wrapping.new(m)
         }
     }
     emit.inst.def_head(g, dst)
     emit.w(g, "add ")
     emit.ty.wlty(g, t)
     emit.w(g, " ")
-    emit.util.push_i128(&mut g.buf.cur, r)
+    emit.util.push_i128(&mut g.buf.cur, r.get())
     emit.w(g, ", 0\n")
 end emit.inst.int_text
 
@@ -959,13 +964,13 @@ fn emit.inst.make(g: &mut emit.G, dst: usize, ty: usize, s1: &str, args: &str) -
         emit.w(g, "\n")
         acc = o
     }
-    let mut j = 0usize
+    let mut j = core.num.Wrapping.new(0usize)
     let np_item_aei = emit.util.piece_count(args, ", ")
     for kk_item_aei in core.iter.range(0usize, np_item_aei) {
         let item = emit.util.piece_at(args, ", ", kk_item_aei)
         if !item.is_empty() {
             let v = emit.util.vid(item.trim())
-            let (off, fty) = emit.agg.field(g, aid, variant, j)
+            let (off, fty) = emit.agg.field(g, aid, variant, j.get())
             let bits = emit.inst.to_bits(g, fty, v)
             let w = emit.agg.field_w(g, fty)
             let placed = emit.inst.place(g, bits, w, n, off)
@@ -979,7 +984,7 @@ fn emit.inst.make(g: &mut emit.G, dst: usize, ty: usize, s1: &str, args: &str) -
             emit.wv(g, placed)
             emit.w(g, "\n")
             acc = o
-            j = j.wrapping_add(1usize)
+            j = j + core.num.Wrapping.new(1usize)
         }
     }
     emit.inst.copy_from(g, dst, ty, acc)
@@ -1097,7 +1102,9 @@ fn emit.inst.neg(g: &mut emit.G, dst: usize, ty: usize, _s1: &str, mode: &str, a
         core.panic.panic("negation on a non-integer type")
     }
     if mode != "wrap" {
-        let mv = 0i128.wrapping_sub(emit.inst.pow2(w.wrapping_sub(1usize)))
+        let v1100 = core.num.Wrapping.new(w)
+        let w1100 = (v1100 - core.num.Wrapping.new(1usize)).get()
+        let mv = (core.num.Wrapping.new(0i128) - core.num.Wrapping.new(emit.inst.pow2(w1100))).get()
         let mn = emit.inst.const_int(g, ty, mv)
         let m = emit.tmp(g)
         emit.inst.icmp(g, m, "eq", ty, a, mn)
@@ -1112,7 +1119,7 @@ fn emit.inst.neg(g: &mut emit.G, dst: usize, ty: usize, _s1: &str, mode: &str, a
 end emit.inst.neg
 
 fn emit.inst.pack_const(g: &mut emit.G, dst: usize, s: usize, tag: bool, pay: usize) -> () uses [alloc] panics may pub
-    let n = s.wrapping_add(1usize)
+    let n = (core.num.Wrapping.new(s) + core.num.Wrapping.new(1usize)).get()
     let z = emit.tmp(g)
     emit.inst.def_head(g, z)
     emit.w(g, "zext i")
@@ -1155,7 +1162,7 @@ fn emit.inst.pack_const(g: &mut emit.G, dst: usize, s: usize, tag: bool, pay: us
 end emit.inst.pack_const
 
 fn emit.inst.pack_vid(g: &mut emit.G, dst: usize, s: usize, tagv: usize, pay: usize) -> () uses [alloc] panics may pub
-    let n = s.wrapping_add(1usize)
+    let n = (core.num.Wrapping.new(s) + core.num.Wrapping.new(1usize)).get()
     let z = emit.tmp(g)
     emit.inst.def_head(g, z)
     emit.w(g, "zext i")
@@ -1195,22 +1202,24 @@ fn emit.inst.panic(g: &mut emit.G, dst: usize, rest: &str) -> () uses [alloc] pa
     let q = emit.util.after(rest, 5usize).trim()
     let mut raw: std.vec.Vec<u8> = std.vec.Vec.new()
     let stop = emit.util.unquote(q, &mut raw)
-    let tail = emit.util.after(q, stop.wrapping_add(1usize)).trim()
+    let v1198 = core.num.Wrapping.new(stop)
+    let w1198 = (v1198 + core.num.Wrapping.new(1usize)).get()
+    let tail = emit.util.after(q, w1198).trim()
     let mut fmt: std.vec.Vec<u8> = std.vec.Vec.new()
     let bb_b_anp = "panic: ".as_bytes()
-    let mut kk_b_anp = 0usize
-    while kk_b_anp < bb_b_anp.len() {
-        let b = match bb_b_anp.get(kk_b_anp) {
+    let mut kk_b_anp = core.num.Wrapping.new(0usize)
+    while kk_b_anp.get() < bb_b_anp.len() {
+        let b = match bb_b_anp.get(kk_b_anp.get()) {
             Some(x) => *x
             None => 0u8
         }
         emit.util.push_byte(&mut fmt, b)
-        kk_b_anp = kk_b_anp.wrapping_add(1usize)
+        kk_b_anp = kk_b_anp + core.num.Wrapping.new(1usize)
     }
     let bb_b_ans = raw.as_slice()
-    let mut kk_b_ans = 0usize
-    while kk_b_ans < bb_b_ans.len() {
-        let b = match bb_b_ans.get(kk_b_ans) {
+    let mut kk_b_ans = core.num.Wrapping.new(0usize)
+    while kk_b_ans.get() < bb_b_ans.len() {
+        let b = match bb_b_ans.get(kk_b_ans.get()) {
             Some(x) => *x
             None => 0u8
         }
@@ -1218,7 +1227,7 @@ fn emit.inst.panic(g: &mut emit.G, dst: usize, rest: &str) -> () uses [alloc] pa
             emit.util.push_byte(&mut fmt, 37u8)
         }
         emit.util.push_byte(&mut fmt, b)
-        kk_b_ans = kk_b_ans.wrapping_add(1usize)
+        kk_b_ans = kk_b_ans + core.num.Wrapping.new(1usize)
     }
     let mut vals = std.string.String.new()
     if tail.starts_with("%") {
@@ -1248,14 +1257,14 @@ fn emit.inst.panic(g: &mut emit.G, dst: usize, rest: &str) -> () uses [alloc] pa
             ": %llu"
         }
         let bb_b_aoz = suffix.as_bytes()
-        let mut kk_b_aoz = 0usize
-        while kk_b_aoz < bb_b_aoz.len() {
-            let b = match bb_b_aoz.get(kk_b_aoz) {
+        let mut kk_b_aoz = core.num.Wrapping.new(0usize)
+        while kk_b_aoz.get() < bb_b_aoz.len() {
+            let b = match bb_b_aoz.get(kk_b_aoz.get()) {
                 Some(bv) => *bv
                 None => 0u8
             }
             emit.util.push_byte(&mut fmt, b)
-            kk_b_aoz = kk_b_aoz.wrapping_add(1usize)
+            kk_b_aoz = kk_b_aoz + core.num.Wrapping.new(1usize)
         }
         emit.util.push_str(&mut vals, ", i64 %v")
         emit.util.push_num(&mut vals, x)
@@ -1294,7 +1303,7 @@ fn emit.inst.payload(g: &mut emit.G, dst: usize, ty: usize, a: usize) -> () uses
         let w = emit.tmp(g)
         emit.inst.def_head(g, w)
         emit.w(g, "trunc i")
-        emit.wn(g, s.wrapping_add(1usize))
+        emit.wn(g, (core.num.Wrapping.new(s) + core.num.Wrapping.new(1usize)).get())
         emit.w(g, " ")
         emit.wv(g, a)
         emit.w(g, " to i")
@@ -1347,7 +1356,7 @@ fn emit.inst.place(g: &mut emit.G, v: usize, w: usize, n: usize, off: usize) -> 
         emit.w(g, " ")
         emit.wv(g, x)
         emit.w(g, ", ")
-        emit.wn(g, off.wrapping_mul(8usize))
+        emit.wn(g, (core.num.Wrapping.new(off) * core.num.Wrapping.new(8usize)).get())
         emit.w(g, "\n")
         x = s
     }
@@ -1355,11 +1364,11 @@ fn emit.inst.place(g: &mut emit.G, v: usize, w: usize, n: usize, off: usize) -> 
 end emit.inst.place
 
 fn emit.inst.pow2(w: usize) -> i128 uses [] panics never pub
-    let mut m = 1i128
+    let mut m = core.num.Wrapping.new(1i128)
     for _ in core.iter.range(0usize, w) {
-        m = m.wrapping_mul(2i128)
+        m = m * core.num.Wrapping.new(2i128)
     }
-    m
+    m.get()
 end emit.inst.pow2
 
 fn emit.inst.ptr_add(g: &mut emit.G, dst: usize, p: usize, o: usize) -> () uses [alloc] panics may pub
@@ -1401,7 +1410,7 @@ fn emit.inst.setfield(g: &mut emit.G, dst: usize, ty: usize, args: &str) -> () u
             emit.w(g, " ")
             emit.wv(g, z)
             emit.w(g, ", ")
-            emit.wn(g, off.wrapping_mul(8usize))
+            emit.wn(g, (core.num.Wrapping.new(off) * core.num.Wrapping.new(8usize)).get())
             emit.w(g, "\n")
         }
         let inv = emit.tmp(g)
@@ -1483,12 +1492,14 @@ end emit.inst.shift
 fn emit.inst.static_bytes(g: &mut emit.G, dst: usize, hex: &str) -> () uses [alloc] panics may pub
     let mut bytes: std.vec.Vec<u8> = std.vec.Vec.new()
     let hb = hex.as_bytes()
-    let mut i = 0usize
-    while i.wrapping_add(1usize) < hb.len() {
-        let hi = emit.util.hex_at(hb, i)
-        let lo = emit.util.hex_at(hb, i.wrapping_add(1usize))
-        emit.util.push_byte(&mut bytes, hi.wrapping_mul(16u8).wrapping_add(lo))
-        i = i.wrapping_add(2usize)
+    let mut i = core.num.Wrapping.new(0usize)
+    while (i + core.num.Wrapping.new(1usize)).get() < hb.len() {
+        let hi = emit.util.hex_at(hb, i.get())
+        let lo = emit.util.hex_at(hb, (i + core.num.Wrapping.new(1usize)).get())
+        let v1490 = core.num.Wrapping.new(hi)
+        let w1490 = (v1490 * core.num.Wrapping.new(16u8) + core.num.Wrapping.new(lo)).get()
+        emit.util.push_byte(&mut bytes, w1490)
+        i = i + core.num.Wrapping.new(2usize)
     }
     let mut esc = emit.util.new_str()
     emit.util.c_escape(bytes.as_slice(), &mut esc)
@@ -1544,7 +1555,7 @@ fn emit.inst.tag(g: &mut emit.G, dst: usize, ty: usize, a: usize) -> () uses [al
         let sh = emit.tmp(g)
         emit.inst.def_head(g, sh)
         emit.w(g, "lshr i")
-        emit.wn(g, s.wrapping_add(1usize))
+        emit.wn(g, (core.num.Wrapping.new(s) + core.num.Wrapping.new(1usize)).get())
         emit.w(g, " ")
         emit.wv(g, a)
         emit.w(g, ", ")
@@ -1552,7 +1563,7 @@ fn emit.inst.tag(g: &mut emit.G, dst: usize, ty: usize, a: usize) -> () uses [al
         emit.w(g, "\n")
         emit.inst.def_head(g, dst)
         emit.w(g, "trunc i")
-        emit.wn(g, s.wrapping_add(1usize))
+        emit.wn(g, (core.num.Wrapping.new(s) + core.num.Wrapping.new(1usize)).get())
         emit.w(g, " ")
         emit.wv(g, sh)
         emit.w(g, " to i1\n")

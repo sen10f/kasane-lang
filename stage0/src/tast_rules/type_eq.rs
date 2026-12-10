@@ -445,11 +445,17 @@ impl<'a> W<'a> {
                         }
                     }
                 } else {
-                    if let Err(err) = unify(&lhs.ty, &rhs.ty, false, 0) {
-                        let (l, r) = shown(&lhs.ty, &rhs.ty, &err);
-                        self.diag("E2024", format!("operands of `{}` have different types: `{}` and `{}`", op, l, r), e.line);
+                    let wchk = crate::types::wrap_chk(op, lhs.ty.strip(), rhs.ty.strip());
+                    if let Some((code, msg)) = wchk.as_ref().and_then(|c| c.diag.clone()) {
+                        self.diag(code, msg, e.line);
                     }
-                    if matches!(op.as_str(), "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^") {
+                    if !wchk.as_ref().is_some_and(|c| c.skip_unify) {
+                        if let Err(err) = unify(&lhs.ty, &rhs.ty, false, 0) {
+                            let (l, r) = shown(&lhs.ty, &rhs.ty, &err);
+                            self.diag("E2024", format!("operands of `{}` have different types: `{}` and `{}`", op, l, r), e.line);
+                        }
+                    }
+                    if !wchk.as_ref().is_some_and(|c| c.skip_arith) && matches!(op.as_str(), "+" | "-" | "*" | "/" | "%" | "&" | "|" | "^") {
                         // 4.1: `+ - * /` は整数と浮動小数だけ、`%` は整数だけ、`& | ^` は整数と `bool` だけ。
                         // `str`・`String`・構造体などそれ以外は型の誤り (実行系は `bad operands` で panic する)。
                         let t = lhs.ty.strip();
@@ -483,6 +489,7 @@ impl<'a> W<'a> {
                                 matches!(p.as_str(), "char" | "str" | "f32" | "f64")
                             }
                         }
+                        Ty::Named(n, ..) if neg && n == "core.num.Wrapping" => false,
                         Ty::Unit | Ty::Tuple(_) | Ty::Array(..) | Ty::Slice(_) | Ty::Ptr(..) | Ty::Named(..) => true,
                         _ => false,
                     };

@@ -24,7 +24,9 @@ end t.main
 fn t.note(log: *mut u64, id: u64) -> () uses [] panics never
     unsafe "drop" "append to the drop log owned by the test" {
         let old = core.ptr.read(core.ptr.as_const(log))
-        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(id))
+        let v27 = core.num.Wrapping.new(old)
+        let w27 = (v27 * core.num.Wrapping.new(10u64) + core.num.Wrapping.new(id)).get()
+        core.ptr.write(log, w27)
     }
 end t.note
 

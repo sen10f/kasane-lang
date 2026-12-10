@@ -66,13 +66,15 @@ fn types.lower.ty(env: &types.env.Env, ar: &mut types.ty.Arena, cx: &types.chk.C
         let name = resolve.ast.text(src, n.a, n.b)
         let g = types.chk.find(cx, name, true)
         if g != 0usize {
-            return Ok(types.chk.ty_at(cx, g.wrapping_sub(1usize)))
+            let v69 = core.num.Wrapping.new(g)
+            let w69 = (v69 - core.num.Wrapping.new(1usize)).get()
+            return Ok(types.chk.ty_at(cx, w69))
         }
         let it = types.env.lookup(env, file, name)?
         if it == 0usize {
             return Ok(types.ty.UNKNOWN)
         }
-        let item = it.wrapping_sub(1usize)
+        let item = (core.num.Wrapping.new(it) - core.num.Wrapping.new(1usize)).get()
         let ik = env.tab.items.as_slice().get(item)
         let is_ty = match ik {
             Some(x) => x.kind == parse.ast.Kind.TypeDef || x.kind == parse.ast.Kind.EnumDef

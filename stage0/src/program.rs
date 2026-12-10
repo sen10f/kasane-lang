@@ -1117,6 +1117,9 @@ impl Program {
                 self.sigs.insert(d.name.clone(), idx);
             }
             "const" | "static" => {
+                if d.kw == "const" {
+                    crate::types::note_item_const(&d.name, d.init.as_ref());
+                }
                 self.consts.insert(d.name.clone(), idx);
             }
             "type" | "enum" | "trait" => {

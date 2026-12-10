@@ -24,7 +24,7 @@ fn t.ok(flag: bool) -> u32 uses [] panics never
         t.close(r)
     } else {
         let n = t.close(r)
-        n.wrapping_add(1u32)
+        (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()
     }
 end t.ok
 

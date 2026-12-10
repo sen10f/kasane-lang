@@ -1,0 +1,9 @@
+{
+  "id": "lcg32",
+  "title": "線形合同法の乱数 (32 ビット)",
+  "order": 29,
+  "spec": "線形合同法の次の状態を返す。次の状態は、今の状態に 1664525 を掛けて 1013904223 を足した値を、2 の 32 乗で割った余りとする (u32 の範囲に収める)。lcg_nth は、種から lcg_next を n 回くり返した状態を返す (n が 0 なら種そのまま)。",
+  "decl": "fn bench.lcg_next(state: u32) -> u32\nfn bench.lcg_nth(seed: u32, n: u32) -> u32",
+  "level": "basic",
+  "opt_in": true
+}

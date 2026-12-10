@@ -61,20 +61,17 @@ fn same(name: &str, src: &str) -> String {
     text(&tree.stdout)
 }
 
-const PRE: &str = r#"fn t.put(m: &mut alloc.collections.HashMap<u64, u64, std.alloc.System>, k: u64, v: u64) -> () uses [alloc] panics may
+const PRE: &str = r#"fn t.key(i: u64) -> u64 uses [] panics never
+    (core.num.Wrapping.new(i) * core.num.Wrapping.new(11_400_714_819_323_198_485u64)).get()
+end t.key
+
+fn t.put(m: &mut std.collections.HashMap<u64, u64>, k: u64, v: u64) -> () uses [alloc] panics may
     match m.insert(k, v) {
         Ok(_o) => {
         }
-        Err(_e) => {
-            core.panic.panic("alloc")
-        }
+        Err(_) => core.panic.panic("alloc")
     }
 end t.put
-
-fn t.key(i: u64) -> u64 uses [] panics never
-    i.wrapping_mul(11_400_714_819_323_198_485u64)
-end t.key
-
 "#;
 
 fn prog(main: &str) -> String {
@@ -86,28 +83,28 @@ fn growth_across_many_resizes_keeps_every_entry_and_insertion_order() {
     let out = same(
         "growth",
         &prog(r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
+    let mut m = std.collections.HashMap.new()
     let mut i = 0u64
     while i < 40_000u64 {
         t.put(&mut m, t.key(i), i)
-        i = i.wrapping_add(1u64)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u64)).get()
     }
     core.check.eq(m.len(), 40_000usize)
     i = 0u64
     while i < 40_000u64 {
         let k = t.key(i)
         core.check.eq(m.get(&k), Some(&i))
-        let miss = t.key(i.wrapping_add(40_000u64))
+        let miss = t.key((core.num.Wrapping.new(i) + core.num.Wrapping.new(40_000u64)).get())
         core.check.eq(m.contains_key(&miss), false)
-        i = i.wrapping_add(1u64)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u64)).get()
     }
-    let mut idx = 0u64
+    let mut idx = core.num.Wrapping.new(0u64)
     for (key, val) in m.iter() {
-        core.check.eq(*key, t.key(idx))
-        core.check.eq(*val, idx)
-        idx = idx.wrapping_add(1u64)
+        core.check.eq(*key, t.key(idx.get()))
+        core.check.eq(*val, idx.get())
+        idx = idx + core.num.Wrapping.new(1u64)
     }
-    core.check.eq(idx, 40_000u64)
+    core.check.eq(idx.get(), 40_000u64)
     core.mem.drop(std.io.print_line("growth ok"))
     Ok(())
 end t.main
@@ -121,44 +118,48 @@ fn remove_then_reinsert_moves_the_entry_to_the_end() {
     let out = same(
         "reinsert",
         &prog(r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
+    let mut m = std.collections.HashMap.new()
     let mut i = 0u64
-    while i < 5_000u64 {
+    while i < 5000u64 {
         t.put(&mut m, i, i)
-        i = i.wrapping_add(1u64)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u64)).get()
     }
     i = 0u64
-    while i < 5_000u64 {
+    while i < 5000u64 {
         core.check.eq(m.remove(&i), Some(i))
-        i = i.wrapping_add(2u64)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(2u64)).get()
     }
-    core.check.eq(m.len(), 2_500usize)
+    core.check.eq(m.len(), 2500usize)
     i = 0u64
-    while i < 5_000u64 {
+    while i < 5000u64 {
         core.check.eq(m.contains_key(&i), i & 1u64 == 1u64)
-        i = i.wrapping_add(1u64)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u64)).get()
     }
     core.check.eq(m.remove(&0u64), None)
     i = 0u64
-    while i < 5_000u64 {
-        t.put(&mut m, i, i.wrapping_add(1_000_000u64))
-        i = i.wrapping_add(2u64)
+    while i < 5000u64 {
+        t.put(&mut m, i, (core.num.Wrapping.new(i) + core.num.Wrapping.new(1_000_000u64)).get())
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(2u64)).get()
     }
-    core.check.eq(m.len(), 5_000usize)
+    core.check.eq(m.len(), 5000usize)
     let mut pos = 0u64
     for (key, val) in m.iter() {
-        if pos < 2_500u64 {
-            let want = pos.wrapping_mul(2u64).wrapping_add(1u64)
+        if pos < 2500u64 {
+            let v29 = core.num.Wrapping.new(pos)
+            let want = (v29 * core.num.Wrapping.new(2u64) + core.num.Wrapping.new(1u64)).get()
             core.check.eq(*key, want)
             core.check.eq(*val, want)
         } else {
-            let want = pos.wrapping_sub(2_500u64).wrapping_mul(2u64)
+            let v33 = core.num.Wrapping.new(pos)
+            let want = ((v33 - core.num.Wrapping.new(2500u64)) * core.num.Wrapping.new(2u64)).get()
             core.check.eq(*key, want)
-            core.check.eq(*val, want.wrapping_add(1_000_000u64))
+            let v37 = core.num.Wrapping.new(want)
+            let w37 = (v37 + core.num.Wrapping.new(1_000_000u64)).get()
+            core.check.eq(*val, w37)
         }
-        pos = pos.wrapping_add(1u64)
+        pos = (core.num.Wrapping.new(pos) + core.num.Wrapping.new(1u64)).get()
     }
-    core.check.eq(pos, 5_000u64)
+    core.check.eq(pos, 5000u64)
     core.mem.drop(std.io.print_line("reinsert ok"))
     Ok(())
 end t.main
@@ -172,29 +173,29 @@ fn iteration_order_after_removals_skips_tombstones_and_survives_growth() {
     let out = same(
         "removals",
         &prog(r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
+    let mut m = std.collections.HashMap.new()
     let mut i = 0u64
-    while i < 3_000u64 {
+    while i < 3000u64 {
         t.put(&mut m, t.key(i), i)
         if i % 3u64 == 1u64 {
-            let old = t.key(i.wrapping_sub(1u64))
+            let old = t.key((core.num.Wrapping.new(i) - core.num.Wrapping.new(1u64)).get())
             core.mem.drop(m.remove(&old))
         }
-        i = i.wrapping_add(1u64)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u64)).get()
     }
     let mut want = 0u64
-    let mut seen = 0usize
+    let mut seen = core.num.Wrapping.new(0usize)
     for (key, val) in m.iter() {
-        while want % 3u64 == 0u64 && want < 3_000u64 {
-            want = want.wrapping_add(1u64)
+        while want % 3u64 == 0u64 && want < 3000u64 {
+            want = (core.num.Wrapping.new(want) + core.num.Wrapping.new(1u64)).get()
         }
         core.check.eq(*val, want)
         core.check.eq(*key, t.key(want))
-        want = want.wrapping_add(1u64)
-        seen = seen.wrapping_add(1usize)
+        want = (core.num.Wrapping.new(want) + core.num.Wrapping.new(1u64)).get()
+        seen = seen + core.num.Wrapping.new(1usize)
     }
-    core.check.eq(seen, m.len())
-    core.check.eq(seen, 2_000usize)
+    core.check.eq(seen.get(), m.len())
+    core.check.eq(seen.get(), 2000usize)
     core.mem.drop(std.io.print_line("removals ok"))
     Ok(())
 end t.main
@@ -208,23 +209,25 @@ fn random_churn_in_a_dense_table_matches_a_model() {
     let out = same(
         "churn",
         &prog(r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
+    let mut m = std.collections.HashMap.new()
     let mut model = [0u64; 1024]
     let mut x = 12_345u64
-    let mut stamp = 0u64
-    let mut step = 0u32
-    while step < 60_000u32 {
-        x = x.wrapping_mul(6_364_136_223_846_793_005u64).wrapping_add(1_442_695_040_888_963_407u64)
-        let key = x.wrapping_shr(40u32) & 1_023u64
+    let mut stamp = core.num.Wrapping.new(0u64)
+    let mut step = core.num.Wrapping.new(0u32)
+    while step.get() < 60_000u32 {
+        let v8 = core.num.Wrapping.new(x)
+        let v8a = v8 * core.num.Wrapping.new(6_364_136_223_846_793_005u64)
+        x = (v8a + core.num.Wrapping.new(1_442_695_040_888_963_407u64)).get()
+        let key = (core.num.Wrapping.new(x) >> 40u32).get() & 1023u64
         let slot = usize.from_u64(key)
-        let op = x.wrapping_shr(20u32) & 3u64
+        let op = (core.num.Wrapping.new(x) >> 20u32).get() & 3u64
         if op < 2u64 {
             if model[slot] != 0u64 {
                 core.check.eq(m.remove(&key), Some(model[slot]))
             }
-            stamp = stamp.wrapping_add(1u64)
-            t.put(&mut m, key, stamp)
-            model[slot] = stamp
+            stamp = stamp + core.num.Wrapping.new(1u64)
+            t.put(&mut m, key, stamp.get())
+            model[slot] = stamp.get()
         } else if op == 2u64 {
             if model[slot] != 0u64 {
                 core.check.eq(m.remove(&key), Some(model[slot]))
@@ -232,31 +235,29 @@ fn random_churn_in_a_dense_table_matches_a_model() {
             } else {
                 core.check.eq(m.remove(&key), None)
             }
+        } else if model[slot] != 0u64 {
+            core.check.eq(m.get(&key), Some(&model[slot]))
         } else {
-            if model[slot] != 0u64 {
-                core.check.eq(m.get(&key), Some(&model[slot]))
-            } else {
-                core.check.eq(m.contains_key(&key), false)
-            }
+            core.check.eq(m.contains_key(&key), false)
         }
-        step = step.wrapping_add(1u32)
+        step = step + core.num.Wrapping.new(1u32)
     }
-    let mut live = 0usize
+    let mut live = core.num.Wrapping.new(0usize)
     let mut last = 0u64
     for (key, val) in m.iter() {
         core.check.eq(model[usize.from_u64(*key)], *val)
         core.check.eq(*val > last, true)
         last = *val
-        live = live.wrapping_add(1usize)
+        live = live + core.num.Wrapping.new(1usize)
     }
-    let mut count = 0usize
+    let mut count = core.num.Wrapping.new(0usize)
     for v in model.iter() {
         if *v != 0u64 {
-            count = count.wrapping_add(1usize)
+            count = count + core.num.Wrapping.new(1usize)
         }
     }
-    core.check.eq(live, count)
-    core.check.eq(m.len(), count)
+    core.check.eq(live.get(), count.get())
+    core.check.eq(m.len(), count.get())
     core.mem.drop(std.io.print_line("churn ok"))
     Ok(())
 end t.main

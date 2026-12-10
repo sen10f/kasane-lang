@@ -14,6 +14,19 @@ const SRC: &str = r#"type t.App
     frame: u64
 end t.App
 
+fn t.App.apply(self: &mut t.App, m: ()) -> () uses [alloc] panics never
+    self.model = m
+    match self.items.push(self.frame) {
+        Ok(_) => ()
+        Err(_) => ()
+    }
+    self.frame = (core.num.Wrapping.new(self.frame) + core.num.Wrapping.new(1u64)).get()
+end t.App.apply
+
+fn t.App.get(self: &t.App) -> () uses [] panics never
+    self.model
+end t.App.get
+
 fn t.App.new(model: ()) -> t.App uses [] panics never
     t.App {
         model: model
@@ -22,20 +35,7 @@ fn t.App.new(model: ()) -> t.App uses [] panics never
     }
 end t.App.new
 
-fn t.App.apply(self: &mut t.App, m: ()) -> () uses [alloc] panics never
-    self.model = m
-    match self.items.push(self.frame) {
-        Ok(_) => ()
-        Err(_) => ()
-    }
-    self.frame = self.frame.wrapping_add(1u64)
-end t.App.apply
-
-fn t.App.get(self: &t.App) -> () uses [] panics never
-    self.model
-end t.App.get
-
-fn t.main() -> Result<(), std.io.Error> uses [io.console.out, alloc] panics may
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut a = t.App.new(())
     a.apply(())
     a.apply(a.get())

@@ -59,9 +59,9 @@ fn s_of_an_acyclic_entry_covers_the_measured_stack() {
     if !clang_available() || cfg!(not(target_os = "linux")) {
         return;
     }
-    let src = "fn t.c(x: u64) -> u64 uses [] panics never\n    x.wrapping_add(1u64)\nend t.c\n\n\
-         fn t.b(x: u64) -> u64 uses [] panics never\n    t.c(x).wrapping_mul(2u64)\nend t.b\n\n\
-         fn t.a(x: u64) -> u64 uses [] panics never\n    t.b(x).wrapping_add(t.c(x))\nend t.a\n\n\
+    let src = "fn t.c(x: u64) -> u64 uses [] panics never\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(1u64)).get()\nend t.c\n\n\
+         fn t.b(x: u64) -> u64 uses [] panics never\n    (core.num.Wrapping.new(t.c(x)) * core.num.Wrapping.new(2u64)).get()\nend t.b\n\n\
+         fn t.a(x: u64) -> u64 uses [] panics never\n    (core.num.Wrapping.new(t.b(x)) + core.num.Wrapping.new(t.c(x))).get()\nend t.a\n\n\
          fn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let r = t.a(1u64)\n    core.mem.drop(r)\n    Ok(())\nend t.main\n";
     check_root("kvs_chain", src, "t.main");
 }

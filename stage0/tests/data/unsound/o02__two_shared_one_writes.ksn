@@ -1,7 +1,7 @@
 fn t.f(q: &u64, r: &[&mut u64; 1]) -> u64 uses [] panics may
     let x = *q
     *r[0usize] = 5u64
-    x.wrapping_add(*q)
+    (core.num.Wrapping.new(x) + core.num.Wrapping.new(*q)).get()
 end t.f
 
 fn t.main() -> () uses [alloc, io.console] panics may

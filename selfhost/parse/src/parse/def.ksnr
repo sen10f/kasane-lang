@@ -6,6 +6,8 @@ fn accept_pub(p: &mut parse::cur::P) -> usize {
 }
 
 // 本体: `end` の手前までの文。Block を返す。
+#[uses(alloc)]
+#[panics(never)]
 fn body(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     let mut stmts = std::vec::Vec::new();
@@ -22,6 +24,8 @@ fn body(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // const / static: c = 型, d = 初期化式, e = pub。
+#[uses(alloc)]
+#[panics(never)]
 fn constant(p: &mut parse::cur::P, kind: parse::ast::Kind) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     parse::cur::advance(p);
@@ -35,7 +39,6 @@ fn constant(p: &mut parse::cur::P, kind: parse::ast::Kind) -> Result<usize, pars
     parse::ast::add6(&mut p.ast, kind, at, a, b, t, init, vis, 0usize)
 }
 
-// `derive [A, B]`。List (子は名前のトークンを a に持つ Param) を返す。
 fn derive(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     parse::cur::advance(p);
@@ -52,7 +55,6 @@ fn derive(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     parse::ast::list(&mut p.ast, &items, at)
 }
 
-// `end FQN` を読み、名前が定義と同じか確かめる。
 fn end_name(p: &mut parse::cur::P, src: &[u8], a: usize, b: usize) -> Result<(), parse::err::Error> {
     parse::cur::expect_kw(p, parse::tok::KW_END)?;
     let at = parse::cur::tok(p);
@@ -69,6 +71,8 @@ fn end_name(p: &mut parse::cur::P, src: &[u8], a: usize, b: usize) -> Result<(),
 }
 
 // extern: c = パラメータ, d = 戻り値の型, e = link の文字列トークン + 1。
+#[uses(alloc)]
+#[panics(never)]
 fn extern_def(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     parse::cur::advance(p);
@@ -83,7 +87,7 @@ fn extern_def(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
         if parse::cur::kind(p) != parse::tok::Kind::Str {
             return Err(parse::cur::fail(p, parse::err::E_EXPECT, 0u32))
         }
-        link = p.pos.wrapping_add(1usize);
+        link = (core::num::Wrapping::new(p.pos) + core::num::Wrapping::new(1usize)).get();
         parse::cur::advance(p)
     }
     parse::cur::expect_nl(p)?;
@@ -91,6 +95,8 @@ fn extern_def(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // フィールド行 `名前: 型 [pub]`。FieldDecl の a = 名前, b = 型, c = pub。
+#[uses(alloc)]
+#[panics(never)]
 fn field(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let name = parse::cur::name_tok(p)?;
     parse::cur::expect_ch(p, b':')?;
@@ -100,6 +106,8 @@ fn field(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // ファイル全体を解析し、定義のノードを ast.defs に並べる。sig = true は .sig (fn に本体なし)。
+#[uses(alloc)]
+#[panics(never)]
 pub fn file(p: &mut parse::cur::P, src: &[u8], sig: bool) -> Result<(), parse::err::Error> {
     loop {
         parse::cur::skip_nl(p);
@@ -113,6 +121,8 @@ pub fn file(p: &mut parse::cur::P, src: &[u8], sig: bool) -> Result<(), parse::e
 }
 
 // fn: c = FnSig (a = ジェネリクス, b = パラメータ, c = 戻り値, d = Attrs), d = 本体 (.sig では 0), e = pub。
+#[uses(alloc)]
+#[panics(never)]
 fn fn_def(p: &mut parse::cur::P, src: &[u8], sig: bool) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     parse::cur::advance(p);
@@ -136,6 +146,8 @@ fn fn_def(p: &mut parse::cur::P, src: &[u8], sig: bool) -> Result<usize, parse::
 }
 
 // impl 行: a, b = 行全体の範囲, c = ジェネリクス, d = トレイト参照, e = 対象の型。
+#[uses(alloc)]
+#[panics(never)]
 fn impl_line(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     let start = parse::cur::start_byte(p);
@@ -149,7 +161,6 @@ fn impl_line(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     parse::ast::add6(&mut p.ast, parse::ast::Kind::ImplLine, at, start, stop, generics, tr, t, 0usize)
 }
 
-// import: a, b = モジュール名の範囲。
 fn import_line(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     parse::cur::advance(p);
@@ -159,6 +170,8 @@ fn import_line(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
 }
 
 // 定義 1 つ。
+#[uses(alloc)]
+#[panics(never)]
 fn one(p: &mut parse::cur::P, src: &[u8], sig: bool) -> Result<usize, parse::err::Error> {
     let t = parse::cur::tok(p);
     if t.kind != parse::tok::Kind::Kw {
@@ -202,6 +215,8 @@ fn one(p: &mut parse::cur::P, src: &[u8], sig: bool) -> Result<usize, parse::err
 }
 
 // type / enum: c = ジェネリクス, d = 項目の List, e = derive, f = フラグ。
+#[uses(alloc)]
+#[panics(never)]
 fn record(p: &mut parse::cur::P, src: &[u8], kind: parse::ast::Kind, is_enum: bool) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     parse::cur::advance(p);
@@ -239,6 +254,8 @@ fn same(src: &[u8], a: usize, b: usize, c: usize, d: usize) -> bool {
 }
 
 // test: d = 本体。
+#[uses(alloc)]
+#[panics(never)]
 fn test_def(p: &mut parse::cur::P, src: &[u8]) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     parse::cur::advance(p);
@@ -250,6 +267,8 @@ fn test_def(p: &mut parse::cur::P, src: &[u8]) -> Result<usize, parse::err::Erro
 }
 
 // trait: c = ジェネリクス, d = requires の List, e = メソッドの List, f = pub。
+#[uses(alloc)]
+#[panics(never)]
 fn trait_def(p: &mut parse::cur::P, src: &[u8]) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     parse::cur::advance(p);
@@ -281,6 +300,8 @@ fn trait_def(p: &mut parse::cur::P, src: &[u8]) -> Result<usize, parse::err::Err
 
 // トレイトの必須メソッド行 `fn 名前[..](..) -> T uses [..] panics P`。
 // TraitFn の a = 名前, b = ジェネリクス, c = パラメータ, d = 戻り値, e = Attrs。
+#[uses(alloc)]
+#[panics(never)]
 fn trait_fn(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     parse::cur::expect_kw(p, parse::tok::KW_FN)?;
     let name = parse::cur::name_tok(p)?;
@@ -294,26 +315,26 @@ fn trait_fn(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     parse::ast::add6(&mut p.ast, parse::ast::Kind::TraitFn, name, name, generics, ps, ret, attrs, 0usize)
 }
 
-// type / enum の頭の属性 (layout c / derive / linear / pub)。フラグ: 1 pub, 2 linear, 4 layout c。
-// (derive の List, フラグ) を返す。
 fn type_attrs(p: &mut parse::cur::P) -> Result<(usize, usize), parse::err::Error> {
-    let mut flags = 0usize;
+    let mut flags = core::num::Wrapping::new(0usize);
     let mut derive = 0usize;
     if parse::cur::accept_kw(p, parse::tok::CX_LAYOUT) {
         core::mem::drop(parse::cur::name_tok(p)?);
-        flags = 4usize
+        flags = core::num::Wrapping::new(4usize)
     }
     if parse::cur::is_kw(p, parse::tok::CX_DERIVE) {
         derive = crate::parse::def::derive(p)?
     }
     if parse::cur::accept_kw(p, parse::tok::CX_LINEAR) {
-        flags = flags.wrapping_add(2usize)
+        flags = flags + core::num::Wrapping::new(2usize)
     }
-    flags = flags.wrapping_add(accept_pub(p));
-    Ok((derive, flags))
+    flags = flags + core::num::Wrapping::new(accept_pub(p));
+    Ok((derive, flags.get()))
 }
 
 // バリアント行 `名前 [(型, ...)]`。Variant の a = 名前, b = 型の List。
+#[uses(alloc)]
+#[panics(never)]
 fn variant(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let name = parse::cur::name_tok(p)?;
     let mut items = std::vec::Vec::new();

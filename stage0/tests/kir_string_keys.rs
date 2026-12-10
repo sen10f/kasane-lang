@@ -133,14 +133,8 @@ fn hashmap_with_string_keys() {
     let out = same(
         "hm_string",
         &prog(
-            r#"fn t.mk(text: &str) -> alloc.string.String uses [alloc] panics never
-    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
-    core.mem.drop(s.push_str(text))
-    s
-end t.mk
-
-fn t.early(flag: bool) -> usize uses [alloc] panics never
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
+            r#"fn t.early(flag: bool) -> usize uses [alloc] panics never
+    let mut m = std.collections.HashMap.new()
     core.mem.drop(m.insert(t.mk("a"), 1u64))
     if flag {
         return m.len()
@@ -149,17 +143,23 @@ fn t.early(flag: bool) -> usize uses [alloc] panics never
     m.len()
 end t.early
 
+fn t.mk(text: &str) -> std.string.String uses [alloc] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_str(text))
+    s
+end t.mk
+
 fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
+    let mut m = std.collections.HashMap.new()
     core.mem.drop(m.insert(t.mk("fn"), 1u64))
     core.mem.drop(m.insert(t.mk("type"), 2u64))
     core.mem.drop(m.insert(t.mk("fn"), 3u64))
-    let mut i = 0u64
-    while i < 40u64 {
+    let mut i = core.num.Wrapping.new(0u64)
+    while i.get() < 40u64 {
         let mut k = t.mk("key")
-        core.mem.drop(k.push_u64(i))
-        core.mem.drop(m.insert(k, i.wrapping_mul(7u64)))
-        i = i.wrapping_add(1u64)
+        core.mem.drop(k.push_u64(i.get()))
+        core.mem.drop(m.insert(k, (i * core.num.Wrapping.new(7u64)).get()))
+        i = i + core.num.Wrapping.new(1u64)
     }
     core.check.eq(m.len(), 42usize)
     let probe = t.mk("fn")
@@ -174,17 +174,17 @@ fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
         Some(v) => core.check.eq(*v, 49u64)
         None => core.check.eq(true, false)
     }
-    let mut sum = 0u64
-    let mut klen = 0usize
+    let mut sum = core.num.Wrapping.new(0u64)
+    let mut klen = core.num.Wrapping.new(0usize)
     for (k, v) in m.iter() {
-        sum = sum.wrapping_add(*v)
-        klen = klen.wrapping_add(k.len())
+        sum = sum + core.num.Wrapping.new(*v)
+        klen = klen + core.num.Wrapping.new(k.len())
     }
-    core.check.eq(sum, 5463u64)
-    core.check.eq(klen, 192usize)
+    core.check.eq(sum.get(), 5463u64)
+    core.check.eq(klen.get(), 192usize)
     core.check.eq(t.early(true), 1usize)
     core.check.eq(t.early(false), 2usize)
-    m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
+    m = std.collections.HashMap.new()
     core.check.eq(m.len(), 0usize)
     core.mem.drop(m.insert(t.mk("again"), 1u64))
     core.check.eq(m.get_str("again"), Some(&1u64))
@@ -211,19 +211,19 @@ fn btreemap_with_string_keys() {
         "{}{}",
         MK,
         r#"fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut m = alloc.collections.BtreeMap.new(std.alloc.SYSTEM)
+    let mut m = std.collections.BtreeMap.new()
     core.mem.drop(m.insert(t.mk("pear"), 4u32))
     core.mem.drop(m.insert(t.mk("apple"), 1u32))
     core.mem.drop(m.insert(t.mk("fig"), 3u32))
     core.mem.drop(m.insert(t.mk("apple"), 10u32))
     core.mem.drop(m.insert(t.mk("app"), 2u32))
     core.mem.drop(m.insert(t.mk(""), 7u32))
-    let mut i = 0u64
-    while i < 30u64 {
+    let mut i = core.num.Wrapping.new(0u64)
+    while i.get() < 30u64 {
         let mut k = t.mk("k")
-        core.mem.drop(k.push_u64(i.wrapping_mul(37u64) % 101u64))
+        core.mem.drop(k.push_u64((i * core.num.Wrapping.new(37u64)).get() % 101u64))
         core.mem.drop(m.insert(k, 5u32))
-        i = i.wrapping_add(1u64)
+        i = i + core.num.Wrapping.new(1u64)
     }
     core.check.eq(m.len(), 35usize)
     let a = t.mk("apple")
@@ -399,19 +399,20 @@ fn const_str_methods() {
         "const_str",
         &prog(
             r#"const t.OPS: &str = "()[]+-*/" pub
+
 const t.SUFFIXES: &str = "u8 u16 u32" pub
+
+fn t.count() -> usize uses [] panics never
+    let mut n = core.num.Wrapping.new(0usize)
+    for s in t.SUFFIXES.split(" ") {
+        n = n + core.num.Wrapping.new(s.len())
+    }
+    n.get()
+end t.count
 
 fn t.is_op(c: u8) -> bool uses [] panics never
     t.OPS.as_bytes().contains(&c)
 end t.is_op
-
-fn t.count() -> usize uses [] panics never
-    let mut n = 0usize
-    for s in t.SUFFIXES.split(" ") {
-        n = n.wrapping_add(s.len())
-    }
-    n
-end t.count
 
 fn t.run() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.is_op(b'+'), true)
@@ -494,34 +495,39 @@ fn for_over_a_struct_vec_through_a_field() {
     let body = format!(
         "{}{}",
         TOK,
-        r#"fn t.sum(p: &t.P) -> usize uses [] panics never
-    let mut total = 0usize
-    for n in p.ast.nodes.as_slice().iter() {
-        total = total.wrapping_add(n.stop)
+        r#"fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
+    let nodes = std.vec.Vec.new()
+    let defs = std.vec.Vec.new()
+    let ast = t.Ast {
+        nodes: nodes
+        defs: defs
     }
-    for d in p.ast.defs.as_slice().iter() {
-        total = total.wrapping_add(*d)
+    let mut p = t.P {
+        ast: ast
     }
-    total
-end t.sum
-
-fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let nodes = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let defs = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    let ast = t.Ast { nodes: nodes, defs: defs }
-    let mut p = t.P { ast: ast }
     core.mem.drop(p.ast.nodes.push(t.tok(1u32, 10usize, 1usize)))
     core.mem.drop(p.ast.nodes.push(t.tok(2u32, 20usize, 2usize)))
     core.mem.drop(p.ast.defs.push(5usize))
     core.check.eq(t.sum(&p), 35usize)
-    let mut n = 0u32
+    let mut n = core.num.Wrapping.new(0u32)
     for x in p.ast.nodes.as_slice().iter() {
-        n = n.wrapping_add(x.code)
+        n = n + core.num.Wrapping.new(x.code)
     }
-    core.check.eq(n, 3u32)
+    core.check.eq(n.get(), 3u32)
     core.mem.drop(std.io.print_line("for ok"))
     Ok(())
 end t.run
+
+fn t.sum(p: &t.P) -> usize uses [] panics never
+    let mut total = core.num.Wrapping.new(0usize)
+    for n in p.ast.nodes.as_slice().iter() {
+        total = total + core.num.Wrapping.new(n.stop)
+    }
+    for d in p.ast.defs.as_slice().iter() {
+        total = total + core.num.Wrapping.new(*d)
+    }
+    total.get()
+end t.sum
 "#
     );
     assert_eq!(same("for_field", &prog(&body)).trim(), "for ok");
@@ -607,34 +613,34 @@ fn hashmap_remove_tombstones_keep_insertion_order() {
     let out = same(
         "hm_tomb",
         &prog(
-            r#"fn t.order(m: &alloc.collections.HashMap<u64, u64, std.alloc.System>) -> u64 uses [] panics never
+            r#"fn t.order(m: &std.collections.HashMap<u64, u64>) -> u64 uses [] panics never
     let mut acc = 0u64
     for (k, v) in m.iter() {
-        acc = acc.wrapping_mul(1_000_003u64).wrapping_add(*k).wrapping_mul(31u64).wrapping_add(*v)
+        let v4 = core.num.Wrapping.new(acc)
+        let v4a = v4 * core.num.Wrapping.new(1_000_003u64)
+        let v4b = v4a + core.num.Wrapping.new(*k)
+        let v4c = v4b * core.num.Wrapping.new(31u64)
+        acc = (v4c + core.num.Wrapping.new(*v)).get()
     }
     acc
 end t.order
 
-fn t.show(n: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
-    core.mem.drop(s.push_u64(n))
-    std.io.print_line(s.as_str())
-end t.show
-
 fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut m = alloc.collections.HashMap.new(std.alloc.SYSTEM)
+    let mut m = std.collections.HashMap.new()
     let mut i = 0u64
     while i < 5000u64 {
-        core.mem.drop(m.insert(i, i.wrapping_mul(3u64)))
-        i = i.wrapping_add(1u64)
+        core.mem.drop(m.insert(i, (core.num.Wrapping.new(i) * core.num.Wrapping.new(3u64)).get()))
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u64)).get()
     }
     core.check.eq(m.len(), 5000usize)
     i = 0u64
     while i < 5000u64 {
         if i % 3u64 != 0u64 {
-            core.check.eq(m.remove(&i), Some(i.wrapping_mul(3u64)))
+            let v26 = core.num.Wrapping.new(i)
+            let w26 = (v26 * core.num.Wrapping.new(3u64)).get()
+            core.check.eq(m.remove(&i), Some(w26))
         }
-        i = i.wrapping_add(1u64)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u64)).get()
     }
     core.check.eq(m.len(), 1667usize)
     core.check.eq(m.remove(&1u64), None)
@@ -644,16 +650,18 @@ fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     i = 0u64
     while i < 3000u64 {
         core.mem.drop(m.insert(i, i))
-        i = i.wrapping_add(1u64)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u64)).get()
     }
     core.mem.drop(t.show(t.order(&m)))
     i = 0u64
-    while i < 20000u64 {
-        core.mem.drop(m.insert(i.wrapping_add(10_000u64), i))
+    while i < 20_000u64 {
+        let v43 = core.num.Wrapping.new(i)
+        let w43 = (v43 + core.num.Wrapping.new(10_000u64)).get()
+        core.mem.drop(m.insert(w43, i))
         if i % 2u64 == 0u64 {
             core.mem.drop(m.remove(&i))
         }
-        i = i.wrapping_add(1u64)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1u64)).get()
     }
     core.mem.drop(t.show(t.order(&m)))
     core.mem.drop(t.show(u64.from_usize(m.len())))
@@ -661,11 +669,17 @@ fn t.run() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     while c < 100u64 {
         core.mem.drop(m.remove(&c))
         core.mem.drop(m.insert(c, c))
-        c = c.wrapping_add(1u64)
+        c = (core.num.Wrapping.new(c) + core.num.Wrapping.new(1u64)).get()
     }
     core.mem.drop(t.show(t.order(&m)))
     Ok(())
 end t.run
+
+fn t.show(n: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
+    let mut s = std.string.String.new()
+    core.mem.drop(s.push_u64(n))
+    std.io.print_line(s.as_str())
+end t.show
 "#,
         ),
     );

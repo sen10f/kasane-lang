@@ -123,6 +123,10 @@ fn gap(toks: &[Tok], roles: &[Role], i: usize) -> usize {
     if is_op(a, "=") && i >= 2 && is_op(&toks[i - 1], ".") && is_op(&toks[i - 2], ".") {
         return 0;
     }
+    // シフト演算子 `<<` `>>` (字句は隣り合う `<` `<` / `>` `>`) は 1 つの演算子として詰める。
+    if ra == Role::Normal && rb == Role::Normal && a.kind == "op" && matches!(a.text.as_str(), "<" | ">") && is_op(b, &a.text) && b.line == a.line && b.col == a.col + 1 {
+        return 0;
+    }
     if ra == Role::Prefix && a.text == "&" && b.kind == "op" && b.text == "&" {
         // `& &'a u32`: 続けて書くと 1 つの `&&` になってしまう (別のトークン) ので、間を 1 つ空ける。
         return 1;

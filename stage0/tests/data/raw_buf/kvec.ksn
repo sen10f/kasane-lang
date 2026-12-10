@@ -30,7 +30,9 @@ fn t.Kvec.insert[T, A: alloc.alloc.Allocator](self: &mut t.Kvec<T, A>, index: us
     match self.buf.insert_within_cap(index, value) {
         Ok(_) => Ok(())
         Err(back) => {
-            match self.buf.grow(self.buf.cap().wrapping_mul(2usize).wrapping_add(4usize)) {
+            let v33 = core.num.Wrapping.new(self.buf.cap())
+            let w33 = (v33 * core.num.Wrapping.new(2usize) + core.num.Wrapping.new(4usize)).get()
+            match self.buf.grow(w33) {
                 Ok(_) => {
                 }
                 Err(e) => return Err(t.InsertError.Alloc(e))
@@ -67,7 +69,9 @@ fn t.Kvec.push[T, A: alloc.alloc.Allocator](self: &mut t.Kvec<T, A>, value: T) -
     match self.buf.push_within_cap(value) {
         Ok(_) => Ok(())
         Err(back) => {
-            self.buf.grow(self.buf.cap().wrapping_mul(2usize).wrapping_add(4usize))?
+            let v70 = core.num.Wrapping.new(self.buf.cap())
+            let w70 = (v70 * core.num.Wrapping.new(2usize) + core.num.Wrapping.new(4usize)).get()
+            self.buf.grow(w70)?
             match self.buf.push_within_cap(back) {
                 Ok(_) => Ok(())
                 Err(_) => Err(alloc.alloc.AllocError {
@@ -83,7 +87,7 @@ fn t.Kvec.remove[T, A: alloc.alloc.Allocator](self: &mut t.Kvec<T, A>, index: us
 end t.Kvec.remove
 
 fn t.Kvec.reserve[T, A: alloc.alloc.Allocator](self: &mut t.Kvec<T, A>, additional: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
-    let want = self.buf.len().wrapping_add(additional)
+    let want = (core.num.Wrapping.new(self.buf.len()) + core.num.Wrapping.new(additional)).get()
     if want > self.buf.cap() {
         self.buf.grow(want)?
     }

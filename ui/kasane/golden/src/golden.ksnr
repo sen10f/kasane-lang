@@ -185,7 +185,7 @@ fn scene_text(out: &str) {
         let bm = match std::display::raster_glyph(font_path, 0u32, size, g.glyph_id, &mut gbuf) {
             Ok(b) => b,
             Err(_) => {
-                i = i.wrapping_add(1usize);
+                i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get();
                 continue
             },
         };
@@ -207,10 +207,8 @@ fn scene_text(out: &str) {
         if atlas_y + gh > 256i32 {
             break
         }
-        let mut row = 0i32;
-        while row < gh {
-            let mut col = 0i32;
-            while col < gw {
+        for row in core::iter::range(0i32, gh) {
+            for col in core::iter::range(0i32, gw) {
                 let src_off = row * gw + col;
                 let dst_off = (atlas_y + row) * 256i32 + atlas_x + col;
                 let s = match u32.try_from_i32(src_off) {
@@ -221,10 +219,8 @@ fn scene_text(out: &str) {
                     Ok(v) => usize.from_u32(v),
                     Err(_) => 0usize,
                 };
-                atlas[d] = gbuf[s];
-                col = col + 1i32
+                atlas[d] = gbuf[s]
             }
-            row = row + 1i32
         }
         if let Some(q) = quads.get_mut(i) {
             q.x = pen_x + g.x_offset;
@@ -245,7 +241,7 @@ fn scene_text(out: &str) {
         if gh > max_row_h {
             max_row_h = gh
         }
-        i = i.wrapping_add(1usize)
+        i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
     }
     core::mem::drop(gpu.atlas_upload(256i32, 256i32, &atlas));
     if let Some(drawn) = quads.as_slice().sub(0usize, i) {

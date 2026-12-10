@@ -128,7 +128,7 @@ end app.Square
 
 impl app.Area for app.Square
 fn app.Square.area(self: &app.Square) -> i64 uses [] panics never impls app.Area
-    self.side.wrapping_mul(self.side)
+    (core.num.Wrapping.new(self.side) * core.num.Wrapping.new(self.side)).get()
 end app.Square.area
 
 fn app.main() -> () uses [] panics never
@@ -236,7 +236,7 @@ ksn refs app.net.parse_header
 - null、例外、暗黙の型変換は存在しない。シャドーイングも存在しない: 関数（クロージャ本体を含む）内で、その時点で可視の束縛・引数・importされたモジュールの末尾名と同じ名前を宣言するとエラー（互いに見えない兄弟スコープでの同名は許可）。
 - 変数は宣言時に初期化。可変は `mut` 明示。
 - ヒープ確保はアロケータを引数または型で明示し、確保は常に `Result` を返す（確保失敗でpanicしない）。確保は副作用 `alloc`、解放は副作用ではない（5.1）。
-- 整数には `+ - * / %` と単項 `-` の演算子がある。両辺は同じ整数型で、オーバーフロー・ゼロ除算・符号なし型の符号反転はpanicする（`panics may` を伴う。`panics never` の関数と、`panics P`（panic 変数）の関数の本体では使えず、E4004。4.3）。ただし正の整数リテラルで割る `/` `%`（`x / 2u32`・`x % 8usize`）はゼロ除算もオーバーフローも起きないので panic せず、`panics never` でも書ける（0・変数・const 項目の除数は E4004）。挙動を選ぶときは `a.checked_add(b)` / `a.wrapping_add(b)` / `a.saturating_add(b)` 形式のメソッドを使う（`checked_*` は `Option`、`wrapping_*` / `saturating_*` は値を返す）。符号反転のメソッドは `checked_neg` / `wrapping_neg` / `saturating_neg`。除算は0方向への切り捨て。符号付きの `MIN / -1` と `MIN % -1` はオーバーフロー（panic。`checked_div` / `checked_rem` は `None`）。比較・ビット演算（`& | ^ !`）は演算子で書ける。シフトは `checked_shl` / `wrapping_shl` / `checked_shr` / `wrapping_shr` メソッドで、`checked_` は量が型幅以上なら `None`、`wrapping_` は量を型幅で剰余して適用する。浮動小数には `+ - * /` と単項 `-` がある（panicしない）（`%` はなく `rem` メソッド）。
+- 整数には `+ - * / %` と単項 `-` の演算子がある。両辺は同じ整数型で、オーバーフロー・ゼロ除算・符号なし型の符号反転はpanicする（`panics may` を伴う。`panics never` の関数と、`panics P`（panic 変数）の関数の本体では使えず、E4004。4.3）。ただし正の整数リテラルで割る `/` `%`（`x / 2u32`・`x % 8usize`）はゼロ除算もオーバーフローも起きないので panic せず、`panics never` でも書ける（0・変数・const 項目の除数は E4004）。挙動を選ぶときは、溢れを `Option` で受ける `a.checked_add(b)` 形式のメソッドか、巻き戻し・打ち止めを型に出す `core.num.Wrapping<T>` / `core.num.Saturating<T>` を使う。素の整数に `wrapping_*` / `saturating_*` のメソッドは無い（E2093。`ksn fix` が書き換える）。`core.num.Wrapping.new(x)` で包み、演算子で書き、`.get()` で値に戻す。`Wrapping<T>` は同じ型どうしの `+ - * & | ^`、単項 `-`、`<< >>`（量は `u32` で、型幅で丸める）、メソッド `rotate_left` / `rotate_right` を持ち、結果は巻き戻る。`Saturating<T>` は `+ - *` だけを持ち、結果は型の上端・下端で打ち止めになる。どちらも比較は同じ型どうしでできる。素の整数との混ぜ書きは E2091、持たない演算子（`/ %`・`!`、`Saturating<T>` のビット演算・シフト・単項 `-`）と素の整数の `<<` `>>` は E2092。`/ %` は `.get()` で値に戻して `checked_div` / `checked_rem` を使う。符号反転は `checked_neg`（`Wrapping<T>` は単項 `-`）。除算は0方向への切り捨て。符号付きの `MIN / -1` と `MIN % -1` はオーバーフロー（panic。`checked_div` / `checked_rem` は `None`）。比較・ビット演算（`& | ^ !`）は演算子で書ける。素の整数のシフトは `checked_shl` / `checked_shr` メソッドで、量が型幅以上なら `None`。量を型幅で剰余して適用するシフトは `Wrapping<T>` の `<<` `>>` で書く。複合代入のシフト `<<=` `>>=` は無い（E0044）。浮動小数には `+ - * /` と単項 `-` がある（panicしない）（`%` はなく `rem` メソッド）。
 - 添字 `a[i]` の対象は配列 `[T; N]` とスライス `[T]` のみ（添字は `usize`）。添字は範囲外でpanicするため `panics may` を伴う。`panics never` が必要な場所では `a.get(i)`（`Option` を返す）を使う。範囲構文 `..` はなく、`core.iter.range(a, b)`（半開区間）と `a.sub(i, j)`（`Option<&[T]>`）を使う。
 - `match` の腕は改行で区切り、腕の末尾に `,` は付けない。腕の末尾の `,` は E0049 (`ksn fix` と同じ消し方で `ksn fmt` が消す。腕の本体が複数行になる `=> {` のブロックや呼び出しの引数の末尾の `,` も腕の末尾と見る。引数リスト・タプル・配列の中の `,` は関係しない)。
 - `match` は網羅必須。`_` が使えるのは整数型・`char`・`&str`・浮動小数のスクラティニーに限る。`enum` と `bool` に `_` と束縛だけの腕（`x => ..`）は使えず（E2021）、全バリアントを列挙する。 網羅の判定は入れ子のパターン（`Some(None)`・列挙子のペイロードのリテラル・タプル）も列ごとに分解して行い、整数・`char`・`&str` のリテラルだけの `match` は `_` か束縛の腕がなければ網羅していない（E2021）。前の腕に覆われて到達しない腕（`_` の後の腕、同じパターンの重複）はE2052。
@@ -855,7 +855,7 @@ dep_a = ["io.fs"]
 
 | モジュール | 主な内容 |
 | --- | --- |
-| `core.num` | 整数12種・浮動小数2種の全メソッド（`checked_*` `wrapping_*` `saturating_*` `from_*` `try_from_*` `to_*` `trunc_to_*`、`parse` `parse_decimal` `from_str_radix`、定数 `MIN` `MAX` `BITS` `EPSILON` `INFINITY` `NAN` ほか、`Step` の実装）。`spec/tools/gen_num_sig.py` が生成 |
+| `core.num` | 整数12種・浮動小数2種の全メソッド（`checked_*` `from_*` `try_from_*` `to_*` `trunc_to_*`、`parse` `parse_decimal` `from_str_radix`、定数 `MIN` `MAX` `BITS` `EPSILON` `INFINITY` `NAN` ほか、`Step` の実装）。`spec/tools/gen_num_sig.py` が生成 |
 | `core.option` / `core.result` | `Option` / `Result` と `is_some` `unwrap` `unwrap_or` `map` `and_then` `ok_or` `map_err` ほか |
 | `core.bool` / `core.char` / `core.str` / `core.slice` / `core.array` | 基本型・スライス・配列のメソッド（`slice.get` `sub` `iter` `copy_from` `contains`、`str.chars` `find` `split` `trim` `strip_prefix` `split_once` ほか） |
 | `core.mem` / `core.ptr` / `core.panic` / `core.check` / `core.sync` / `core.iter` / `core.ffi` | `drop` `swap` `replace` `size_of`、`panic`、テスト用表明、アトミック型（`AtomicBool` `AtomicU64` `AtomicUsize`）、`range` `map` `filter` `enumerate` `take` `count` `fold`、`trampoline` |

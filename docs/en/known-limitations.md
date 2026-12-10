@@ -178,3 +178,11 @@ The stage 3 cross-check of constant evaluation (trust transformation 5.5, item 1
 ## Banned spellings (B4)
 
 - Option/Result combinators (E2076), `core.iter` adapters (E2077) and `let _name = e` (E2078) are banned in user code. The standard library definitions remain for the lowering tests. `ksn fix` does not repair E2077.
+
+## Scope of `Wrapping<T>` and `Saturating<T>` (decision 29)
+
+- Plain integers have no wrapping or saturating methods (`wrapping_*`, `saturating_*`); wrap the value in `core.num.Wrapping<T>` or `core.num.Saturating<T>` (E2093; `ksn fix` rewrites them).
+- `Wrapping<T>` has no `/ %` and no `!` (E2092). For `/ %`, take the value back with `.get()` and use `checked_div` / `checked_rem`; `!` is deferred. `Saturating<T>` has only `+ - *` and comparisons, with no bit operations, shifts or unary `-`.
+- There is no direct conversion from `u32` to `u64` and the like on the wrapper. To change the width, take the value back with `.get()` and go through `u64.from_u32(x)`.
+- Mixing a wrapper with a plain integer (`Wrapping<u32>` and a bare `u32`) is E2091; make the types agree by wrapping with `core.num.Wrapping.new(..)`.
+- Plain integers have no `<<` `>>`; they are written only on `Wrapping<T>` values. Compound shift assignment `<<=` `>>=` is E0044.

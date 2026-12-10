@@ -64,7 +64,9 @@ fn native_local_chars_iterator_and_char_patterns_match_interpreter() {
             Some('.') => break
             Some(c) => {{
                 let d = u64.from_u32(c.to_u32())
-                int_part = int_part.wrapping_mul(10u64).wrapping_add(d)
+                let w11 = core.num.Wrapping.new(int_part) * core.num.Wrapping.new(10u64)
+                let w23 = (w11 + core.num.Wrapping.new(d)).get()
+                int_part = w23
             }}
             None => break
         }}
@@ -72,7 +74,9 @@ fn native_local_chars_iterator_and_char_patterns_match_interpreter() {
     loop {{
         match it.next() {{
             Some(c) => {{
-                frac = frac.wrapping_add(u64.from_u32(c.to_u32()))
+                let w12 = core.num.Wrapping.new(frac)
+                let w24 = (w12 + core.num.Wrapping.new(u64.from_u32(c.to_u32()))).get()
+                frac = w24
             }}
             None => break
         }}
@@ -89,8 +93,10 @@ fn t.codes(s: &str) -> Result<(), std.io.Error> uses [alloc, io.console.out] pan
     loop {{
         match it.next() {{
             Some(c) => {{
-                n = n.wrapping_add(1u64)
-                sum = sum.wrapping_add(u64.from_u32(c.to_u32()))
+                n = (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u64)).get()
+                let w13 = core.num.Wrapping.new(sum)
+                let w25 = (w13 + core.num.Wrapping.new(u64.from_u32(c.to_u32()))).get()
+                sum = w25
             }}
             None => break
         }}

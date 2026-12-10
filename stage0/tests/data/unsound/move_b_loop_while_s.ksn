@@ -10,10 +10,10 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
     let s = t.S {
         v: 1u32
     }
-    let mut i = 0u8
-    while i < 2u8 {
+    let mut i = core.num.Wrapping.new(0u8)
+    while i.get() < 2u8 {
         core.mem.drop(t.eat(s))
-        i = i.wrapping_add(1u8)
+        i = i + core.num.Wrapping.new(1u8)
     }
     Ok(())
 end t.main

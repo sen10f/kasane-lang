@@ -14,31 +14,31 @@ pub fn count_primes(n: usize) -> Result<u32, alloc::alloc::AllocError> {
     flags[0usize] = false;
     flags[1usize] = false;
     let mut p = 2usize;
-    while p.wrapping_mul(p) < n {
+    while (core::num::Wrapping::new(p) * core::num::Wrapping::new(p)).get() < n {
         let is_prime = match flags.get(p) {
             Some(b) => *b,
             None => false,
         };
         if is_prime {
-            let mut m = p.wrapping_mul(p);
+            let mut m = (core::num::Wrapping::new(p) * core::num::Wrapping::new(p)).get();
             while m < n {
                 flags[m] = false;
-                m = m.wrapping_add(p)
+                m = (core::num::Wrapping::new(m) + core::num::Wrapping::new(p)).get()
             }
         }
-        p = p.wrapping_add(1usize)
+        p = (core::num::Wrapping::new(p) + core::num::Wrapping::new(1usize)).get()
     }
-    let mut count = 0u32;
+    let mut count = core::num::Wrapping::new(0u32);
     for q in core::iter::range(0usize, n) {
         let is_prime = match flags.get(q) {
             Some(b) => *b,
             None => false,
         };
         if is_prime {
-            count = count.wrapping_add(1u32)
+            count = count + core::num::Wrapping::new(1u32)
         }
     }
-    Ok(count)
+    Ok(count.get())
 }
 
 fn main() -> Result<(), std::io::Error> {
@@ -51,9 +51,9 @@ fn main() -> Result<(), std::io::Error> {
 }
 
 pub fn sum_to(n: u64) -> u64 {
-    let mut acc = 0u64;
+    let mut acc = core::num::Wrapping::new(0u64);
     for i in core::iter::range(0u64, n) {
-        acc = acc.wrapping_add(i)
+        acc = acc + core::num::Wrapping::new(i)
     }
-    acc
+    acc.get()
 }

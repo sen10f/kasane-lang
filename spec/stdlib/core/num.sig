@@ -52,10 +52,20 @@ type core.num.ParseIntError derive [Debug, Clone, Copy, PartialEq, Eq] pub
     kind: u8 pub
 end core.num.ParseIntError
 
+type core.num.Saturating[T: core.num.Int] derive [Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash] pub
+    value: T
+end core.num.Saturating
+
 type core.num.TryFromIntError derive [Debug, Clone, Copy, PartialEq, Eq] pub
     kind: u8 pub
 end core.num.TryFromIntError
 
+type core.num.Wrapping[T: core.num.Int] derive [Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash] pub
+    value: T
+end core.num.Wrapping
+
+fn core.num.Wrapping.rotate_left[T: core.num.Int](self: core.num.Wrapping<T>, amount: u32) -> core.num.Wrapping<T> uses [] panics never pub
+fn core.num.Wrapping.rotate_right[T: core.num.Int](self: core.num.Wrapping<T>, amount: u32) -> core.num.Wrapping<T> uses [] panics never pub
 fn core.num.f32.abs(self: f32) -> f32 uses [] panics never pub
 fn core.num.f32.atan2(self: f32, other: f32) -> f32 uses [] panics never pub
 fn core.num.f32.ceil(self: f32) -> f32 uses [] panics never pub
@@ -173,20 +183,10 @@ fn core.num.i128.min(self: i128, other: i128) -> i128 uses [] panics never pub
 fn core.num.i128.nearest_to_f64(self: i128) -> f64 uses [] panics never pub
 fn core.num.i128.parse(text: &str) -> Result<i128, core.num.ParseIntError> uses [] panics never pub
 fn core.num.i128.parse_decimal(text: &str) -> Result<i128, core.num.ParseIntError> uses [] panics never pub
-fn core.num.i128.saturating_add(self: i128, other: i128) -> i128 uses [] panics never pub
-fn core.num.i128.saturating_mul(self: i128, other: i128) -> i128 uses [] panics never pub
-fn core.num.i128.saturating_neg(self: i128) -> i128 uses [] panics never pub
-fn core.num.i128.saturating_sub(self: i128, other: i128) -> i128 uses [] panics never pub
 impl core.iter.Step for i128
 fn core.num.i128.successor(self: &i128) -> Option<i128> uses [] panics never impls core.iter.Step
 fn core.num.i128.trailing_zeros(self: i128) -> u32 uses [] panics never pub
 fn core.num.i128.try_from_u128(x: u128) -> Result<i128, core.num.TryFromIntError> uses [] panics never pub
-fn core.num.i128.wrapping_add(self: i128, other: i128) -> i128 uses [] panics never pub
-fn core.num.i128.wrapping_mul(self: i128, other: i128) -> i128 uses [] panics never pub
-fn core.num.i128.wrapping_neg(self: i128) -> i128 uses [] panics never pub
-fn core.num.i128.wrapping_shl(self: i128, amount: u32) -> i128 uses [] panics never pub
-fn core.num.i128.wrapping_shr(self: i128, amount: u32) -> i128 uses [] panics never pub
-fn core.num.i128.wrapping_sub(self: i128, other: i128) -> i128 uses [] panics never pub
 fn core.num.i16.checked_abs(self: i16) -> Option<i16> uses [] panics never pub
 fn core.num.i16.checked_add(self: i16, other: i16) -> Option<i16> uses [] panics never pub
 fn core.num.i16.checked_div(self: i16, other: i16) -> Option<i16> uses [] panics never pub
@@ -205,10 +205,6 @@ fn core.num.i16.max(self: i16, other: i16) -> i16 uses [] panics never pub
 fn core.num.i16.min(self: i16, other: i16) -> i16 uses [] panics never pub
 fn core.num.i16.parse(text: &str) -> Result<i16, core.num.ParseIntError> uses [] panics never pub
 fn core.num.i16.parse_decimal(text: &str) -> Result<i16, core.num.ParseIntError> uses [] panics never pub
-fn core.num.i16.saturating_add(self: i16, other: i16) -> i16 uses [] panics never pub
-fn core.num.i16.saturating_mul(self: i16, other: i16) -> i16 uses [] panics never pub
-fn core.num.i16.saturating_neg(self: i16) -> i16 uses [] panics never pub
-fn core.num.i16.saturating_sub(self: i16, other: i16) -> i16 uses [] panics never pub
 impl core.iter.Step for i16
 fn core.num.i16.successor(self: &i16) -> Option<i16> uses [] panics never impls core.iter.Step
 fn core.num.i16.to_f64(self: i16) -> f64 uses [] panics never pub
@@ -222,12 +218,6 @@ fn core.num.i16.try_from_u16(x: u16) -> Result<i16, core.num.TryFromIntError> us
 fn core.num.i16.try_from_u32(x: u32) -> Result<i16, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.i16.try_from_u64(x: u64) -> Result<i16, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.i16.try_from_usize(x: usize) -> Result<i16, core.num.TryFromIntError> uses [] panics never pub
-fn core.num.i16.wrapping_add(self: i16, other: i16) -> i16 uses [] panics never pub
-fn core.num.i16.wrapping_mul(self: i16, other: i16) -> i16 uses [] panics never pub
-fn core.num.i16.wrapping_neg(self: i16) -> i16 uses [] panics never pub
-fn core.num.i16.wrapping_shl(self: i16, amount: u32) -> i16 uses [] panics never pub
-fn core.num.i16.wrapping_shr(self: i16, amount: u32) -> i16 uses [] panics never pub
-fn core.num.i16.wrapping_sub(self: i16, other: i16) -> i16 uses [] panics never pub
 fn core.num.i32.checked_abs(self: i32) -> Option<i32> uses [] panics never pub
 fn core.num.i32.checked_add(self: i32, other: i32) -> Option<i32> uses [] panics never pub
 fn core.num.i32.checked_div(self: i32, other: i32) -> Option<i32> uses [] panics never pub
@@ -248,10 +238,6 @@ fn core.num.i32.max(self: i32, other: i32) -> i32 uses [] panics never pub
 fn core.num.i32.min(self: i32, other: i32) -> i32 uses [] panics never pub
 fn core.num.i32.parse(text: &str) -> Result<i32, core.num.ParseIntError> uses [] panics never pub
 fn core.num.i32.parse_decimal(text: &str) -> Result<i32, core.num.ParseIntError> uses [] panics never pub
-fn core.num.i32.saturating_add(self: i32, other: i32) -> i32 uses [] panics never pub
-fn core.num.i32.saturating_mul(self: i32, other: i32) -> i32 uses [] panics never pub
-fn core.num.i32.saturating_neg(self: i32) -> i32 uses [] panics never pub
-fn core.num.i32.saturating_sub(self: i32, other: i32) -> i32 uses [] panics never pub
 impl core.iter.Step for i32
 fn core.num.i32.successor(self: &i32) -> Option<i32> uses [] panics never impls core.iter.Step
 fn core.num.i32.to_f64(self: i32) -> f64 uses [] panics never pub
@@ -263,12 +249,6 @@ fn core.num.i32.try_from_u128(x: u128) -> Result<i32, core.num.TryFromIntError> 
 fn core.num.i32.try_from_u32(x: u32) -> Result<i32, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.i32.try_from_u64(x: u64) -> Result<i32, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.i32.try_from_usize(x: usize) -> Result<i32, core.num.TryFromIntError> uses [] panics never pub
-fn core.num.i32.wrapping_add(self: i32, other: i32) -> i32 uses [] panics never pub
-fn core.num.i32.wrapping_mul(self: i32, other: i32) -> i32 uses [] panics never pub
-fn core.num.i32.wrapping_neg(self: i32) -> i32 uses [] panics never pub
-fn core.num.i32.wrapping_shl(self: i32, amount: u32) -> i32 uses [] panics never pub
-fn core.num.i32.wrapping_shr(self: i32, amount: u32) -> i32 uses [] panics never pub
-fn core.num.i32.wrapping_sub(self: i32, other: i32) -> i32 uses [] panics never pub
 fn core.num.i64.checked_abs(self: i64) -> Option<i64> uses [] panics never pub
 fn core.num.i64.checked_add(self: i64, other: i64) -> Option<i64> uses [] panics never pub
 fn core.num.i64.checked_div(self: i64, other: i64) -> Option<i64> uses [] panics never pub
@@ -293,10 +273,6 @@ fn core.num.i64.min(self: i64, other: i64) -> i64 uses [] panics never pub
 fn core.num.i64.nearest_to_f64(self: i64) -> f64 uses [] panics never pub
 fn core.num.i64.parse(text: &str) -> Result<i64, core.num.ParseIntError> uses [] panics never pub
 fn core.num.i64.parse_decimal(text: &str) -> Result<i64, core.num.ParseIntError> uses [] panics never pub
-fn core.num.i64.saturating_add(self: i64, other: i64) -> i64 uses [] panics never pub
-fn core.num.i64.saturating_mul(self: i64, other: i64) -> i64 uses [] panics never pub
-fn core.num.i64.saturating_neg(self: i64) -> i64 uses [] panics never pub
-fn core.num.i64.saturating_sub(self: i64, other: i64) -> i64 uses [] panics never pub
 impl core.iter.Step for i64
 fn core.num.i64.successor(self: &i64) -> Option<i64> uses [] panics never impls core.iter.Step
 fn core.num.i64.trailing_zeros(self: i64) -> u32 uses [] panics never pub
@@ -304,12 +280,6 @@ fn core.num.i64.try_from_i128(x: i128) -> Result<i64, core.num.TryFromIntError> 
 fn core.num.i64.try_from_u128(x: u128) -> Result<i64, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.i64.try_from_u64(x: u64) -> Result<i64, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.i64.try_from_usize(x: usize) -> Result<i64, core.num.TryFromIntError> uses [] panics never pub
-fn core.num.i64.wrapping_add(self: i64, other: i64) -> i64 uses [] panics never pub
-fn core.num.i64.wrapping_mul(self: i64, other: i64) -> i64 uses [] panics never pub
-fn core.num.i64.wrapping_neg(self: i64) -> i64 uses [] panics never pub
-fn core.num.i64.wrapping_shl(self: i64, amount: u32) -> i64 uses [] panics never pub
-fn core.num.i64.wrapping_shr(self: i64, amount: u32) -> i64 uses [] panics never pub
-fn core.num.i64.wrapping_sub(self: i64, other: i64) -> i64 uses [] panics never pub
 fn core.num.i8.checked_abs(self: i8) -> Option<i8> uses [] panics never pub
 fn core.num.i8.checked_add(self: i8, other: i8) -> Option<i8> uses [] panics never pub
 fn core.num.i8.checked_div(self: i8, other: i8) -> Option<i8> uses [] panics never pub
@@ -326,10 +296,6 @@ fn core.num.i8.max(self: i8, other: i8) -> i8 uses [] panics never pub
 fn core.num.i8.min(self: i8, other: i8) -> i8 uses [] panics never pub
 fn core.num.i8.parse(text: &str) -> Result<i8, core.num.ParseIntError> uses [] panics never pub
 fn core.num.i8.parse_decimal(text: &str) -> Result<i8, core.num.ParseIntError> uses [] panics never pub
-fn core.num.i8.saturating_add(self: i8, other: i8) -> i8 uses [] panics never pub
-fn core.num.i8.saturating_mul(self: i8, other: i8) -> i8 uses [] panics never pub
-fn core.num.i8.saturating_neg(self: i8) -> i8 uses [] panics never pub
-fn core.num.i8.saturating_sub(self: i8, other: i8) -> i8 uses [] panics never pub
 impl core.iter.Step for i8
 fn core.num.i8.successor(self: &i8) -> Option<i8> uses [] panics never impls core.iter.Step
 fn core.num.i8.to_f64(self: i8) -> f64 uses [] panics never pub
@@ -345,12 +311,6 @@ fn core.num.i8.try_from_u32(x: u32) -> Result<i8, core.num.TryFromIntError> uses
 fn core.num.i8.try_from_u64(x: u64) -> Result<i8, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.i8.try_from_u8(x: u8) -> Result<i8, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.i8.try_from_usize(x: usize) -> Result<i8, core.num.TryFromIntError> uses [] panics never pub
-fn core.num.i8.wrapping_add(self: i8, other: i8) -> i8 uses [] panics never pub
-fn core.num.i8.wrapping_mul(self: i8, other: i8) -> i8 uses [] panics never pub
-fn core.num.i8.wrapping_neg(self: i8) -> i8 uses [] panics never pub
-fn core.num.i8.wrapping_shl(self: i8, amount: u32) -> i8 uses [] panics never pub
-fn core.num.i8.wrapping_shr(self: i8, amount: u32) -> i8 uses [] panics never pub
-fn core.num.i8.wrapping_sub(self: i8, other: i8) -> i8 uses [] panics never pub
 fn core.num.isize.checked_abs(self: isize) -> Option<isize> uses [] panics never pub
 fn core.num.isize.checked_add(self: isize, other: isize) -> Option<isize> uses [] panics never pub
 fn core.num.isize.checked_div(self: isize, other: isize) -> Option<isize> uses [] panics never pub
@@ -375,10 +335,6 @@ fn core.num.isize.min(self: isize, other: isize) -> isize uses [] panics never p
 fn core.num.isize.nearest_to_f64(self: isize) -> f64 uses [] panics never pub
 fn core.num.isize.parse(text: &str) -> Result<isize, core.num.ParseIntError> uses [] panics never pub
 fn core.num.isize.parse_decimal(text: &str) -> Result<isize, core.num.ParseIntError> uses [] panics never pub
-fn core.num.isize.saturating_add(self: isize, other: isize) -> isize uses [] panics never pub
-fn core.num.isize.saturating_mul(self: isize, other: isize) -> isize uses [] panics never pub
-fn core.num.isize.saturating_neg(self: isize) -> isize uses [] panics never pub
-fn core.num.isize.saturating_sub(self: isize, other: isize) -> isize uses [] panics never pub
 impl core.iter.Step for isize
 fn core.num.isize.successor(self: &isize) -> Option<isize> uses [] panics never impls core.iter.Step
 fn core.num.isize.trailing_zeros(self: isize) -> u32 uses [] panics never pub
@@ -386,12 +342,6 @@ fn core.num.isize.try_from_i128(x: i128) -> Result<isize, core.num.TryFromIntErr
 fn core.num.isize.try_from_u128(x: u128) -> Result<isize, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.isize.try_from_u64(x: u64) -> Result<isize, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.isize.try_from_usize(x: usize) -> Result<isize, core.num.TryFromIntError> uses [] panics never pub
-fn core.num.isize.wrapping_add(self: isize, other: isize) -> isize uses [] panics never pub
-fn core.num.isize.wrapping_mul(self: isize, other: isize) -> isize uses [] panics never pub
-fn core.num.isize.wrapping_neg(self: isize) -> isize uses [] panics never pub
-fn core.num.isize.wrapping_shl(self: isize, amount: u32) -> isize uses [] panics never pub
-fn core.num.isize.wrapping_shr(self: isize, amount: u32) -> isize uses [] panics never pub
-fn core.num.isize.wrapping_sub(self: isize, other: isize) -> isize uses [] panics never pub
 fn core.num.u128.checked_add(self: u128, other: u128) -> Option<u128> uses [] panics never pub
 fn core.num.u128.checked_div(self: u128, other: u128) -> Option<u128> uses [] panics never pub
 fn core.num.u128.checked_mul(self: u128, other: u128) -> Option<u128> uses [] panics never pub
@@ -413,9 +363,6 @@ fn core.num.u128.min(self: u128, other: u128) -> u128 uses [] panics never pub
 fn core.num.u128.nearest_to_f64(self: u128) -> f64 uses [] panics never pub
 fn core.num.u128.parse(text: &str) -> Result<u128, core.num.ParseIntError> uses [] panics never pub
 fn core.num.u128.parse_decimal(text: &str) -> Result<u128, core.num.ParseIntError> uses [] panics never pub
-fn core.num.u128.saturating_add(self: u128, other: u128) -> u128 uses [] panics never pub
-fn core.num.u128.saturating_mul(self: u128, other: u128) -> u128 uses [] panics never pub
-fn core.num.u128.saturating_sub(self: u128, other: u128) -> u128 uses [] panics never pub
 impl core.iter.Step for u128
 fn core.num.u128.successor(self: &u128) -> Option<u128> uses [] panics never impls core.iter.Step
 fn core.num.u128.trailing_zeros(self: u128) -> u32 uses [] panics never pub
@@ -425,12 +372,6 @@ fn core.num.u128.try_from_i32(x: i32) -> Result<u128, core.num.TryFromIntError> 
 fn core.num.u128.try_from_i64(x: i64) -> Result<u128, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.u128.try_from_i8(x: i8) -> Result<u128, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.u128.try_from_isize(x: isize) -> Result<u128, core.num.TryFromIntError> uses [] panics never pub
-fn core.num.u128.wrapping_add(self: u128, other: u128) -> u128 uses [] panics never pub
-fn core.num.u128.wrapping_mul(self: u128, other: u128) -> u128 uses [] panics never pub
-fn core.num.u128.wrapping_neg(self: u128) -> u128 uses [] panics never pub
-fn core.num.u128.wrapping_shl(self: u128, amount: u32) -> u128 uses [] panics never pub
-fn core.num.u128.wrapping_shr(self: u128, amount: u32) -> u128 uses [] panics never pub
-fn core.num.u128.wrapping_sub(self: u128, other: u128) -> u128 uses [] panics never pub
 fn core.num.u16.checked_add(self: u16, other: u16) -> Option<u16> uses [] panics never pub
 fn core.num.u16.checked_div(self: u16, other: u16) -> Option<u16> uses [] panics never pub
 fn core.num.u16.checked_mul(self: u16, other: u16) -> Option<u16> uses [] panics never pub
@@ -447,9 +388,6 @@ fn core.num.u16.max(self: u16, other: u16) -> u16 uses [] panics never pub
 fn core.num.u16.min(self: u16, other: u16) -> u16 uses [] panics never pub
 fn core.num.u16.parse(text: &str) -> Result<u16, core.num.ParseIntError> uses [] panics never pub
 fn core.num.u16.parse_decimal(text: &str) -> Result<u16, core.num.ParseIntError> uses [] panics never pub
-fn core.num.u16.saturating_add(self: u16, other: u16) -> u16 uses [] panics never pub
-fn core.num.u16.saturating_mul(self: u16, other: u16) -> u16 uses [] panics never pub
-fn core.num.u16.saturating_sub(self: u16, other: u16) -> u16 uses [] panics never pub
 impl core.iter.Step for u16
 fn core.num.u16.successor(self: &u16) -> Option<u16> uses [] panics never impls core.iter.Step
 fn core.num.u16.to_f64(self: u16) -> f64 uses [] panics never pub
@@ -464,12 +402,6 @@ fn core.num.u16.try_from_u128(x: u128) -> Result<u16, core.num.TryFromIntError> 
 fn core.num.u16.try_from_u32(x: u32) -> Result<u16, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.u16.try_from_u64(x: u64) -> Result<u16, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.u16.try_from_usize(x: usize) -> Result<u16, core.num.TryFromIntError> uses [] panics never pub
-fn core.num.u16.wrapping_add(self: u16, other: u16) -> u16 uses [] panics never pub
-fn core.num.u16.wrapping_mul(self: u16, other: u16) -> u16 uses [] panics never pub
-fn core.num.u16.wrapping_neg(self: u16) -> u16 uses [] panics never pub
-fn core.num.u16.wrapping_shl(self: u16, amount: u32) -> u16 uses [] panics never pub
-fn core.num.u16.wrapping_shr(self: u16, amount: u32) -> u16 uses [] panics never pub
-fn core.num.u16.wrapping_sub(self: u16, other: u16) -> u16 uses [] panics never pub
 fn core.num.u32.checked_add(self: u32, other: u32) -> Option<u32> uses [] panics never pub
 fn core.num.u32.checked_div(self: u32, other: u32) -> Option<u32> uses [] panics never pub
 fn core.num.u32.checked_mul(self: u32, other: u32) -> Option<u32> uses [] panics never pub
@@ -487,9 +419,6 @@ fn core.num.u32.max(self: u32, other: u32) -> u32 uses [] panics never pub
 fn core.num.u32.min(self: u32, other: u32) -> u32 uses [] panics never pub
 fn core.num.u32.parse(text: &str) -> Result<u32, core.num.ParseIntError> uses [] panics never pub
 fn core.num.u32.parse_decimal(text: &str) -> Result<u32, core.num.ParseIntError> uses [] panics never pub
-fn core.num.u32.saturating_add(self: u32, other: u32) -> u32 uses [] panics never pub
-fn core.num.u32.saturating_mul(self: u32, other: u32) -> u32 uses [] panics never pub
-fn core.num.u32.saturating_sub(self: u32, other: u32) -> u32 uses [] panics never pub
 impl core.iter.Step for u32
 fn core.num.u32.successor(self: &u32) -> Option<u32> uses [] panics never impls core.iter.Step
 fn core.num.u32.to_f64(self: u32) -> f64 uses [] panics never pub
@@ -503,12 +432,6 @@ fn core.num.u32.try_from_isize(x: isize) -> Result<u32, core.num.TryFromIntError
 fn core.num.u32.try_from_u128(x: u128) -> Result<u32, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.u32.try_from_u64(x: u64) -> Result<u32, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.u32.try_from_usize(x: usize) -> Result<u32, core.num.TryFromIntError> uses [] panics never pub
-fn core.num.u32.wrapping_add(self: u32, other: u32) -> u32 uses [] panics never pub
-fn core.num.u32.wrapping_mul(self: u32, other: u32) -> u32 uses [] panics never pub
-fn core.num.u32.wrapping_neg(self: u32) -> u32 uses [] panics never pub
-fn core.num.u32.wrapping_shl(self: u32, amount: u32) -> u32 uses [] panics never pub
-fn core.num.u32.wrapping_shr(self: u32, amount: u32) -> u32 uses [] panics never pub
-fn core.num.u32.wrapping_sub(self: u32, other: u32) -> u32 uses [] panics never pub
 fn core.num.u64.checked_add(self: u64, other: u64) -> Option<u64> uses [] panics never pub
 fn core.num.u64.checked_div(self: u64, other: u64) -> Option<u64> uses [] panics never pub
 fn core.num.u64.checked_mul(self: u64, other: u64) -> Option<u64> uses [] panics never pub
@@ -529,9 +452,6 @@ fn core.num.u64.min(self: u64, other: u64) -> u64 uses [] panics never pub
 fn core.num.u64.nearest_to_f64(self: u64) -> f64 uses [] panics never pub
 fn core.num.u64.parse(text: &str) -> Result<u64, core.num.ParseIntError> uses [] panics never pub
 fn core.num.u64.parse_decimal(text: &str) -> Result<u64, core.num.ParseIntError> uses [] panics never pub
-fn core.num.u64.saturating_add(self: u64, other: u64) -> u64 uses [] panics never pub
-fn core.num.u64.saturating_mul(self: u64, other: u64) -> u64 uses [] panics never pub
-fn core.num.u64.saturating_sub(self: u64, other: u64) -> u64 uses [] panics never pub
 impl core.iter.Step for u64
 fn core.num.u64.successor(self: &u64) -> Option<u64> uses [] panics never impls core.iter.Step
 fn core.num.u64.trailing_zeros(self: u64) -> u32 uses [] panics never pub
@@ -542,12 +462,6 @@ fn core.num.u64.try_from_i64(x: i64) -> Result<u64, core.num.TryFromIntError> us
 fn core.num.u64.try_from_i8(x: i8) -> Result<u64, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.u64.try_from_isize(x: isize) -> Result<u64, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.u64.try_from_u128(x: u128) -> Result<u64, core.num.TryFromIntError> uses [] panics never pub
-fn core.num.u64.wrapping_add(self: u64, other: u64) -> u64 uses [] panics never pub
-fn core.num.u64.wrapping_mul(self: u64, other: u64) -> u64 uses [] panics never pub
-fn core.num.u64.wrapping_neg(self: u64) -> u64 uses [] panics never pub
-fn core.num.u64.wrapping_shl(self: u64, amount: u32) -> u64 uses [] panics never pub
-fn core.num.u64.wrapping_shr(self: u64, amount: u32) -> u64 uses [] panics never pub
-fn core.num.u64.wrapping_sub(self: u64, other: u64) -> u64 uses [] panics never pub
 fn core.num.u8.checked_add(self: u8, other: u8) -> Option<u8> uses [] panics never pub
 fn core.num.u8.checked_div(self: u8, other: u8) -> Option<u8> uses [] panics never pub
 fn core.num.u8.checked_mul(self: u8, other: u8) -> Option<u8> uses [] panics never pub
@@ -563,9 +477,6 @@ fn core.num.u8.max(self: u8, other: u8) -> u8 uses [] panics never pub
 fn core.num.u8.min(self: u8, other: u8) -> u8 uses [] panics never pub
 fn core.num.u8.parse(text: &str) -> Result<u8, core.num.ParseIntError> uses [] panics never pub
 fn core.num.u8.parse_decimal(text: &str) -> Result<u8, core.num.ParseIntError> uses [] panics never pub
-fn core.num.u8.saturating_add(self: u8, other: u8) -> u8 uses [] panics never pub
-fn core.num.u8.saturating_mul(self: u8, other: u8) -> u8 uses [] panics never pub
-fn core.num.u8.saturating_sub(self: u8, other: u8) -> u8 uses [] panics never pub
 impl core.iter.Step for u8
 fn core.num.u8.successor(self: &u8) -> Option<u8> uses [] panics never impls core.iter.Step
 fn core.num.u8.to_f64(self: u8) -> f64 uses [] panics never pub
@@ -581,12 +492,6 @@ fn core.num.u8.try_from_u16(x: u16) -> Result<u8, core.num.TryFromIntError> uses
 fn core.num.u8.try_from_u32(x: u32) -> Result<u8, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.u8.try_from_u64(x: u64) -> Result<u8, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.u8.try_from_usize(x: usize) -> Result<u8, core.num.TryFromIntError> uses [] panics never pub
-fn core.num.u8.wrapping_add(self: u8, other: u8) -> u8 uses [] panics never pub
-fn core.num.u8.wrapping_mul(self: u8, other: u8) -> u8 uses [] panics never pub
-fn core.num.u8.wrapping_neg(self: u8) -> u8 uses [] panics never pub
-fn core.num.u8.wrapping_shl(self: u8, amount: u32) -> u8 uses [] panics never pub
-fn core.num.u8.wrapping_shr(self: u8, amount: u32) -> u8 uses [] panics never pub
-fn core.num.u8.wrapping_sub(self: u8, other: u8) -> u8 uses [] panics never pub
 fn core.num.usize.checked_add(self: usize, other: usize) -> Option<usize> uses [] panics never pub
 fn core.num.usize.checked_div(self: usize, other: usize) -> Option<usize> uses [] panics never pub
 fn core.num.usize.checked_mul(self: usize, other: usize) -> Option<usize> uses [] panics never pub
@@ -607,9 +512,6 @@ fn core.num.usize.min(self: usize, other: usize) -> usize uses [] panics never p
 fn core.num.usize.nearest_to_f64(self: usize) -> f64 uses [] panics never pub
 fn core.num.usize.parse(text: &str) -> Result<usize, core.num.ParseIntError> uses [] panics never pub
 fn core.num.usize.parse_decimal(text: &str) -> Result<usize, core.num.ParseIntError> uses [] panics never pub
-fn core.num.usize.saturating_add(self: usize, other: usize) -> usize uses [] panics never pub
-fn core.num.usize.saturating_mul(self: usize, other: usize) -> usize uses [] panics never pub
-fn core.num.usize.saturating_sub(self: usize, other: usize) -> usize uses [] panics never pub
 impl core.iter.Step for usize
 fn core.num.usize.successor(self: &usize) -> Option<usize> uses [] panics never impls core.iter.Step
 fn core.num.usize.trailing_zeros(self: usize) -> u32 uses [] panics never pub
@@ -620,9 +522,3 @@ fn core.num.usize.try_from_i64(x: i64) -> Result<usize, core.num.TryFromIntError
 fn core.num.usize.try_from_i8(x: i8) -> Result<usize, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.usize.try_from_isize(x: isize) -> Result<usize, core.num.TryFromIntError> uses [] panics never pub
 fn core.num.usize.try_from_u128(x: u128) -> Result<usize, core.num.TryFromIntError> uses [] panics never pub
-fn core.num.usize.wrapping_add(self: usize, other: usize) -> usize uses [] panics never pub
-fn core.num.usize.wrapping_mul(self: usize, other: usize) -> usize uses [] panics never pub
-fn core.num.usize.wrapping_neg(self: usize) -> usize uses [] panics never pub
-fn core.num.usize.wrapping_shl(self: usize, amount: u32) -> usize uses [] panics never pub
-fn core.num.usize.wrapping_shr(self: usize, amount: u32) -> usize uses [] panics never pub
-fn core.num.usize.wrapping_sub(self: usize, other: usize) -> usize uses [] panics never pub

@@ -11,7 +11,7 @@ fn t.bad() -> usize uses [] panics never
         v: std.vec.Vec.new()
     }
     let a = w.into_len()
-    a.wrapping_add(w.into_len())
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(w.into_len())).get()
 end t.bad
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never

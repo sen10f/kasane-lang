@@ -61,7 +61,6 @@ fn history_page(page_store: &mut wiki::store::PageStore, name: &str) -> Result<R
     })
 }
 
-// ページ一覧を表示する。
 fn list_pages(page_store: &mut wiki::store::PageStore) -> Result<Reply, wiki::error::Error> {
     let pages = page_store.list_pages()?;
     let body = html::list_view(pages.as_slice())?;
@@ -87,7 +86,6 @@ fn new_page(csrf_tokens: &mut wiki::csrf::CsrfManager) -> Result<Reply, wiki::er
     })
 }
 
-// `Name` への被リンク一覧を表示する。
 fn page_backlinks(page_store: &mut wiki::store::PageStore, name: &str) -> Result<Reply, wiki::error::Error> {
     if !page_store.page_exists(name) {
         return error_reply(404u16, "not found")
@@ -102,7 +100,6 @@ fn page_backlinks(page_store: &mut wiki::store::PageStore, name: &str) -> Result
     })
 }
 
-// `Name` から出るリンク先一覧を表示する。
 fn page_links(page_store: &mut wiki::store::PageStore, name: &str) -> Result<Reply, wiki::error::Error> {
     if !page_store.page_exists(name) {
         return error_reply(404u16, "not found")
@@ -192,10 +189,10 @@ pub fn route(page_store: &mut wiki::store::PageStore, method: &str, path: &str, 
             // "/history/" は 9 文字。それ以降を rest としてヒープ文字列に組み立てる。
             let bytes = path_part.as_bytes();
             let n = path_part.len();
-            let mut i = 9usize;
+            let mut i = core::num::Saturating::new(9usize);
             let mut rest = std::string::String::new();
-            while i < n {
-                match bytes.get(i) {
+            while i.get() < n {
+                match bytes.get(i.get()) {
                     Some(b) => {
                         let c = match char.try_from_u32(u32.from_u8(*b)) {
                             Some(w) => w,
@@ -205,7 +202,7 @@ pub fn route(page_store: &mut wiki::store::PageStore, method: &str, path: &str, 
                     },
                     None => core::mem::drop(0u8),
                 }
-                i = i.saturating_add(1usize)
+                i = i + core::num::Saturating::new(1usize)
             }
             // rest の中で最初の "/" を探す
             let rest_bytes = rest.as_bytes();
@@ -222,15 +219,16 @@ pub fn route(page_store: &mut wiki::store::PageStore, method: &str, path: &str, 
                     None => core::mem::drop(0u8),
                 }
                 if !done {
-                    slash_pos = slash_pos.saturating_add(1usize)
+                    let v202 = core::num::Saturating::new(slash_pos);
+                    slash_pos = (v202 + core::num::Saturating::new(1usize)).get()
                 }
             }
             if found_slash {
                 // /history/Name/Version 形式
                 let mut page_name = std::string::String::new();
-                let mut j = 0usize;
-                while j < slash_pos {
-                    match rest_bytes.get(j) {
+                let mut j = core::num::Saturating::new(0usize);
+                while j.get() < slash_pos {
+                    match rest_bytes.get(j.get()) {
                         Some(b) => {
                             let c = match char.try_from_u32(u32.from_u8(*b)) {
                                 Some(w) => w,
@@ -240,12 +238,13 @@ pub fn route(page_store: &mut wiki::store::PageStore, method: &str, path: &str, 
                         },
                         None => core::mem::drop(0u8),
                     }
-                    j = j.saturating_add(1usize)
+                    j = j + core::num::Saturating::new(1usize)
                 }
                 let mut version_text = std::string::String::new();
-                let mut k = slash_pos.saturating_add(1usize);
-                while k < rest_len {
-                    match rest_bytes.get(k) {
+                let v222 = core::num::Saturating::new(slash_pos);
+                let mut k = core::num::Saturating::new((v222 + core::num::Saturating::new(1usize)).get());
+                while k.get() < rest_len {
+                    match rest_bytes.get(k.get()) {
                         Some(b) => {
                             let c = match char.try_from_u32(u32.from_u8(*b)) {
                                 Some(w) => w,
@@ -255,7 +254,7 @@ pub fn route(page_store: &mut wiki::store::PageStore, method: &str, path: &str, 
                         },
                         None => core::mem::drop(0u8),
                     }
-                    k = k.saturating_add(1usize)
+                    k = k + core::num::Saturating::new(1usize)
                 }
                 match usize.parse(version_text.as_str()) {
                     Ok(v) => return show_version(page_store, page_name.as_str(), v),
@@ -289,7 +288,6 @@ pub fn route(page_store: &mut wiki::store::PageStore, method: &str, path: &str, 
     error_reply(405u16, "method not allowed")
 }
 
-// `Name` を保存する (CSRF 検証あり)。
 fn save_page(page_store: &mut wiki::store::PageStore, csrf_tokens: &mut wiki::csrf::CsrfManager, name: &str, body: &str) -> Result<Reply, wiki::error::Error> {
     // CSRF トークンを検証する (`csrf=...` のフォーム本体から読む)。
     let token = match query_param(body, "csrf") {
@@ -315,14 +313,13 @@ fn save_page(page_store: &mut wiki::store::PageStore, csrf_tokens: &mut wiki::cs
     })
 }
 
-// 全文検索をする。
 fn search_pages(page_store: &mut wiki::store::PageStore, query: &str) -> Result<Reply, wiki::error::Error> {
     let pages = page_store.list_pages()?;
     let mut index = search::index_new();
-    let mut i = 0usize;
+    let mut i = core::num::Saturating::new(0usize);
     let n = pages.len();
-    while i < n {
-        match pages.as_slice().get(i) {
+    while i.get() < n {
+        match pages.as_slice().get(i.get()) {
             Some(name) => {
                 let content = match page_store.load_latest(name.as_str()) {
                     Some(c) => c,
@@ -332,7 +329,7 @@ fn search_pages(page_store: &mut wiki::store::PageStore, query: &str) -> Result<
             },
             None => core::mem::drop(0u8),
         }
-        i = i.saturating_add(1usize)
+        i = i + core::num::Saturating::new(1usize)
     }
     let results = search::index_search(&index, query)?;
     let body = html::search_view(query, results.as_slice())?;

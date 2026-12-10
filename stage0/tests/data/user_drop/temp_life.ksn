@@ -83,7 +83,9 @@ end t.mkp
 fn t.note(log: *mut u64, id: u64) -> () uses [] panics never
     unsafe "drop" "append to the drop log owned by the test" {
         let old = core.ptr.read(core.ptr.as_const(log))
-        core.ptr.write(log, old.wrapping_mul(10u64).wrapping_add(id))
+        let v86 = core.num.Wrapping.new(old)
+        let w86 = (v86 * core.num.Wrapping.new(10u64) + core.num.Wrapping.new(id)).get()
+        core.ptr.write(log, w86)
     }
 end t.note
 
@@ -92,12 +94,12 @@ fn t.opt(lg: *mut u64, id: u64) -> Option<t.D> uses [] panics never
 end t.opt
 
 fn t.s_field_let(lg: *mut u64) -> () uses [] panics never
-    let a = t.mk(lg, 1u64).id.wrapping_add(t.mark(lg, 9u64))
+    let a = t.sum(t.mk(lg, 1u64).id, t.mark(lg, 9u64))
     core.mem.drop(a)
 end t.s_field_let
 
 fn t.s_field_stmt(lg: *mut u64) -> () uses [] panics never
-    core.mem.drop(t.mk(lg, 1u64).id.wrapping_add(t.mark(lg, 9u64)))
+    core.mem.drop(t.sum(t.mk(lg, 1u64).id, t.mark(lg, 9u64)))
 end t.s_field_stmt
 
 fn t.s_if_let_else(lg: *mut u64) -> () uses [] panics never
@@ -116,6 +118,15 @@ fn t.s_if_let_then(lg: *mut u64) -> () uses [] panics never
     }
 end t.s_if_let_then
 
+fn t.sum(a: u64, b: u64) -> u64 uses [] panics never
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
+end t.sum
+
+fn t.nine(id: u64) -> u64 uses [] panics never
+    let z = core.num.Wrapping.new(id) * core.num.Wrapping.new(0u64)
+    (core.num.Wrapping.new(9u64) + z).get()
+end t.nine
+
 fn t.s_lit_struct_bind(lg: *mut u64) -> () uses [] panics never
     match t.mkp(lg) {
         t.P {
@@ -124,7 +135,7 @@ fn t.s_lit_struct_bind(lg: *mut u64) -> () uses [] panics never
                 log: _
             }
             b: b
-        } => core.mem.drop(t.mark(lg, 9u64.wrapping_add(b.id.wrapping_mul(0u64))))
+        } => core.mem.drop(t.mark(lg, t.nine(b.id)))
         t.P {
             a: _
             b: _
@@ -137,7 +148,11 @@ fn t.s_lit_tuple_bind(lg: *mut u64) -> () uses [] panics never
         (t.D {
             id: 1u64
             log: _
-        }, y) => core.mem.drop(t.mark(lg, 9u64.wrapping_add(y.id.wrapping_mul(0u64))))
+        }, y) => {
+            let z = core.num.Wrapping.new(y.id) * core.num.Wrapping.new(0u64)
+            let m = (core.num.Wrapping.new(9u64) + z).get()
+            core.mem.drop(t.mark(lg, m))
+        }
         (_, _) => core.mem.drop(t.mark(lg, 8u64))
     }
 end t.s_lit_tuple_bind
@@ -145,7 +160,11 @@ end t.s_lit_tuple_bind
 fn t.s_local_reuse(lg: *mut u64) -> () uses [] panics never
     let e = t.E.B(t.mk(lg, 2u64))
     match e {
-        t.E.A(d) => core.mem.drop(t.mark(lg, 8u64.wrapping_add(d.id.wrapping_mul(0u64))))
+        t.E.A(d) => {
+            let z = core.num.Wrapping.new(d.id) * core.num.Wrapping.new(0u64)
+            let m = (core.num.Wrapping.new(8u64) + z).get()
+            core.mem.drop(t.mark(lg, m))
+        }
         t.E.B(_) => {
             core.mem.drop(t.mark(lg, 9u64))
             let f = e
@@ -158,14 +177,18 @@ end t.s_local_reuse
 fn t.s_local_unbound_arm(lg: *mut u64) -> () uses [] panics never
     let e = t.E.B(t.mk(lg, 2u64))
     match e {
-        t.E.A(d) => core.mem.drop(t.mark(lg, 8u64.wrapping_add(d.id.wrapping_mul(0u64))))
+        t.E.A(d) => {
+            let z = core.num.Wrapping.new(d.id) * core.num.Wrapping.new(0u64)
+            let m = (core.num.Wrapping.new(8u64) + z).get()
+            core.mem.drop(t.mark(lg, m))
+        }
         t.E.B(_) => core.mem.drop(t.mark(lg, 9u64))
     }
     core.mem.drop(t.mark(lg, 7u64))
 end t.s_local_unbound_arm
 
 fn t.s_loop_break(lg: *mut u64) -> () uses [] panics never
-    let mut i = 0u64
+    let mut i = core.num.Wrapping.new(0u64)
     loop {
         match t.mk(lg, 2u64) {
             t.D {
@@ -173,12 +196,12 @@ fn t.s_loop_break(lg: *mut u64) -> () uses [] panics never
                 log: _
             } => {
                 core.mem.drop(t.mark(lg, 9u64))
-                if i == 1u64 {
+                if i.get() == 1u64 {
                     break
                 }
             }
         }
-        i = i.wrapping_add(1u64)
+        i = i + core.num.Wrapping.new(1u64)
     }
 end t.s_loop_break
 
@@ -225,13 +248,21 @@ end t.s_return_bound
 
 fn t.s_tuple_rest_first(lg: *mut u64) -> () uses [] panics never
     match t.two(lg) {
-        (x, _) => core.mem.drop(t.mark(lg, 9u64.wrapping_add(x.id.wrapping_mul(0u64))))
+        (x, _) => {
+            let z = core.num.Wrapping.new(x.id) * core.num.Wrapping.new(0u64)
+            let m = (core.num.Wrapping.new(9u64) + z).get()
+            core.mem.drop(t.mark(lg, m))
+        }
     }
 end t.s_tuple_rest_first
 
 fn t.s_tuple_rest_second(lg: *mut u64) -> () uses [] panics never
     match t.two(lg) {
-        (_, y) => core.mem.drop(t.mark(lg, 9u64.wrapping_add(y.id.wrapping_mul(0u64))))
+        (_, y) => {
+            let z = core.num.Wrapping.new(y.id) * core.num.Wrapping.new(0u64)
+            let m = (core.num.Wrapping.new(9u64) + z).get()
+            core.mem.drop(t.mark(lg, m))
+        }
     }
 end t.s_tuple_rest_second
 

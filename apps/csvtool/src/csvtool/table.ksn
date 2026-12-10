@@ -30,7 +30,7 @@ fn csvtool.table.Table.col_index(self: &csvtool.table.Table, spec: &str) -> Opti
             if n == 0usize {
                 return None
             }
-            let idx = n.wrapping_sub(1usize)
+            let idx = (core.num.Wrapping.new(n) - core.num.Wrapping.new(1usize)).get()
             if idx < self.header.len() {
                 return Some(idx)
             }
@@ -79,7 +79,9 @@ fn csvtool.table.parse_index(spec: &str) -> Option<usize> uses [] panics never
         if c < '0' || c > '9' {
             return None
         }
-        let d = usize.from_u32(c.to_u32().wrapping_sub('0'.to_u32()))
+        let v82 = core.num.Wrapping.new(c.to_u32())
+        let w82 = (v82 - core.num.Wrapping.new('0'.to_u32())).get()
+        let d = usize.from_u32(w82)
         match value.checked_mul(10usize) {
             Some(m) => match m.checked_add(d) {
                 Some(v) => {

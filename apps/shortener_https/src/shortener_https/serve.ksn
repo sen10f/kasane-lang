@@ -80,12 +80,12 @@ fn shortener_https.serve.send(stream: &mut std.tls.TlsStream, reply: &shortener_
 end shortener_https.serve.send
 
 fn shortener_https.serve.serve_all(stream: &mut std.tls.TlsStream, db: &mut shortener_https.store.Store, decoder: &mut std.http.Decoder) -> Result<usize, shortener_https.error.Error> uses [alloc, io.console.err, io.fs.write, time.wall] panics never
-    let mut served = 0usize
+    let mut served = core.num.Saturating.new(0usize)
     let mut more = true
     while more {
         match std.http.read_request(stream, decoder) {
             Ok(Some(request)) => {
-                served = served.saturating_add(1usize)
+                served = served + core.num.Saturating.new(1usize)
                 more = shortener_https.serve.answer(stream, db, &request)?
             }
             Ok(None) => {
@@ -97,5 +97,5 @@ fn shortener_https.serve.serve_all(stream: &mut std.tls.TlsStream, db: &mut shor
             }
         }
     }
-    Ok(served)
+    Ok(served.get())
 end shortener_https.serve.serve_all

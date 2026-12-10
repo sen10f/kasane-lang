@@ -285,24 +285,7 @@ end t.main
 
 #[test]
 fn system_time_and_date_time_now_are_in_range() {
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out, time.wall] panics never
-    let now = std.time.SystemTime.now()
-    let s = now.unix_seconds()
-    let ns = now.unix_nanos()
-    let in_range = s > 1767225600i64 && s < 4102444800i64
-    let next = s.wrapping_add(1i64)
-    let scale = 1000000000i64
-    let consistent = ns >= s.wrapping_mul(scale) && ns < next.wrapping_mul(scale)
-    let d = std.datetime.DateTime.now()
-    let year_ok = d.year >= 2026i64 && d.year < 2300i64
-    if in_range && consistent && year_ok {
-        std.io.print_line(\"now_ok=true\")?
-    } else {
-        std.io.print_line(\"now_ok=false\")?
-    }
-    Ok(())
-end t.main
-";
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out, time.wall] panics never\n    let now = std.time.SystemTime.now()\n    let s = now.unix_seconds()\n    let ns = now.unix_nanos()\n    let in_range = s > 1_767_225_600i64 && s < 4_102_444_800i64\n    let next = (core.num.Wrapping.new(s) + core.num.Wrapping.new(1i64)).get()\n    let scale = 1_000_000_000i64\n    let v8 = core.num.Wrapping.new(s)\n    let w8 = (v8 * core.num.Wrapping.new(scale)).get()\n    let v10 = core.num.Wrapping.new(next)\n    let w10 = (v10 * core.num.Wrapping.new(scale)).get()\n    let consistent = ns >= w8 && ns < w10\n    let d = std.datetime.DateTime.now()\n    let year_ok = d.year >= 2026i64 && d.year < 2300i64\n    if in_range && consistent && year_ok {\n        std.io.print_line(\"now_ok=true\")?\n    } else {\n        std.io.print_line(\"now_ok=false\")?\n    }\n    Ok(())\nend t.main\n";
     let out = agree_native("time_now", src);
     assert_eq!(out, "now_ok=true\n");
 }

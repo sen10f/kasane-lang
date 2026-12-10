@@ -18,23 +18,23 @@ fn t.client(port: u16, id: usize) -> usize uses [alloc, io.net.connect, suspend]
         Err(_) => core.panic.panic("connect failed")
     }
     let payload = [7u8; 200]
-    let mut sent = 0usize
-    while sent < 200usize {
-        let rest = match payload.sub(sent, 200usize) {
+    let mut sent = core.num.Wrapping.new(0usize)
+    while sent.get() < 200usize {
+        let rest = match payload.sub(sent.get(), 200usize) {
             Some(r) => r
             None => core.panic.panic("sub")
         }
         match stream.write_async(rest) {
             Ok(n) => {
-                sent = sent.wrapping_add(n)
+                sent = sent + core.num.Wrapping.new(n)
             }
             Err(_) => core.panic.panic("write failed")
         }
     }
     let mut back = [0u8; 200]
-    let mut got = 0usize
-    while got < 200usize {
-        let slot = match back.sub_mut(got, 200usize) {
+    let mut got = core.num.Wrapping.new(0usize)
+    while got.get() < 200usize {
+        let slot = match back.sub_mut(got.get(), 200usize) {
             Some(r) => r
             None => core.panic.panic("sub")
         }
@@ -43,13 +43,13 @@ fn t.client(port: u16, id: usize) -> usize uses [alloc, io.net.connect, suspend]
                 if n == 0usize {
                     break
                 }
-                got = got.wrapping_add(n)
+                got = got + core.num.Wrapping.new(n)
             }
             Err(_) => core.panic.panic("read failed")
         }
     }
     core.mem.drop(stream.close())
-    core.check.eq(got, 200usize)
+    core.check.eq(got.get(), 200usize)
     core.check.eq(back.get(199usize), Some(&7u8))
     for k in core.iter.range(0usize, 200usize) {
         core.check.eq(back.get(k), Some(&7u8))
@@ -60,7 +60,7 @@ end t.client
 fn t.echo(conn: std.net.TcpStream) -> usize uses [io.handle, suspend] panics never
     let mut stream = conn
     let mut buf = [0u8; 4096]
-    let mut total = 0usize
+    let mut total = core.num.Saturating.new(0usize)
     loop {
         match stream.read_async(&mut buf) {
             Ok(n) => {
@@ -74,13 +74,13 @@ fn t.echo(conn: std.net.TcpStream) -> usize uses [io.handle, suspend] panics nev
                 if !t.send_all(&mut stream, part) {
                     break
                 }
-                total = total.saturating_add(n)
+                total = total + core.num.Saturating.new(n)
             }
             Err(_) => break
         }
     }
     core.mem.drop(stream.close())
-    total
+    total.get()
 end t.echo
 
 fn t.idle_client(port: u16) -> usize uses [alloc, io.net.connect, suspend] panics may
@@ -137,9 +137,9 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.net.conn
 end t.main
 
 fn t.send_all(stream: &mut std.net.TcpStream, data: &[u8]) -> bool uses [io.handle, suspend] panics never
-    let mut sent = 0usize
-    while sent < data.len() {
-        let rest = match data.sub(sent, data.len()) {
+    let mut sent = core.num.Saturating.new(0usize)
+    while sent.get() < data.len() {
+        let rest = match data.sub(sent.get(), data.len()) {
             Some(r) => r
             None => return false
         }
@@ -148,7 +148,7 @@ fn t.send_all(stream: &mut std.net.TcpStream, data: &[u8]) -> bool uses [io.hand
                 if n == 0usize {
                     return false
                 }
-                sent = sent.saturating_add(n)
+                sent = sent + core.num.Saturating.new(n)
             }
             Err(_) => return false
         }
@@ -157,18 +157,18 @@ fn t.send_all(stream: &mut std.net.TcpStream, data: &[u8]) -> bool uses [io.hand
 end t.send_all
 
 fn t.serve(listener: std.net.TcpListener, clients: usize) -> usize uses [alloc, io.handle, suspend] panics may
-    let mut accepted = 0usize
+    let mut accepted = core.num.Wrapping.new(0usize)
     for _i in core.iter.range(0usize, clients) {
         match listener.accept_async() {
             Ok(conn) => {
                 let _ = std.task.spawn(fn() -> usize capture [move conn] {
                     t.echo(conn)
                 })
-                accepted = accepted.wrapping_add(1usize)
+                accepted = accepted + core.num.Wrapping.new(1usize)
             }
             Err(_) => core.panic.panic("accept failed")
         }
     }
     core.mem.drop(listener.close())
-    accepted
+    accepted.get()
 end t.serve

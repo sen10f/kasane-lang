@@ -1,0 +1,10 @@
+import core.num
+
+fn bench.fnv1a(text: &str) -> u32 uses [] panics never
+    let prime = num.Wrapping.new(16_777_619u32)
+    let mut h = num.Wrapping.new(2_166_136_261u32)
+    for c in text.as_bytes().iter() {
+        h = (h ^ num.Wrapping.new(u32.from_u8(*c))) * prime
+    }
+    h.get()
+end bench.fnv1a

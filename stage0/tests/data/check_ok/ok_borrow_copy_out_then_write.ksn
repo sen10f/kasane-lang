@@ -3,6 +3,6 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
     let a = &x
     let c = *a
     x = 2u32
-    core.mem.drop(c.wrapping_add(x))
+    core.mem.drop((core.num.Wrapping.new(c) + core.num.Wrapping.new(x)).get())
     Ok(())
 end t.main

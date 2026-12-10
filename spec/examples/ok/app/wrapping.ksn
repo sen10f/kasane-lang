@@ -1,0 +1,20 @@
+fn app.wrapping.mix(a: u8, b: u8) -> u8 uses [] panics never pub
+    let w = core.num.Wrapping.new(a) + core.num.Wrapping.new(b)
+    (w * core.num.Wrapping.new(3u8)).get()
+end app.wrapping.mix
+
+fn app.wrapping.neg(a: u8) -> u8 uses [] panics never pub
+    (-core.num.Wrapping.new(a)).get()
+end app.wrapping.neg
+
+fn app.wrapping.rot(a: u8) -> u8 uses [] panics never pub
+    core.num.Wrapping.new(a).rotate_left(1u32).get()
+end app.wrapping.rot
+
+fn app.wrapping.sat(a: u8, b: u8) -> u8 uses [] panics never pub
+    (core.num.Saturating.new(a) - core.num.Saturating.new(b)).get()
+end app.wrapping.sat
+
+fn app.wrapping.shift(a: u32, n: u32) -> u32 uses [] panics never pub
+    (core.num.Wrapping.new(a) << n | core.num.Wrapping.new(a) >> n).get()
+end app.wrapping.shift

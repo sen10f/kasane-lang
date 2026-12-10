@@ -1,5 +1,5 @@
 fn t.bump(x: &mut u32) -> () uses [] panics never
-    *x = x.wrapping_add(1u32)
+    *x = (core.num.Wrapping.new(*x) + core.num.Wrapping.new(1u32)).get()
 end t.bump
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never

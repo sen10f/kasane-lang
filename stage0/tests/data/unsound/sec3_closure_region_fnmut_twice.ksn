@@ -4,7 +4,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console] panics never
         let s = t.mk("hello, this is a long heap string")
         let mut n = 0u32
         let mut f = fn(sl: &mut Option<&str>) -> () capture [&mut n, &s] {
-            *n = n.wrapping_add(1u32)
+            *n = (core.num.Wrapping.new(*n) + core.num.Wrapping.new(1u32)).get()
             *sl = Some(s.as_str())
         }
         f(&mut slot)

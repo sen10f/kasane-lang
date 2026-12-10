@@ -4,12 +4,10 @@ fn threads.add_worker(rounds: u32) -> std.thread.JoinHandle<(), std.alloc.System
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> () capture [move rounds] {
-            let mut i = 0u32
-            while i < rounds {
+            for _ in core.iter.range(0u32, rounds) {
                 let mut guard = threads.TOTAL.lock()
                 let seen = *guard.get()
                 *guard.get_mut() = seen + 1u64
-                i = i + 1u32
             }
         },
     )
@@ -20,7 +18,7 @@ fn threads.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state
     let spawned = std.thread.spawn(
         std.alloc.SYSTEM,
         fn() -> u32 capture [] {
-            40u32.wrapping_add(2u32)
+            (core.num.Wrapping.new(40u32) + core.num.Wrapping.new(2u32)).get()
         },
     )
     let handle = spawned

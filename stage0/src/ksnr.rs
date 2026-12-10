@@ -1637,8 +1637,11 @@ impl Cx {
             BinOp::BitXorAssign(_) => ("^", true),
             BinOp::BitAndAssign(_) => ("&", true),
             BinOp::BitOrAssign(_) => ("|", true),
+            // `<<` `>>` は `core.num.Wrapping<T>` だけの演算子 (型の誤りは検査が E2092 で出す)。複合代入のシフトは持たない。
+            BinOp::Shl(_) => ("<<", false),
+            BinOp::Shr(_) => (">>", false),
             _ => {
-                return self.diag("E0072", b, "`<<`・`>>` は Rust ではシフト量が幅以上で debug が panic、Kasane には演算子が無い", Some("`wrapping_shl`・`checked_shl`"));
+                return self.diag("E0072", b, "`<<=`・`>>=` は Kasane に無い (シフト演算子は `core::num::Wrapping<T>` だけにある)", Some("`x = x << n` と書く"));
             }
         };
         // `is` は比較の水準で非結合なので、`&&`・`||` 以外の演算子の項では括弧で囲む。

@@ -21,7 +21,7 @@ pub struct ViewBox {
 impl ui::state::ViewState for Counter {
     fn tick(&mut self) {
         let n = self.n;
-        self.n = n.wrapping_add(1u32)
+        self.n = (core::num::Wrapping::new(n) + core::num::Wrapping::new(1u32)).get()
     }
 }
 

@@ -25,22 +25,7 @@ end t.show
 #[test]
 fn rand_from_seed_sequence_matches_tree_walker_and_native_and_splitmix64() {
     let src = format!(
-        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut r = std.rand.Rng.from_seed(42u64)
-    let mut i = 0u32
-    while i < 4u32 {{
-        let x = r.next_u64()
-        let s = t.show(x)
-        std.io.print_line(s.as_str())?
-        i = i.wrapping_add(1u32)
-    }}
-    let mut z = std.rand.Rng.from_seed(0u64)
-    let first = z.next_u64()
-    std.io.print_line(t.show(first).as_str())?
-    Ok(())
-end t.main
-
-{}",
+        "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    let mut r = std.rand.Rng.from_seed(42u64)\n    let mut i = core.num.Wrapping.new(0u32)\n    while i.get() < 4u32 {{\n        let x = r.next_u64()\n        let s = t.show(x)\n        std.io.print_line(s.as_str())?\n        i = i + core.num.Wrapping.new(1u32)\n    }}\n    let mut z = std.rand.Rng.from_seed(0u64)\n    let first = z.next_u64()\n    std.io.print_line(t.show(first).as_str())?\n    Ok(())\nend t.main\n\n{}",
         SHOW
     );
     let out = agree_with_interpreter("rand_seq", &src);
@@ -55,29 +40,7 @@ end t.main
 /// 局所の `Rng` を `loop` の中で進めると、状態は次の周に残る。木走査とネイティブの結果が一致し、連続する値が同じにならない。
 #[test]
 fn rand_state_advances_across_loop_iterations_in_native() {
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
-    let mut r = std.rand.Rng.from_seed(7u64)
-    let a = r.next_u64()
-    let mut i = 0u32
-    let mut last = 0u64
-    let mut same = 0u32
-    loop {
-        if i == 3u32 {
-            break
-        }
-        let x = r.next_u64()
-        if x == last {
-            same = same.wrapping_add(1u32)
-        }
-        last = x
-        i = i.wrapping_add(1u32)
-    }
-    core.check.eq(same, 0u32)
-    core.check.eq(a == last, false)
-    std.io.print_line(\"loop ok\")?
-    Ok(())
-end t.main
-";
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let mut r = std.rand.Rng.from_seed(7u64)\n    let a = r.next_u64()\n    let mut i = core.num.Wrapping.new(0u32)\n    let mut last = 0u64\n    let mut same = core.num.Wrapping.new(0u32)\n    loop {\n        if i.get() == 3u32 {\n            break\n        }\n        let x = r.next_u64()\n        if x == last {\n            same = same + core.num.Wrapping.new(1u32)\n        }\n        last = x\n        i = i + core.num.Wrapping.new(1u32)\n    }\n    core.check.eq(same.get(), 0u32)\n    core.check.eq(a == last, false)\n    std.io.print_line(\"loop ok\")?\n    Ok(())\nend t.main\n";
     let out = agree_with_interpreter("rand_loop", src);
     assert_eq!(out, "loop ok\n");
 }
@@ -164,54 +127,7 @@ end t.seq
 
 /// `Option<Vec<u32>>` と `Option<String>` の構造体のフィールド: 作成・代入 (古い値の解放)・`let` の移動・
 /// 値の `match` での取り出し (束縛する腕と束縛しない腕)・関数への値渡しを、木走査とネイティブで同じ出力にする。
-const OPT_FIELD_SRC: &str = "type t.Store pub
-    tok: Option<alloc.vec.Vec<u32, std.alloc.System>> pub
-    name: Option<alloc.string.String<std.alloc.System>> pub
-    n: u32 pub
-end t.Store
-
-fn t.fresh(n: u32) -> t.Store uses [] panics never
-    let nm = alloc.string.String.new(std.alloc.SYSTEM)
-    t.Store { tok: None, name: Some(nm), n: n }
-end t.fresh
-
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut s = t.fresh(3u32)
-    core.check.eq(t.take_len(t.fresh(1u32)), 0usize)
-    let mut s2 = t.Store { tok: Some(t.mk(10u32)), name: None, n: 4u32 }
-    s2.tok = Some(t.mk(20u32))
-    s.tok = Some(t.mk(30u32))
-    core.check.eq(s.n, 3u32)
-    core.check.eq(s2.n, 4u32)
-    let moved = s2.tok
-    match moved {
-        Some(w) => core.check.eq(w.len(), 2usize)
-        None => core.check.eq(1usize, 0usize)
-    }
-    let nm = s.name
-    match nm {
-        Some(x) => core.check.eq(x.len(), 0usize)
-        None => core.check.eq(1usize, 0usize)
-    }
-    core.check.eq(t.take_len(t.Store { tok: Some(t.mk(1u32)), name: None, n: 0u32 }), 2usize)
-    std.io.print_line(\"option fields ok\")?
-    Ok(())
-end t.main
-
-fn t.mk(k: u32) -> alloc.vec.Vec<u32, std.alloc.System> uses [alloc] panics never
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    core.mem.drop(v.push(k))
-    core.mem.drop(v.push(k.wrapping_add(1u32)))
-    v
-end t.mk
-
-fn t.take_len(s: t.Store) -> usize uses [] panics never
-    match s.tok {
-        Some(w) => w.len()
-        None => 0usize
-    }
-end t.take_len
-";
+const OPT_FIELD_SRC: &str = "type t.Store pub\n    tok: Option<std.vec.Vec<u32>> pub\n    name: Option<std.string.String> pub\n    n: u32 pub\nend t.Store\n\nfn t.fresh(n: u32) -> t.Store uses [] panics never\n    let nm = std.string.String.new()\n    t.Store {\n        tok: None\n        name: Some(nm)\n        n: n\n    }\nend t.fresh\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    let mut s = t.fresh(3u32)\n    core.check.eq(t.take_len(t.fresh(1u32)), 0usize)\n    let mut s2 = t.Store {\n        tok: Some(t.mk(10u32))\n        name: None\n        n: 4u32\n    }\n    s2.tok = Some(t.mk(20u32))\n    s.tok = Some(t.mk(30u32))\n    core.check.eq(s.n, 3u32)\n    core.check.eq(s2.n, 4u32)\n    let moved = s2.tok\n    match moved {\n        Some(w) => core.check.eq(w.len(), 2usize)\n        None => core.check.eq(1usize, 0usize)\n    }\n    let nm = s.name\n    match nm {\n        Some(x) => core.check.eq(x.len(), 0usize)\n        None => core.check.eq(1usize, 0usize)\n    }\n    core.check.eq(t.take_len(t.Store {\n        tok: Some(t.mk(1u32))\n        name: None\n        n: 0u32\n    }), 2usize)\n    std.io.print_line(\"option fields ok\")?\n    Ok(())\nend t.main\n\nfn t.mk(k: u32) -> std.vec.Vec<u32> uses [alloc] panics never\n    let mut v = std.vec.Vec.new()\n    core.mem.drop(v.push(k))\n    core.mem.drop(v.push((core.num.Wrapping.new(k) + core.num.Wrapping.new(1u32)).get()))\n    v\nend t.mk\n\nfn t.take_len(s: t.Store) -> usize uses [] panics never\n    match s.tok {\n        Some(w) => w.len()\n        None => 0usize\n    }\nend t.take_len\n";
 
 #[test]
 fn option_vec_and_string_fields_match_tree_walker_and_native() {
@@ -222,34 +138,7 @@ fn option_vec_and_string_fields_match_tree_walker_and_native() {
 /// 参照実行器 (`ksn kir --run`) も、フィールドの `Option<Vec>` を作って、代入・読み出しができる (スカラーの値で確かめる)。
 #[test]
 fn option_vec_field_reference_executor_reads_back_the_payload() {
-    let src = "fn t.count(k: u32) -> usize uses [alloc] panics never
-    let mut s = t.Store { tok: Some(t.mk(k)), n: 4u32 }
-    s.tok = None
-    let back = s.tok
-    match back {
-        Some(w) => w.len()
-        None => 5usize
-    }
-end t.count
-
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    core.check.eq(t.count(3u32), 5usize)
-    std.io.print_line(\"ok\")?
-    Ok(())
-end t.main
-
-type t.Store pub
-    tok: Option<alloc.vec.Vec<u32, std.alloc.System>> pub
-    n: u32 pub
-end t.Store
-
-fn t.mk(k: u32) -> alloc.vec.Vec<u32, std.alloc.System> uses [alloc] panics never
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    core.mem.drop(v.push(k))
-    core.mem.drop(v.push(k.wrapping_add(1u32)))
-    v
-end t.mk
-";
+    let src = "type t.Store pub\n    tok: Option<std.vec.Vec<u32>> pub\n    n: u32 pub\nend t.Store\n\nfn t.count(k: u32) -> usize uses [alloc] panics never\n    let mut s = t.Store {\n        tok: Some(t.mk(k))\n        n: 4u32\n    }\n    s.tok = None\n    let back = s.tok\n    match back {\n        Some(w) => w.len()\n        None => 5usize\n    }\nend t.count\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    core.check.eq(t.count(3u32), 5usize)\n    std.io.print_line(\"ok\")?\n    Ok(())\nend t.main\n\nfn t.mk(k: u32) -> std.vec.Vec<u32> uses [alloc] panics never\n    let mut v = std.vec.Vec.new()\n    core.mem.drop(v.push(k))\n    core.mem.drop(v.push((core.num.Wrapping.new(k) + core.num.Wrapping.new(1u32)).get()))\n    v\nend t.mk\n";
     let t = Tmp::new("opt_field_kir", src);
     let k = run(&["kir", "t.count", "--run", "3"], &t.0);
     assert_eq!(k.status.code(), Some(0), "{}{}", text(&k.stdout), text(&k.stderr));
@@ -279,46 +168,7 @@ fn asan_run(t: &Tmp, name: &str) -> Option<Output> {
 /// ループで 2000 回回しても、ASan の報告 (二重解放・漏れ) がなく、出力は木走査と同じ。
 #[test]
 fn option_vec_and_string_fields_are_freed_under_asan() {
-    let src = "fn t.consume(s: t.Store) -> bool uses [] panics never
-    match s.tok {
-        Some(w) => w.is_empty()
-        None => true
-    }
-end t.consume
-
-fn t.fresh(k: u32) -> t.Store uses [alloc] panics never
-    let mut nm = alloc.string.String.new(std.alloc.SYSTEM)
-    core.mem.drop(nm.push_str(\"name\"))
-    t.Store { tok: Some(t.mk(k)), name: Some(nm), n: k }
-end t.fresh
-
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut i = 0u32
-    while i < 2000u32 {
-        let mut s = t.fresh(i)
-        s.tok = None
-        s.name = Some(alloc.string.String.new(std.alloc.SYSTEM))
-        s.tok = Some(t.mk(i))
-        core.check.eq(t.consume(s), false)
-        i = i.wrapping_add(1u32)
-    }
-    std.io.print_line(\"freed\")?
-    Ok(())
-end t.main
-
-fn t.mk(k: u32) -> alloc.vec.Vec<u32, std.alloc.System> uses [alloc] panics never
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    core.mem.drop(v.push(k))
-    core.mem.drop(v.push(k.wrapping_add(1u32)))
-    v
-end t.mk
-
-type t.Store pub
-    tok: Option<alloc.vec.Vec<u32, std.alloc.System>> pub
-    name: Option<alloc.string.String<std.alloc.System>> pub
-    n: u32 pub
-end t.Store
-";
+    let src = "type t.Store pub\n    tok: Option<std.vec.Vec<u32>> pub\n    name: Option<std.string.String> pub\n    n: u32 pub\nend t.Store\n\nfn t.consume(s: t.Store) -> bool uses [] panics never\n    match s.tok {\n        Some(w) => w.is_empty()\n        None => true\n    }\nend t.consume\n\nfn t.fresh(k: u32) -> t.Store uses [alloc] panics never\n    let mut nm = std.string.String.new()\n    core.mem.drop(nm.push_str(\"name\"))\n    t.Store {\n        tok: Some(t.mk(k))\n        name: Some(nm)\n        n: k\n    }\nend t.fresh\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    let mut i = core.num.Wrapping.new(0u32)\n    while i.get() < 2000u32 {\n        let mut s = t.fresh(i.get())\n        s.tok = None\n        s.name = Some(std.string.String.new())\n        s.tok = Some(t.mk(i.get()))\n        core.check.eq(t.consume(s), false)\n        i = i + core.num.Wrapping.new(1u32)\n    }\n    std.io.print_line(\"freed\")?\n    Ok(())\nend t.main\n\nfn t.mk(k: u32) -> std.vec.Vec<u32> uses [alloc] panics never\n    let mut v = std.vec.Vec.new()\n    core.mem.drop(v.push(k))\n    core.mem.drop(v.push((core.num.Wrapping.new(k) + core.num.Wrapping.new(1u32)).get()))\n    v\nend t.mk\n";
     let t = Tmp::new("opt_field_asan", src);
     let b = Command::new(exe()).args(["build", "--release"]).current_dir(&t.0).output().unwrap();
     assert!(b.status.success(), "{}{}", text(&b.stdout), text(&b.stderr));

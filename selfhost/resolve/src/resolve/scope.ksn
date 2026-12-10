@@ -48,7 +48,7 @@ fn resolve.scope.St.import_index(self: &resolve.scope.St, name: &str) -> usize u
     for j in core.iter.range(0usize, self.tails.len()) {
         match self.tails.as_slice().get(j) {
             Some(t) => if t.as_str() == name {
-                return j.wrapping_add(1usize)
+                return (core.num.Wrapping.new(j) + core.num.Wrapping.new(1usize)).get()
             }
             None => core.mem.drop(0u8)
         }

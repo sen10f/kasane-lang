@@ -221,10 +221,10 @@ fn parse.tok.push_code_name(out: &mut std.string.String, code: u32) -> Result<()
 end parse.tok.push_code_name
 
 fn parse.tok.push_word(out: &mut std.string.String, table: &str, n: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
-    let mut i = 0u32
+    let mut i = core.num.Wrapping.new(0u32)
     for w in table.split(" ") {
-        i = i.wrapping_add(1u32)
-        if i == n {
+        i = i + core.num.Wrapping.new(1u32)
+        if i.get() == n {
             return out.push_str(w)
         }
     }
@@ -232,11 +232,11 @@ fn parse.tok.push_word(out: &mut std.string.String, table: &str, n: u32) -> Resu
 end parse.tok.push_word
 
 fn parse.tok.word_code(table: &str, word: &[u8]) -> u32 uses [] panics never pub
-    let mut n = 0u32
+    let mut n = core.num.Wrapping.new(0u32)
     for w in table.split(" ") {
-        n = n.wrapping_add(1u32)
+        n = n + core.num.Wrapping.new(1u32)
         if w.as_bytes() == word {
-            return n
+            return n.get()
         }
     }
     0u32

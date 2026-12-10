@@ -35,7 +35,7 @@ fn t.kind(c: char, b: bool, n: u32) -> u32 uses [] panics never
         7 => 1u32
         _ => 0u32
     }
-    a.wrapping_add(k).wrapping_add(m)
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(k) + core.num.Wrapping.new(m)).get()
 end t.kind
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
@@ -55,7 +55,8 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
     t.sink(t.id(1u32))
     t.sink(t.run::<u32, []>(2u32))
     let r: Result<u32, u8> = Ok(1u32)
-    core.mem.drop((a, b, c, d, e, f, pr, r))
+    core.mem.drop((a, b, c, d, e, f, pr))
+    core.mem.drop(r)
     let mut p = Some(2u32)
     match &p {
         Some(q) => t.sink(*q)

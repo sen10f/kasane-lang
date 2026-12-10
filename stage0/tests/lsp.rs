@@ -17,30 +17,9 @@ const TOML: &str = "[package]\nname = \"t\"\nversion = \"0.1.0\"\nedition = 1\ne
 const WAIT: Duration = Duration::from_secs(20);
 
 /// 非 ASCII (あ = BMP、😀 = BMP 外で UTF-16 では 2 単位) の後ろに誤りのある行を含む。
-const SRC_BAD: &str = "\
-/// 2 つの数を足す。
-/// 2 行目の説明。
-fn t.add(a: u32, b: u32) -> u32 uses [] panics never pub
-    a.wrapping_add(b)
-end t.add
+const SRC_BAD: &str = "/// 2 つの数を足す。\n/// 2 行目の説明。\nfn t.add(a: u32, b: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\nend t.add\n\nfn t.main() -> u32 uses [] panics never pub\n    let n = \"あ😀\".len().wrapping_ad(1usize)\n    t.add(1u32, 2u32)\nend t.main\n";
 
-fn t.main() -> u32 uses [] panics never pub
-    let n = \"あ😀\".len().wrapping_ad(1usize)
-    t.add(1u32, 2u32)
-end t.main
-";
-
-const SRC_GOOD: &str = "\
-/// 2 つの数を足す。
-/// 2 行目の説明。
-fn t.add(a: u32, b: u32) -> u32 uses [] panics never pub
-    a.wrapping_add(b)
-end t.add
-
-fn t.main() -> u32 uses [] panics never pub
-    t.add(1u32, 2u32)
-end t.main
-";
+const SRC_GOOD: &str = "/// 2 つの数を足す。\n/// 2 行目の説明。\nfn t.add(a: u32, b: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()\nend t.add\n\nfn t.main() -> u32 uses [] panics never pub\n    t.add(1u32, 2u32)\nend t.main\n";
 
 struct Tmp(PathBuf);
 impl Tmp {
@@ -462,11 +441,7 @@ fn t.main() -> u32 uses [] panics never pub
 end t.main
 ";
 
-const TWO_UTIL: &str = "\
-fn t.util.inc(a: u32) -> u32 uses [] panics never pub
-    a.wrapping_add(1u32)
-end t.util.inc
-";
+const TWO_UTIL: &str = "fn t.util.inc(a: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(1u32)).get()\nend t.util.inc\n";
 
 impl Tmp {
     /// 2 ファイルのパッケージ (t と t.util)。
@@ -702,15 +677,7 @@ fn t.use_pair(p: t.other.Pair) -> u32 uses [] panics never pub
 end t.use_pair
 ";
 
-const OTHER_MOD: &str = "\
-type t.other.Pair pub
-    x: u32
-end t.other.Pair
-
-fn t.other.go(a: u32) -> u32 uses [] panics never pub
-    a.wrapping_add(1u32)
-end t.other.go
-";
+const OTHER_MOD: &str = "\\\ntype t.other.Pair pub\n    x: u32\nend t.other.Pair\n\nfn t.other.go(a: u32) -> u32 uses [] panics never pub\n    (core.num.Wrapping.new(a) + core.num.Wrapping.new(1u32)).get()\nend t.other.go\n";
 
 #[test]
 fn hover_definition_fqn_calls_across_modules_std_and_types() {
@@ -799,7 +766,7 @@ const METHODS: &str = concat!(
     "    let f = fn(q: &t.Sq) -> u32 capture [] {\n",
     "        q.area()\n",
     "    }\n",
-    "    s.area().wrapping_add(c.area()).wrapping_add(t.total(&s)).wrapping_add(f(&s))\n",
+    "    let w7 = core.num.Wrapping.new(s.area()) + core.num.Wrapping.new(c.area())\n    let w14 = w7 + core.num.Wrapping.new(t.total(&s))\n    (w14 + core.num.Wrapping.new(f(&s))).get()\n",
     "end t.main\n",
     "\n",
     "fn t.total[T: t.Area](v: &T) -> u32 uses [] panics never\n",
@@ -820,19 +787,19 @@ fn hover_definition_method_calls_resolve_by_receiver_type() {
     c.initialize(&t.0);
     c.open(&uri, METHODS);
     // 同じ名前の 2 つのメソッド: `s.area()` は `Sq` の、`c.area()` は `Ci` の定義 (行 35 = 0 始まり 34)。
-    let md = hover_md(&mut c, &uri, 34, 7);
+    let md = hover_md(&mut c, &uri, 34, 37);
     assert!(md.contains("fn t.Sq.area(self: &t.Sq) -> u32"), "{}", md);
-    let d = c.call("textDocument/definition", at(&uri, 34, 7));
+    let d = c.call("textDocument/definition", at(&uri, 34, 37));
     assert_eq!(d[0]["range"]["start"], json!({"line": 18, "character": 3}), "{}", d);
-    let md = hover_md(&mut c, &uri, 34, 29);
+    let md = hover_md(&mut c, &uri, 34, 71);
     assert!(md.contains("fn t.Ci.area(self: &t.Ci) -> u32"), "{}", md);
-    let d = c.call("textDocument/definition", at(&uri, 34, 29));
+    let d = c.call("textDocument/definition", at(&uri, 34, 71));
     assert_eq!(d[0]["range"]["start"], json!({"line": 13, "character": 3}), "{}", d);
     // 閉包の中の `q.area()` (`q: &t.Sq`)。
     let md = hover_md(&mut c, &uri, 32, 11);
     assert!(md.contains("fn t.Sq.area"), "{}", md);
     // 総称の受け手 (境界 `T: t.Area`) の `v.area()`: 境界が宣言するメソッド (トレイトの宣言)。
-    let md = hover_md(&mut c, &uri, 38, 6);
+    let md = hover_md(&mut c, &uri, 40, 6);
     assert!(md.contains("fn area(self: &Self) -> u32"), "{}", md);
     // 標準のメソッド `v.push` (`alloc.vec.Vec` の定義)。
     let md = hover_md(&mut c, &uri, 30, 21);
@@ -854,9 +821,9 @@ fn method_call_hover_through_ksnh_sibling_keeps_doc_and_lines() {
     // `.ksn` を開く: `s.area()` は ksn の 35 行目 (0 始まり 34)。ksnh では 1 行多い。
     let uri = t.uri("src/t.ksn");
     c.open(&uri, &ksn);
-    let md = hover_md(&mut c, &uri, 34, 7);
+    let md = hover_md(&mut c, &uri, 34, 37);
     assert!(md.contains("fn t.Sq.area(self: &t.Sq) -> u32") && md.contains("正方形の面積。"), "{}", md);
-    let d = c.call("textDocument/definition", at(&uri, 34, 7));
+    let d = c.call("textDocument/definition", at(&uri, 34, 37));
     assert!(d[0]["uri"].as_str().unwrap().ends_with("src/t.ksn"), "{}", d);
     assert_eq!(d[0]["range"]["start"], json!({"line": 18, "character": 3}), "{}", d);
     c.shutdown();
@@ -865,9 +832,9 @@ fn method_call_hover_through_ksnh_sibling_keeps_doc_and_lines() {
     c.initialize(&t.0);
     let uri = t.uri("src/t.ksnh");
     c.open(&uri, &src);
-    let md = hover_md(&mut c, &uri, 35, 7);
+    let md = hover_md(&mut c, &uri, 35, 37);
     assert!(md.contains("fn t.Sq.area(self: &t.Sq) -> u32") && md.contains("正方形の面積。"), "{}", md);
-    let d = c.call("textDocument/definition", at(&uri, 35, 7));
+    let d = c.call("textDocument/definition", at(&uri, 35, 37));
     assert!(d[0]["uri"].as_str().unwrap().ends_with("src/t.ksnh"), "{}", d);
     assert_eq!(d[0]["range"]["start"], json!({"line": 19, "character": 3}), "{}", d);
     c.shutdown();
@@ -940,16 +907,7 @@ fn hover_definition_dyn_method_calls_resolve_to_trait() {
     c.shutdown();
 }
 
-const SRC_SEM: &str = "\
-fn t.add(a: u32, b: u32) -> u32 uses [] panics never pub
-    a.wrapping_add(b)
-end t.add
-
-fn t.main() -> u32 uses [io.console.out] panics never pub
-    let x: u32 = t.add(1u32, 2u32)
-    x.wrapping_add(3u32)
-end t.main
-";
+const SRC_SEM: &str = "fn t.add(a: u32, b: u32) -> u32 uses [] panics never pub\n    a.checked_add(b).unwrap_or(0u32)\nend t.add\n\nfn t.main() -> u32 uses [io.console.out] panics never pub\n    let x: u32 = t.add(1u32, 2u32)\n    x.checked_add(3u32).unwrap_or(0u32)\nend t.main\n";
 
 /// 意味トークンの data を (行, 桁, 長さ, 種類名, 修飾) に戻す。
 fn decode_tokens(res: &Value) -> Vec<(u32, u32, u32, String, u32)> {
@@ -984,10 +942,10 @@ fn semantic_tokens_and_legend() {
     assert!(has_tok(&toks, 0, 0, 2, "keyword"), "{:?}", toks);
     assert!(has_tok(&toks, 0, 3, 1, "namespace"), "{:?}", toks);
     assert!(toks.iter().any(|x| x.0 == 0 && x.1 == 5 && x.3 == "function" && x.4 & 1 == 1), "{:?}", toks);
-    // 引数 a の型 u32 は type、`a.wrapping_add(b)` の a は parameter・wrapping_add は method・b は parameter。
+    // 引数 a の型 u32 は type、`a.checked_add(b)` の a は parameter・checked_add は method・b は parameter。
     assert!(has_tok(&toks, 1, 4, 1, "parameter"), "{:?}", toks);
-    assert!(has_tok(&toks, 1, 6, 12, "method"), "{:?}", toks);
-    assert!(has_tok(&toks, 1, 19, 1, "parameter"), "{:?}", toks);
+    assert!(has_tok(&toks, 1, 6, 11, "method"), "{:?}", toks);
+    assert!(has_tok(&toks, 1, 18, 1, "parameter"), "{:?}", toks);
     // uses [io.console.out]: 効果。
     assert!(has_tok(&toks, 4, 49 - 11, 2, "macro") || toks.iter().any(|x| x.0 == 4 && x.3 == "macro"), "{:?}", toks);
     // 局所 x、整数の接尾辞。
@@ -1009,7 +967,7 @@ fn semantic_tokens_on_ksnh() {
     let r = c.call("textDocument/semanticTokens/full", json!({"textDocument": tdoc(&uri)}));
     let toks = decode_tokens(&r);
     // コメント行の分だけ 1 行ずれる。
-    assert!(has_tok(&toks, 2, 6, 12, "method"), "{:?}", toks);
+    assert!(has_tok(&toks, 2, 6, 11, "method"), "{:?}", toks);
     assert!(has_tok(&toks, 7, 4, 1, "variable"), "{:?}", toks);
     c.shutdown();
 }
@@ -1029,16 +987,16 @@ fn completion_receiver_effects_and_locals() {
     // `a.` (引数 u32) の後ろ。
     let r = c.call("textDocument/completion", at(&uri, 1, 6));
     let ls = labels(&r);
-    assert!(ls.contains(&"wrapping_add".to_string()), "{:?}", ls);
+    assert!(ls.contains(&"checked_add".to_string()), "{:?}", ls);
     let mut sorted = ls.clone();
     sorted.sort();
     assert_eq!(ls, sorted);
-    let wa = r.as_array().unwrap().iter().find(|i| i["label"] == "wrapping_add").unwrap();
+    let wa = r.as_array().unwrap().iter().find(|i| i["label"] == "checked_add").unwrap();
     assert_eq!(wa["kind"], 2);
-    assert!(wa["detail"].as_str().unwrap().contains("wrapping_add"), "{}", wa);
+    assert!(wa["detail"].as_str().unwrap().contains("checked_add"), "{}", wa);
     // 局所 `x.` (let の型は u32)。
     let r = c.call("textDocument/completion", at(&uri, 6, 6));
-    assert!(labels(&r).contains(&"wrapping_add".to_string()));
+    assert!(labels(&r).contains(&"checked_add".to_string()));
     // `uses [` の中: 効果名。
     let r = c.call("textDocument/completion", at(&uri, 4, 31));
     let ls = labels(&r);
@@ -1062,7 +1020,7 @@ fn completion_on_ksnh_maps_lines() {
     c.initialize(&t.0);
     c.open(&uri, &src);
     let r = c.call("textDocument/completion", at(&uri, 7, 6));
-    assert!(labels(&r).contains(&"wrapping_add".to_string()), "{:?}", r);
+    assert!(labels(&r).contains(&"checked_add".to_string()), "{:?}", r);
     c.shutdown();
 }
 

@@ -1,15 +1,15 @@
 fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     let s = std.task.block_on(fn() -> u64 capture [] {
         let mut i = 0u64
-        let mut acc = 0u64
+        let mut acc = core.num.Wrapping.new(0u64)
         while i < 200_000u64 {
             let a = std.task.spawn_local(fn() -> u64 capture [move i] {
                 i
             })
-            acc = acc.wrapping_add(a.join_task())
+            acc = acc + core.num.Wrapping.new(a.join_task())
             i = i + 1u64
         }
-        acc
+        acc.get()
     })
     t.show(s)
 end t.main

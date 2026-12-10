@@ -18,6 +18,9 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import wrapconv  # noqa: E402
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gen2  # noqa: E402
 
 GEN = [2]  # --gen で切り替える (1 は初版の生成器)
@@ -528,6 +531,8 @@ def canonicalize(ksn, root):
         sh([ksn, "fmt"], cwd=root, timeout=120)
         if b"applied" not in out + err:
             break
+    if wrapconv.fallback(os.path.join(root, "src", "fuzz.ksn")):  # fix が直せなかった wrapping_* (決定 29)
+        sh([ksn, "fmt"], cwd=root, timeout=120)
 
 
 def check_pkg(ksn, root):

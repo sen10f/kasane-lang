@@ -64,7 +64,7 @@ fn secret_expose_matches_native() {
         r#"fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     let s = std.secret.Secret.new(41u32)
     let n = *s.expose()
-    core.check.eq(n.wrapping_add(1u32), 42u32)
+    core.check.eq((core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get(), 42u32)
     core.mem.drop(std.io.print_line("ok"))
     Ok(())
 end t.main
@@ -79,10 +79,10 @@ fn hashmap_with_seed_behaves_like_default() {
         "seed_map",
         r#"fn t.fill(seed: u64) -> u64 uses [alloc] panics may
     let mut m = alloc.collections.HashMap.with_seed(std.alloc.SYSTEM, seed)
-    let mut i = 0u32
-    while i < 200u32 {
-        core.mem.drop(m.insert(i, i.wrapping_mul(3u32)))
-        i = i.wrapping_add(1u32)
+    let mut i = core.num.Wrapping.new(0u32)
+    while i.get() < 200u32 {
+        core.mem.drop(m.insert(i.get(), (i * core.num.Wrapping.new(3u32)).get()))
+        i = i + core.num.Wrapping.new(1u32)
     }
     core.mem.drop(m.remove(&7u32))
     core.check.eq(m.len(), 199usize)
@@ -90,7 +90,10 @@ fn hashmap_with_seed_behaves_like_default() {
     core.check.eq(m.get(&7u32), None)
     let mut acc = 0u64
     for (k, v) in m.iter() {
-        acc = acc.wrapping_mul(31u64).wrapping_add(u64.from_u32(*k)).wrapping_add(u64.from_u32(*v))
+        let v14 = core.num.Wrapping.new(acc)
+        let v14a = v14 * core.num.Wrapping.new(31u64)
+        let v14b = v14a + core.num.Wrapping.new(u64.from_u32(*k))
+        acc = (v14b + core.num.Wrapping.new(u64.from_u32(*v))).get()
     }
     acc
 end t.fill
@@ -98,7 +101,7 @@ end t.fill
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let a = t.fill(0u64)
     core.check.eq(t.fill(1u64), a)
-    core.check.eq(t.fill(0xdead_beef_cafe_f00du64), a)
+    core.check.eq(t.fill(16_045_690_984_503_111_693u64), a)
     core.mem.drop(std.io.print_line("ok"))
     Ok(())
 end t.main

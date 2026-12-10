@@ -104,21 +104,21 @@ fn demo.main() -> Result<(), std.io.Error> uses [alloc, env.args, io.console.out
             None => empty_str
         }
         if a == "--headless-frames" {
-            i = i.wrapping_add(1usize)
+            i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
             let n = match std.env.arg(i) {
                 Some(s) => s
                 None => zero_str
             }
             frames = demo.parse_usize(n)
         } else if a == "--output" {
-            i = i.wrapping_add(1usize)
+            i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
             let p = match std.env.arg(i) {
                 Some(s) => s
                 None => out_path
             }
             out_path = p
         }
-        i = i.wrapping_add(1usize)
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
     }
     if frames == 0usize {
         let usage = "usage: ksn run demo.main --headless-frames N [--output PATH]"
@@ -139,7 +139,7 @@ fn demo.main() -> Result<(), std.io.Error> uses [alloc, env.args, io.console.out
         let script = demo.script()
         for f in core.iter.range(0usize, frames) {
             let limit = if f < script.len() {
-                f.wrapping_add(1usize)
+                (core.num.Wrapping.new(f) + core.num.Wrapping.new(1usize)).get()
             } else {
                 script.len()
             }
@@ -150,7 +150,9 @@ fn demo.main() -> Result<(), std.io.Error> uses [alloc, env.args, io.console.out
                 }
                 let _ = demo.update(&mut app, &mut ctx, ev)
             }
-            let frame_path = if f.wrapping_add(1usize) == frames {
+            let v153 = core.num.Wrapping.new(f)
+            let w153 = (v153 + core.num.Wrapping.new(1usize)).get()
+            let frame_path = if w153 == frames {
                 out_path
             } else {
                 "/tmp/opencode/ui_demo_tmp.png"
@@ -172,7 +174,11 @@ fn demo.parse_usize(s: &str) -> usize uses [] panics never pub
             None => 0u8
         }
         if v >= 48u8 && v <= 57u8 {
-            n = n.wrapping_mul(10usize).wrapping_add(usize.from_u8(v).wrapping_sub(48usize))
+            let v175 = core.num.Wrapping.new(n)
+            let v175a = v175 * core.num.Wrapping.new(10usize)
+            let v179 = core.num.Wrapping.new(usize.from_u8(v))
+            let w179 = (v179 - core.num.Wrapping.new(48usize)).get()
+            n = (v175a + core.num.Wrapping.new(w179)).get()
         }
         i = i + 1usize
     }
@@ -231,18 +237,18 @@ fn demo.render_frame(app: &demo.App, gpu_ctx: &mut ui.render.GpuCtx, path: &str)
     }
     let rc = app.items.len()
     let (first, last) = demo.visible_range(rc, app.scroll)
-    let mut row = first
+    let mut row = core.num.Wrapping.new(first)
     let lrx = demo.LIST_X
     let lrw = demo.LIST_W
-    while row < last {
-        let ry = demo.LIST_Y + core.num.f32.from_usize_nearest(row) * demo.ROW_H - app.scroll
-        let rcolor = if row % 2usize == 0usize {
+    while row.get() < last {
+        let ry = demo.LIST_Y + core.num.f32.from_usize_nearest(row.get()) * demo.ROW_H - app.scroll
+        let rcolor = if row.get() % 2usize == 0usize {
             row_bg
         } else {
             row_alt
         }
         demo.push_rect(&mut list, render.mk_rect(lrx, ry, lrw, demo.ROW_H, 0.0f32, rcolor))
-        row = row.wrapping_add(1usize)
+        row = row + core.num.Wrapping.new(1usize)
     }
     match list.push(render.Item.ClipPop) {
         Ok(_) => ()
@@ -368,7 +374,7 @@ fn demo.update(app: &mut demo.App, _ctx: &mut ui.event.Ctx, ev: &ui.event.Event)
                 Ok(_) => ()
                 Err(_) => ()
             }
-            app.counter = app.counter.wrapping_add(1u32)
+            app.counter = (core.num.Wrapping.new(app.counter) + core.num.Wrapping.new(1u32)).get()
             let empty = std.vec.Vec.new()
             app.text = empty
             event.Action.Redraw
@@ -451,7 +457,7 @@ fn demo.visible_range(rc: usize, scroll: f32) -> (usize, usize) uses [] panics n
             Some(v) => v
             None => 0usize
         }
-        let l0 = lt.wrapping_add(1usize)
+        let l0 = (core.num.Wrapping.new(lt) + core.num.Wrapping.new(1usize)).get()
         let last = if l0 > rc {
             rc
         } else {

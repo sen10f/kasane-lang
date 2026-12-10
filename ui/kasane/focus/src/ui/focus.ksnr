@@ -99,10 +99,10 @@ impl FocusManager {
     pub fn focus_after_remove(&mut self, removed: usize) -> Option<usize> {
         let mut scope_i: Option<usize> = None;
         let mut node_pos: Option<usize> = None;
-        let mut i = 0usize;
+        let mut i = core::num::Wrapping::new(0usize);
         let len = self.scopes.len();
-        while i < len {
-            let s = match self.scopes.get(i) {
+        while i.get() < len {
+            let s = match self.scopes.get(i.get()) {
                 Some(v) => v,
                 None => break,
             };
@@ -113,13 +113,13 @@ impl FocusManager {
                     None => break,
                 };
                 if v == removed {
-                    scope_i = Some(i);
+                    scope_i = Some(i.get());
                     node_pos = Some(j);
-                    i = len;
+                    i = core::num::Wrapping::new(len);
                     break
                 }
             }
-            i = i.wrapping_add(1usize)
+            i = i + core::num::Wrapping::new(1usize)
         }
         let scope_idx = match scope_i {
             Some(v) => v,
@@ -216,9 +216,9 @@ impl FocusManager {
             if pos == 0usize {
                 return false
             }
-            next = pos.wrapping_sub(1usize)
+            next = (core::num::Wrapping::new(pos) - core::num::Wrapping::new(1usize)).get()
         } else {
-            let np = pos.wrapping_add(1usize);
+            let np = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(1usize)).get();
             if np >= len {
                 return false
             }
@@ -265,7 +265,7 @@ impl FocusManager {
             }
         }
         let next = if found {
-            match pos.wrapping_add(1usize).checked_rem(len) {
+            match (core::num::Wrapping::new(pos) + core::num::Wrapping::new(1usize)).get().checked_rem(len) {
                 Some(v) => v,
                 None => 0usize,
             }
@@ -324,12 +324,12 @@ impl FocusManager {
         }
         let next = if found {
             if pos == 0usize {
-                len.wrapping_sub(1usize)
+                (core::num::Wrapping::new(len) - core::num::Wrapping::new(1usize)).get()
             } else {
-                pos.wrapping_sub(1usize)
+                (core::num::Wrapping::new(pos) - core::num::Wrapping::new(1usize)).get()
             }
         } else {
-            len.wrapping_sub(1usize)
+            (core::num::Wrapping::new(len) - core::num::Wrapping::new(1usize)).get()
         };
         let node = match order.get(next) {
             Some(v) => *v,

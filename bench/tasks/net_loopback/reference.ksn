@@ -27,7 +27,7 @@ fn bench.loopback_len(msg: &str) -> usize uses [alloc, io.net.connect, io.net.li
     }
     core.mem.drop(client.write(msg.as_bytes()))
     core.mem.drop(client.close())
-    let mut total = 0usize
+    let mut total = core.num.Wrapping.new(0usize)
     let mut buf = [0u8; 64]
     loop {
         match server.read(&mut buf) {
@@ -35,12 +35,12 @@ fn bench.loopback_len(msg: &str) -> usize uses [alloc, io.net.connect, io.net.li
                 if n == 0usize {
                     break
                 }
-                total = total.wrapping_add(n)
+                total = total + core.num.Wrapping.new(n)
             }
             Err(_) => break
         }
     }
     core.mem.drop(server.close())
     core.mem.drop(listener.close())
-    total
+    total.get()
 end bench.loopback_len

@@ -13,8 +13,8 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
         count: 0i32
     }
     let mut cb = fn(x: i32) -> () capture [&mut acc] {
-        acc.total = acc.total.wrapping_add(x)
-        acc.count = acc.count.wrapping_add(1i32)
+        acc.total = (core.num.Wrapping.new(acc.total) + core.num.Wrapping.new(x)).get()
+        acc.count = (core.num.Wrapping.new(acc.count) + core.num.Wrapping.new(1i32)).get()
     }
     let (f, user) = unsafe "ffi" "trampoline for the closure" {
         core.ffi.trampoline(&mut cb)

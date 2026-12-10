@@ -9,7 +9,8 @@ fn std.variant_map.VariantMap.from_fn[K: core.enums.Variants, V: 'static](nth: f
         match nth(index) {
             Some(key) => {
                 values.push(init(&key))?
-                index = index.wrapping_add(1usize)
+                let wi = core.num.Wrapping.new(index)
+                index = (wi + core.num.Wrapping.new(1usize)).get()
             }
             None => break
         }

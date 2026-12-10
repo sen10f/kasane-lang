@@ -128,7 +128,7 @@ end ui.platform.text_input_stop
 fn ui.platform.text_of(pool: &[u8], off: u32, len: u32) -> std.vec.Vec<u8> uses [alloc] panics never pub
     let mut out = std.vec.Vec.new()
     let mut i = usize.from_u32(off)
-    let upto = i.wrapping_add(usize.from_u32(len))
+    let upto = (core.num.Wrapping.new(i) + core.num.Wrapping.new(usize.from_u32(len))).get()
     while i < upto {
         let b = match pool.get(i) {
             Some(b) => *b

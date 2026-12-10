@@ -42,7 +42,7 @@ pub fn diag(cx: &mut Ctx, code: &str, line: usize, msg: &str) -> Result<(), allo
     cx.rep.out.push_str(": ")?;
     cx.rep.out.push_str(msg)?;
     cx.rep.out.push('\n')?;
-    cx.rep.errors = cx.rep.errors.wrapping_add(1usize);
+    cx.rep.errors = (core::num::Wrapping::new(cx.rep.errors) + core::num::Wrapping::new(1usize)).get();
     Ok(())
 }
 
@@ -52,7 +52,7 @@ pub fn find(cx: &Ctx, name: &str, generic: bool) -> usize {
     for k in core::iter::range(0usize, cx.sc.len()) {
         match cx.sc.as_slice().get(k) {
             Some(e) => if e.generic == generic && e.name.as_str() == name {
-                found = k.wrapping_add(1usize)
+                found = (core::num::Wrapping::new(k) + core::num::Wrapping::new(1usize)).get()
             },
             None => core::mem::drop(0u8),
         }

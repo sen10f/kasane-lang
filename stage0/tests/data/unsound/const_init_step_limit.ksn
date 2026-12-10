@@ -6,9 +6,9 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
 end t.main
 
 fn t.spin() -> u32 const uses [] panics never
-    let mut i = 0u32
+    let mut i = core.num.Wrapping.new(0u32)
     loop {
-        i = i.wrapping_add(1u32)
+        i = i + core.num.Wrapping.new(1u32)
     }
-    i
+    i.get()
 end t.spin

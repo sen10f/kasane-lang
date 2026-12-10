@@ -12,25 +12,7 @@ use std::process::Command;
 mod common;
 use common::*;
 
-const PROG: &str = "fn t.f1(x: u64) -> u64 uses [] panics never
-    t.f2(x.wrapping_add(5u64))
-end t.f1
-
-fn t.f2(x: u64) -> u64 uses [] panics never
-    t.f3(x.wrapping_add(4u64))
-end t.f2
-
-fn t.f3(x: u64) -> u64 uses [] panics never
-    x.wrapping_add(1u64)
-end t.f3
-
-fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
-    let a = t.f1(1u64)
-    core.check.eq(a, 11u64)
-    std.io.print_line(\"inline ok\")?
-    Ok(())
-end t.main
-";
+const PROG: &str = "fn t.f1(x: u64) -> u64 uses [] panics never\n    t.f2((core.num.Wrapping.new(x) + core.num.Wrapping.new(5u64)).get())\nend t.f1\n\nfn t.f2(x: u64) -> u64 uses [] panics never\n    t.f3((core.num.Wrapping.new(x) + core.num.Wrapping.new(4u64)).get())\nend t.f2\n\nfn t.f3(x: u64) -> u64 uses [] panics never\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(1u64)).get()\nend t.f3\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may\n    let a = t.f1(1u64)\n    core.check.eq(a, 11u64)\n    std.io.print_line(\"inline ok\")?\n    Ok(())\nend t.main\n";
 
 #[test]
 fn small_call_chain_is_inlined_without_depth_guards() {

@@ -1,5 +1,5 @@
 fn t.a(x: u32) -> u32 uses [] panics never
-    x.wrapping_add(0u32)
+    x | 0u32
 end t.a
 
 fn t.main() -> () uses [] panics never

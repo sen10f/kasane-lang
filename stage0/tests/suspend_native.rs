@@ -98,43 +98,7 @@ end t.main
 #[test]
 fn native_many_tasks_and_deep_suspending_recursion() {
     let src = with_say(
-        "fn t.many(tag: u32) -> u32 uses [suspend] panics never
-    std.task.yield_now()
-    tag
-end t.many
-
-fn t.rec(n: u32) -> u32 uses [suspend] panics never stack 4096
-    if n == 0u32 {
-        return 0u32
-    }
-    std.task.yield_now()
-    1u32.wrapping_add(t.rec(n.wrapping_sub(1u32)))
-end t.rec
-
-fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
-    std.task.block_on(fn() -> () capture [] {
-        let mut hs = 0u32
-        let mut j = 0u32
-        while j < 60u32 {
-            let h = std.task.spawn_local(fn() -> u32 capture [move j] {
-                t.many(j)
-            })
-            let v = h.join_task()
-            hs = hs.wrapping_add(v)
-            j = j.wrapping_add(1u32)
-        }
-        if hs == 1770u32 {
-            t.say(\"many ok\")
-        }
-    })
-    let r = std.task.block_on(fn() -> u32 capture [] {
-        t.rec(500u32)
-    })
-    if r == 500u32 {
-        t.say(\"rec ok\")
-    }
-end t.main
-",
+        "fn t.many(tag: u32) -> u32 uses [suspend] panics never\n    std.task.yield_now()\n    tag\nend t.many\n\nfn t.rec(n: u32) -> u32 uses [suspend] panics never stack 4096\n    if n == 0u32 {\n        return 0u32\n    }\n    std.task.yield_now()\n    let w23 = (core.num.Wrapping.new(n) - core.num.Wrapping.new(1u32)).get()\n    (core.num.Wrapping.new(1u32) + core.num.Wrapping.new(t.rec(w23))).get()\nend t.rec\n\nfn t.main() -> () uses [alloc, io.console.out, suspend] panics may\n    std.task.block_on(fn() -> () capture [] {\n        let mut hs = core.num.Wrapping.new(0u32)\n        let mut j = core.num.Wrapping.new(0u32)\n        while j.get() < 60u32 {\n            let jv = j.get()\n            let h = std.task.spawn_local(fn() -> u32 capture [move jv] {\n                t.many(jv)\n            })\n            let v = h.join_task()\n            hs = hs + core.num.Wrapping.new(v)\n            j = j + core.num.Wrapping.new(1u32)\n        }\n        if hs.get() == 1770u32 {\n            t.say(\"many ok\")\n        }\n    })\n    let r = std.task.block_on(fn() -> u32 capture [] {\n        t.rec(500u32)\n    })\n    if r == 500u32 {\n        t.say(\"rec ok\")\n    }\nend t.main\n",
     );
     same_as_interpreter("native_many_tasks", &src, "many ok\nrec ok\n", Some(0));
 }
@@ -143,59 +107,7 @@ end t.main
 #[test]
 fn native_option_array_across_suspension_match_interpreter() {
     let src = with_say(
-        "fn t.pick(n: u32) -> Option<u32> uses [suspend] panics never
-    std.task.yield_now()
-    if n > 2u32 {
-        Some(n.wrapping_mul(2u32))
-    } else {
-        None
-    }
-end t.pick
-
-fn t.work(seed: u32) -> u32 uses [suspend] panics may
-    let arr = [seed, seed.wrapping_add(1u32), seed.wrapping_add(2u32)]
-    let mut total = 0u32
-    let mut i = 0usize
-    while i < 3usize {
-        total = total.wrapping_add(arr[i])
-        std.task.yield_now()
-        i = i + 1usize
-    }
-    let p = t.pick(total)
-    let q = t.pick(1u32)
-    match p {
-        Some(v) => {
-            match q {
-                Some(w) => v.wrapping_add(w)
-                None => v
-            }
-        }
-        None => 0u32
-    }
-end t.work
-
-fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
-    let r = std.task.block_on(fn() -> u32 capture [] {
-        let h = std.task.spawn_local(fn() -> u32 capture [] {
-            t.work(4u32)
-        })
-        h.join_task()
-    })
-    if r == 0u32 {
-        t.say(\"zero\")
-    } else {
-        t.say(\"nonzero\")
-    }
-    let s = std.task.block_on(fn() -> u32 capture [] {
-        t.work(1u32)
-    })
-    if s == 0u32 {
-        t.say(\"s zero\")
-    } else {
-        t.say(\"s nonzero\")
-    }
-end t.main
-",
+        "fn t.main() -> () uses [alloc, io.console.out, suspend] panics may\n    let r = std.task.block_on(fn() -> u32 capture [] {\n        let h = std.task.spawn_local(fn() -> u32 capture [] {\n            t.work(4u32)\n        })\n        h.join_task()\n    })\n    if r == 0u32 {\n        t.say(\"zero\")\n    } else {\n        t.say(\"nonzero\")\n    }\n    let s = std.task.block_on(fn() -> u32 capture [] {\n        t.work(1u32)\n    })\n    if s == 0u32 {\n        t.say(\"s zero\")\n    } else {\n        t.say(\"s nonzero\")\n    }\nend t.main\n\nfn t.pick(n: u32) -> Option<u32> uses [suspend] panics never\n    std.task.yield_now()\n    if n > 2u32 {\n        Some((core.num.Wrapping.new(n) * core.num.Wrapping.new(2u32)).get())\n    } else {\n        None\n    }\nend t.pick\n\nfn t.work(seed: u32) -> u32 uses [suspend] panics may\n    let v11 = core.num.Wrapping.new(seed)\n    let w11 = (v11 + core.num.Wrapping.new(1u32)).get()\n    let arr = [seed, w11, (core.num.Wrapping.new(seed) + core.num.Wrapping.new(2u32)).get()]\n    let mut total = core.num.Wrapping.new(0u32)\n    let mut i = 0usize\n    while i < 3usize {\n        total = total + core.num.Wrapping.new(arr[i])\n        std.task.yield_now()\n        i = i + 1usize\n    }\n    let p = t.pick(total.get())\n    let q = t.pick(1u32)\n    match p {\n        Some(v) => match q {\n            Some(w) => (core.num.Wrapping.new(v) + core.num.Wrapping.new(w)).get()\n            None => v\n        }\n        None => 0u32\n    }\nend t.work\n",
     );
     same_as_interpreter("native_option_array", &src, "nonzero\ns nonzero\n", Some(0));
 }
@@ -280,41 +192,7 @@ end t.main
 #[test]
 fn native_owned_values_across_suspension_match_interpreter() {
     let src = with_say(
-        "type t.Holder derive [Drop] pub
-    items: alloc.vec.Vec<u32, std.alloc.System>
-    next: Option<alloc.boxed.Box<t.Holder, std.alloc.System>>
-end t.Holder
-
-fn t.work(n: u32) -> u32 uses [alloc, suspend] panics never
-    let mut v: alloc.vec.Vec<u32, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    core.mem.drop(v.push(n))
-    std.task.yield_now()
-    core.mem.drop(v.push(n.wrapping_add(1u32)))
-    let h = t.Holder { items: v, next: None }
-    std.task.yield_now()
-    let total = h.items.len()
-    let total32 = match u32.try_from_usize(total) {
-        Ok(w) => w
-        Err(_) => 0u32
-    }
-    n.wrapping_add(total32)
-end t.work
-
-fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
-    let r = std.task.block_on(fn() -> u32 capture [] {
-        let h = std.task.spawn_local(fn() -> u32 capture [] {
-            t.work(5u32)
-        })
-        std.task.yield_now()
-        h.join_task()
-    })
-    if r == 7u32 {
-        t.say(\"ok\")
-    } else {
-        t.say(\"bad\")
-    }
-end t.main
-",
+        "type t.Holder derive [Drop] pub\n    items: std.vec.Vec<u32>\n    next: Option<std.boxed.Box<t.Holder>>\nend t.Holder\n\nfn t.main() -> () uses [alloc, io.console.out, suspend] panics may\n    let r = std.task.block_on(fn() -> u32 capture [] {\n        let h = std.task.spawn_local(fn() -> u32 capture [] {\n            t.work(5u32)\n        })\n        std.task.yield_now()\n        h.join_task()\n    })\n    if r == 7u32 {\n        t.say(\"ok\")\n    } else {\n        t.say(\"bad\")\n    }\nend t.main\n\nfn t.work(n: u32) -> u32 uses [alloc, suspend] panics never\n    let mut v: std.vec.Vec<u32> = std.vec.Vec.new()\n    core.mem.drop(v.push(n))\n    std.task.yield_now()\n    core.mem.drop(v.push((core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()))\n    let h = t.Holder {\n        items: v\n        next: None\n    }\n    std.task.yield_now()\n    let total = h.items.len()\n    let total32 = match u32.try_from_usize(total) {\n        Ok(w) => w\n        Err(_) => 0u32\n    }\n    (core.num.Wrapping.new(n) + core.num.Wrapping.new(total32)).get()\nend t.work\n",
     );
     same_as_interpreter("native_owned_values", &src, "ok\n", Some(0));
 }
@@ -323,59 +201,7 @@ end t.main
 #[test]
 fn native_result_return_and_across_suspension_match_interpreter() {
     let src = with_say(
-        "fn t.step(n: u32) -> Result<u32, u32> uses [suspend] panics never
-    std.task.yield_now()
-    if n > 2u32 {
-        Err(n)
-    } else {
-        Ok(n.wrapping_mul(3u32))
-    }
-end t.step
-
-fn t.work(n: u32) -> Result<u32, u32> uses [suspend] panics never
-    let a = t.step(n)
-    std.task.yield_now()
-    let b = t.step(1u32)
-    match a {
-        Ok(x) => {
-            match b {
-                Ok(y) => Ok(x.wrapping_add(y))
-                Err(e) => Err(e)
-            }
-        }
-        Err(e) => Err(e)
-    }
-end t.work
-
-fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
-    let r = std.task.block_on(fn() -> Result<u32, u32> capture [] {
-        t.work(1u32)
-    })
-    match r {
-        Ok(v) => {
-            if v == 6u32 {
-                t.say(\"ok six\")
-            } else {
-                t.say(\"ok other\")
-            }
-        }
-        Err(_e) => t.say(\"err\")
-    }
-    let s = std.task.block_on(fn() -> Result<u32, u32> capture [] {
-        t.work(5u32)
-    })
-    match s {
-        Ok(_v) => t.say(\"ok\")
-        Err(e) => {
-            if e == 5u32 {
-                t.say(\"err five\")
-            } else {
-                t.say(\"err other\")
-            }
-        }
-    }
-end t.main
-",
+        "fn t.main() -> () uses [alloc, io.console.out, suspend] panics may\n    let r = std.task.block_on(fn() -> Result<u32, u32> capture [] {\n        t.work(1u32)\n    })\n    match r {\n        Ok(v) => if v == 6u32 {\n            t.say(\"ok six\")\n        } else {\n            t.say(\"ok other\")\n        }\n        Err(_) => t.say(\"err\")\n    }\n    let s = std.task.block_on(fn() -> Result<u32, u32> capture [] {\n        t.work(5u32)\n    })\n    match s {\n        Ok(_) => t.say(\"ok\")\n        Err(e) => if e == 5u32 {\n            t.say(\"err five\")\n        } else {\n            t.say(\"err other\")\n        }\n    }\nend t.main\n\nfn t.step(n: u32) -> Result<u32, u32> uses [suspend] panics never\n    std.task.yield_now()\n    if n > 2u32 {\n        Err(n)\n    } else {\n        Ok((core.num.Wrapping.new(n) * core.num.Wrapping.new(3u32)).get())\n    }\nend t.step\n\nfn t.work(n: u32) -> Result<u32, u32> uses [suspend] panics never\n    let a = t.step(n)\n    std.task.yield_now()\n    let b = t.step(1u32)\n    match a {\n        Ok(x) => match b {\n            Ok(y) => Ok((core.num.Wrapping.new(x) + core.num.Wrapping.new(y)).get())\n            Err(e) => Err(e)\n        }\n        Err(e) => Err(e)\n    }\nend t.work\n",
     );
     same_as_interpreter("native_result", &src, "ok six\nerr five\n", Some(0));
 }
@@ -384,23 +210,7 @@ end t.main
 #[test]
 fn native_question_mark_in_suspending_fn_matches_interpreter() {
     let src = with_say(
-        r#"fn t.step(n: u32) -> Result<u32, u32> uses [suspend] panics never
-    std.task.yield_now()
-    if n > 2u32 {
-        Err(n)
-    } else {
-        Ok(n.wrapping_mul(3u32))
-    }
-end t.step
-
-fn t.work(n: u32) -> Result<u32, u32> uses [suspend] panics never
-    let a = t.step(n)?
-    std.task.yield_now()
-    let b = t.step(1u32)?
-    Ok(a.wrapping_add(b))
-end t.work
-
-fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
+        r#"fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
     let r = std.task.block_on(fn() -> Result<u32, u32> capture [] {
         t.work(1u32)
     })
@@ -408,26 +218,38 @@ fn t.main() -> () uses [alloc, io.console.out, suspend] panics may
         t.work(5u32)
     })
     match r {
-        Ok(v) => {
-            if v == 6u32 {
-                t.say("q ok six")
-            } else {
-                t.say("q ok other")
-            }
+        Ok(v) => if v == 6u32 {
+            t.say("q ok six")
+        } else {
+            t.say("q ok other")
         }
-        Err(_e) => t.say("q err")
+        Err(_) => t.say("q err")
     }
     match s {
-        Ok(_v) => t.say("q ok")
-        Err(e) => {
-            if e == 5u32 {
-                t.say("q err five")
-            } else {
-                t.say("q err other")
-            }
+        Ok(_) => t.say("q ok")
+        Err(e) => if e == 5u32 {
+            t.say("q err five")
+        } else {
+            t.say("q err other")
         }
     }
 end t.main
+
+fn t.step(n: u32) -> Result<u32, u32> uses [suspend] panics never
+    std.task.yield_now()
+    if n > 2u32 {
+        Err(n)
+    } else {
+        Ok((core.num.Wrapping.new(n) * core.num.Wrapping.new(3u32)).get())
+    }
+end t.step
+
+fn t.work(n: u32) -> Result<u32, u32> uses [suspend] panics never
+    let a = t.step(n)?
+    std.task.yield_now()
+    let b = t.step(1u32)?
+    Ok((core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get())
+end t.work
 "#,
     );
     same_as_interpreter("native_question", &src, "q ok six\nq err five\n", Some(0));
@@ -628,7 +450,7 @@ fn native_block_on_in_two_threads_does_not_share_the_executor() {
     let src = with_say(
         "fn t.run(n: u32) -> u64 uses [alloc, suspend] panics may
     std.task.block_on(fn() -> u64 capture [move n] {
-        let mut total = 0u64
+        let mut total = core.num.Wrapping.new(0u64)
         for i in core.iter.range(0u32, n) {
             let h = std.task.spawn_local(
                 fn() -> u64 capture [move i] {
@@ -637,9 +459,9 @@ fn native_block_on_in_two_threads_does_not_share_the_executor() {
                 },
             )
             std.task.yield_now()
-            total = total.wrapping_add(h.join_task())
+            total = total + core.num.Wrapping.new(h.join_task())
         }
-        total
+        total.get()
     })
 end t.run
 

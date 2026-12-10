@@ -15,10 +15,10 @@ type csvtool.agg.Stats derive [Debug, Clone, Copy, PartialEq] pub
 end csvtool.agg.Stats
 
 fn csvtool.agg.Stats.add(self: &mut csvtool.agg.Stats, text: &str) -> () uses [] panics never pub
-    self.rows = self.rows.wrapping_add(1i64)
+    self.rows = (core.num.Wrapping.new(self.rows) + core.num.Wrapping.new(1i64)).get()
     match csvtool.agg.parse_num(text) {
         Some(v) => {
-            self.numeric = self.numeric.wrapping_add(1i64)
+            self.numeric = (core.num.Wrapping.new(self.numeric) + core.num.Wrapping.new(1i64)).get()
             if self.numeric == 1i64 {
                 self.min = v
                 self.max = v
@@ -68,7 +68,7 @@ end csvtool.agg.column_stats
 
 fn csvtool.agg.digit(c: char) -> Option<i64> uses [] panics never
     if c >= '0' && c <= '9' {
-        let d = c.to_u32().wrapping_sub('0'.to_u32())
+        let d = (core.num.Wrapping.new(c.to_u32()) - core.num.Wrapping.new('0'.to_u32())).get()
         Some(i64.from_u32(d))
     } else {
         None
@@ -206,7 +206,7 @@ fn csvtool.agg.parse_num(text: &str) -> Option<i64> uses [] panics never pub
     }
     let mut it = body.chars()
     let mut int_part = 0i64
-    let mut int_len = 0usize
+    let mut int_len = core.num.Wrapping.new(0usize)
     loop {
         match it.next() {
             Some('.') => break
@@ -215,7 +215,7 @@ fn csvtool.agg.parse_num(text: &str) -> Option<i64> uses [] panics never pub
                     Some(m) => match m.checked_add(d) {
                         Some(v) => {
                             int_part = v
-                            int_len = int_len.wrapping_add(1usize)
+                            int_len = int_len + core.num.Wrapping.new(1usize)
                         }
                         None => return None
                     }
@@ -226,13 +226,13 @@ fn csvtool.agg.parse_num(text: &str) -> Option<i64> uses [] panics never pub
             None => break
         }
     }
-    let mut frac = 0i64
+    let mut frac = core.num.Wrapping.new(0i64)
     let mut frac_len = 0usize
     loop {
         match it.next() {
             Some(c) => match csvtool.agg.digit(c) {
                 Some(d) => if frac_len < 2usize {
-                    frac = frac.wrapping_mul(10i64).wrapping_add(d)
+                    frac = frac * core.num.Wrapping.new(10i64) + core.num.Wrapping.new(d)
                     frac_len = frac_len + 1usize
                 }
                 None => return None
@@ -240,14 +240,14 @@ fn csvtool.agg.parse_num(text: &str) -> Option<i64> uses [] panics never pub
             None => break
         }
     }
-    if int_len == 0usize && frac_len == 0usize {
+    if int_len.get() == 0usize && frac_len == 0usize {
         return None
     }
     if frac_len == 1usize {
-        frac = frac.wrapping_mul(10i64)
+        frac = frac * core.num.Wrapping.new(10i64)
     }
     match int_part.checked_mul(100i64) {
-        Some(base) => match base.checked_add(frac) {
+        Some(base) => match base.checked_add(frac.get()) {
             Some(v) => {
                 if neg {
                     return v.checked_neg()

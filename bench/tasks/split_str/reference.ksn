@@ -35,7 +35,9 @@ fn bench.split_str(text: &str, sep: &str) -> std.vec.Vec<std.string.String> uses
                         }
                         Err(_) => ()
                     }
-                    match cur.split_at(pos.wrapping_add(sep_len)) {
+                    let v38 = core.num.Wrapping.new(pos)
+                    let w38 = (v38 + core.num.Wrapping.new(sep_len)).get()
+                    match cur.split_at(w38) {
                         Some((_h, tail)) => {
                             rest = tail
                             ()

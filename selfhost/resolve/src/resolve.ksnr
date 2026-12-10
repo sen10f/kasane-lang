@@ -31,16 +31,15 @@ fn main() -> Result<(), Failure> {
     let mut rep = resolve::report::new()?;
     // (2) 表: 全ファイルの定義と列挙子。
     let mut t = resolve::table::new()?;
-    let mut i = 0usize;
+    let mut i = core::num::Wrapping::new(0usize);
     for s in srcs.as_slice().iter() {
         match parse_file(s.text.as_slice(), s.path.as_str(), s.sig, &mut rep)? {
-            Some(p) => resolve::table::add_file(&mut t, &p, s.text.as_slice(), i, &mut rep)?,
+            Some(p) => resolve::table::add_file(&mut t, &p, s.text.as_slice(), i.get(), &mut rep)?,
             None => core::mem::drop(0u8),
         }
-        i = i.wrapping_add(1usize)
+        i = i + core::num::Wrapping::new(1usize)
     }
-    // (3) 自パッケージの定義一覧と本体の解決。
-    i = 0usize;
+    i = core::num::Wrapping::new(0usize);
     for s in srcs.as_slice().iter() {
         if s.own {
             match parse_file(s.text.as_slice(), s.path.as_str(), s.sig, &mut rep)? {
@@ -48,12 +47,12 @@ fn main() -> Result<(), Failure> {
                     rep.path.clear();
                     rep.path.push_str(s.path.as_str())?;
                     resolve::report::defs(&mut rep, &p, s.text.as_slice())?;
-                    resolve::walk::file(&t, &p, s.text.as_slice(), i, &mut rep)?
+                    resolve::walk::file(&t, &p, s.text.as_slice(), i.get(), &mut rep)?
                 },
                 None => core::mem::drop(0u8),
             }
         }
-        i = i.wrapping_add(1usize)
+        i = i + core::num::Wrapping::new(1usize)
     }
     rep.text.push_str("summary refs ")?;
     rep.text.push_u64(u64.from_usize(rep.refs))?;
@@ -66,7 +65,6 @@ fn main() -> Result<(), Failure> {
     Ok(())
 }
 
-// 1 ファイルを解析する。構文エラーは報告して None (そのファイルは表にも解決にも入れない)。
 pub fn parse_file(src: &[u8], path: &str, sig: bool, rep: &mut resolve::report::Report) -> Result<Option<parse::cur::P>, Failure> {
     let mut toks = std::vec::Vec::new();
     rep.path.clear();

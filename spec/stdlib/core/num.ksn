@@ -11,6 +11,26 @@ type core.num.NonZeroU8 = u8 range 1..=255 pub
 
 type core.num.NonZeroUsize = usize range 1..=18_446_744_073_709_551_615 pub
 
+fn core.num.Saturating.get[T: core.num.Int](self: core.num.Saturating<T>) -> T uses [] panics never pub
+    self.value
+end core.num.Saturating.get
+
+fn core.num.Saturating.new[T: core.num.Int](x: T) -> core.num.Saturating<T> const uses [] panics never pub
+    core.num.Saturating {
+        value: x
+    }
+end core.num.Saturating.new
+
+fn core.num.Wrapping.get[T: core.num.Int](self: core.num.Wrapping<T>) -> T uses [] panics never pub
+    self.value
+end core.num.Wrapping.get
+
+fn core.num.Wrapping.new[T: core.num.Int](x: T) -> core.num.Wrapping<T> const uses [] panics never pub
+    core.num.Wrapping {
+        value: x
+    }
+end core.num.Wrapping.new
+
 fn core.num.f32.total_cmp(self: &f32, other: &f32) -> core.cmp.Ordering uses [] panics never pub
     let top = 2_147_483_648u32
     let x = self.to_bits()

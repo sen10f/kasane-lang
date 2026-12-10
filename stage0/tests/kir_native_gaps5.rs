@@ -20,28 +20,13 @@ fn check(name: &str, src: &str) -> String {
 /// 空の配列リテラル (`&[]` の引数・型注釈つきの `[]`・from_utf8)
 #[test]
 fn native_g5_empty_array() {
-    let out = check("g5_empty_array", r#"fn t.total(xs: &[u32]) -> u32 uses [] panics never
-    let mut s = 0u32
-    for x in xs.iter() {
-        s = s.wrapping_add(*x)
-    }
-    s
-end t.total
-
-fn t.count(xs: &[u8]) -> usize uses [] panics never
+    let out = check("g5_empty_array", r#"fn t.count(xs: &[u8]) -> usize uses [] panics never
     xs.len()
 end t.count
 
-fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
-    core.mem.drop(alloc.fmt.write(&mut s, &x))
-    std.io.print_line(s.as_str())?
-    Ok(())
-end t.p_u64
-
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     t.p_u64(u64.from_u32(t.total(&[])))?
-    t.p_u64(u64.from_u32(t.total(&[1u32, 2u32, 4000000000u32])))?
+    t.p_u64(u64.from_u32(t.total(&[1u32, 2u32, 4_000_000_000u32])))?
     t.p_u64(u64.from_usize(t.count(&[])))?
     let e: [u8; 0] = []
     t.p_u64(u64.from_usize(t.count(&e)))?
@@ -51,6 +36,21 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics neve
     }
     Ok(())
 end t.main
+
+fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(alloc.fmt.write(&mut s, &x))
+    std.io.print_line(s.as_str())?
+    Ok(())
+end t.p_u64
+
+fn t.total(xs: &[u32]) -> u32 uses [] panics never
+    let mut s = core.num.Wrapping.new(0u32)
+    for x in xs.iter() {
+        s = s + core.num.Wrapping.new(*x)
+    }
+    s.get()
+end t.total
 "#);
     assert!(!out.is_empty());
 }
@@ -69,54 +69,20 @@ fn native_g5_result_map() {
 end t.half
 
 fn t.inc(x: u32) -> u32 uses [] panics never
-    x.wrapping_add(1u32)
+    (core.num.Wrapping.new(x) + core.num.Wrapping.new(1u32)).get()
 end t.inc
-
-fn t.mk(x: u32) -> Result<u32, i64> uses [] panics never
-    if x > 100u32 {
-        Err(-1i64)
-    } else {
-        Ok(x)
-    }
-end t.mk
-
-fn t.name(x: u32) -> Result<u32, alloc.string.String<std.alloc.System>> uses [alloc] panics never
-    if x > 100u32 {
-        match alloc.string.String.from_str(std.alloc.SYSTEM, "too big") {
-            Ok(s) => Err(s)
-            Err(_) => Ok(0u32)
-        }
-    } else {
-        Ok(x)
-    }
-end t.name
-
-fn t.p_i64(x: i64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
-    core.mem.drop(alloc.fmt.write(&mut s, &x))
-    std.io.print_line(s.as_str())?
-    Ok(())
-end t.p_i64
-
-fn t.show(r: Result<u32, i64>) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    match r {
-        Ok(v) => t.p_i64(i64.from_u32(v))?
-        Err(e) => t.p_i64(e)?
-    }
-    Ok(())
-end t.show
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let r: Result<u32, i64> = Ok(7u32)
     t.show(r.map(t.inc))?
     let r2: Result<u32, i64> = Err(-3i64)
     t.show(r2.map(fn(x: u32) -> u32 capture [] {
-        x.wrapping_add(10u32)
+        (core.num.Wrapping.new(x) + core.num.Wrapping.new(10u32)).get()
     }))?
     t.show(t.mk(8u32).and_then(t.half))?
     t.show(t.mk(9u32).and_then(t.half))?
     t.show(t.mk(500u32).and_then(t.half))?
-    t.show(t.mk(4294967295u32).map(t.inc))?
+    t.show(t.mk(4_294_967_295u32).map(t.inc))?
     match t.mk(3u32).ok() {
         Some(v) => t.p_i64(i64.from_u32(v))?
         None => std.io.print_line("none")?
@@ -140,6 +106,40 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     }
     Ok(())
 end t.main
+
+fn t.mk(x: u32) -> Result<u32, i64> uses [] panics never
+    if x > 100u32 {
+        Err(-1i64)
+    } else {
+        Ok(x)
+    }
+end t.mk
+
+fn t.name(x: u32) -> Result<u32, std.string.String> uses [alloc] panics never
+    if x > 100u32 {
+        match std.string.String.from_str("too big") {
+            Ok(s) => Err(s)
+            Err(_) => Ok(0u32)
+        }
+    } else {
+        Ok(x)
+    }
+end t.name
+
+fn t.p_i64(x: i64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(alloc.fmt.write(&mut s, &x))
+    std.io.print_line(s.as_str())?
+    Ok(())
+end t.p_i64
+
+fn t.show(r: Result<u32, i64>) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+    match r {
+        Ok(v) => t.p_i64(i64.from_u32(v))?
+        Err(e) => t.p_i64(e)?
+    }
+    Ok(())
+end t.show
 "#);
     assert!(!out.is_empty());
 }
@@ -237,29 +237,28 @@ end t.main
 #[test]
 fn native_g5_iter_forms() {
     std::env::set_var("KSN_ALLOW_B4", "1"); // 標準ライブラリに残したコンビネータ・アダプタの試験 (利用者のコードでは E2076・E2077)
-    let out = check("g5_iter_forms", r#"fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
-    core.mem.drop(alloc.fmt.write(&mut s, &x))
-    std.io.print_line(s.as_str())?
-    Ok(())
-end t.p_u64
-
-fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut nums = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    let out = check("g5_iter_forms", r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
+    let mut nums = std.vec.Vec.new()
     core.mem.drop(nums.push(5u64))
     core.mem.drop(nums.push(9u64))
     core.mem.drop(nums.push(2u64))
     core.mem.drop(nums.push(7u64))
-    let a = core.iter.fold(nums.iter(), 0u64, fn(acc: u64, x: &u64) -> u64 capture [] {
-        acc.wrapping_add(*x)
-    })
+    let a = core.iter.fold(
+        nums.iter(),
+        0u64,
+        fn(acc: u64, x: &u64) -> u64 capture [] {
+            (core.num.Wrapping.new(acc) + core.num.Wrapping.new(*x)).get()
+        },
+    )
     t.p_u64(a)?
     let b = core.iter.fold(
         core.iter.enumerate(nums.iter()),
         0u64,
         fn(acc: u64, p: (usize, &u64)) -> u64 capture [] {
             let (i, v) = p
-            acc.wrapping_add(u64.from_usize(i).wrapping_mul(*v))
+            let v23 = core.num.Wrapping.new(u64.from_usize(i))
+            let w23 = (v23 * core.num.Wrapping.new(*v)).get()
+            (core.num.Wrapping.new(acc) + core.num.Wrapping.new(w23)).get()
         },
     )
     t.p_u64(b)?
@@ -276,7 +275,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
         0u64,
         fn(acc: u64, p: (usize, u64)) -> u64 capture [] {
             let (_, v) = p
-            acc.wrapping_add(v)
+            (core.num.Wrapping.new(acc) + core.num.Wrapping.new(v)).get()
         },
     )
     t.p_u64(d)?
@@ -285,7 +284,8 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
         0u64,
         fn(acc: u64, p: (usize, u64)) -> u64 capture [] {
             let (i, v) = p
-            acc.wrapping_add(v).wrapping_add(u64.from_usize(i))
+            let v49 = core.num.Wrapping.new(acc)
+            (v49 + core.num.Wrapping.new(v) + core.num.Wrapping.new(u64.from_usize(i))).get()
         },
     )
     t.p_u64(e)?
@@ -294,20 +294,30 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
         (0u64, 1u64),
         fn(acc: (u64, u64), x: u64) -> (u64, u64) capture [] {
             let (s, m) = acc
-            (s.wrapping_add(x), m.wrapping_mul(x.wrapping_add(1u64)))
+            let w27 = (core.num.Wrapping.new(s) + core.num.Wrapping.new(x)).get()
+            let w19 = (core.num.Wrapping.new(x) + core.num.Wrapping.new(1u64)).get()
+            let w28 = (core.num.Wrapping.new(m) * core.num.Wrapping.new(w19)).get()
+            (w27, w28)
         },
     )
     let (f0, f1) = f
     t.p_u64(f0)?
     t.p_u64(f1)?
-    let empty: alloc.vec.Vec<u64, std.alloc.System> = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    let empty: std.vec.Vec<u64> = std.vec.Vec.new()
     t.p_u64(u64.from_usize(core.iter.count(empty.iter())))?
     let sl = nums.as_slice()
     t.p_u64(core.iter.fold(sl.iter(), 1u64, fn(acc: u64, x: &u64) -> u64 capture [] {
-        acc.wrapping_mul(*x)
+        (core.num.Wrapping.new(acc) * core.num.Wrapping.new(*x)).get()
     }))?
     Ok(())
 end t.main
+
+fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(alloc.fmt.write(&mut s, &x))
+    std.io.print_line(s.as_str())?
+    Ok(())
+end t.p_u64
 "#);
     assert!(!out.is_empty());
 }
@@ -315,36 +325,36 @@ end t.main
 /// `Vec<Box<u32>>.push` と `Vec<Box<u8>>`
 #[test]
 fn native_g5_vec_box() {
-    let out = check("g5_vec_box", r#"fn t.fill(v: &mut alloc.vec.Vec<alloc.boxed.Box<u32, std.alloc.System>, std.alloc.System>, n: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
-    let mut i = 0u32
-    while i < n {
-        let b = alloc.boxed.Box.new(std.alloc.SYSTEM, i.wrapping_mul(7u32))?
+    let out = check("g5_vec_box", r#"fn t.fill(v: &mut std.vec.Vec<std.boxed.Box<u32>>, n: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
+    let mut i = core.num.Wrapping.new(0u32)
+    while i.get() < n {
+        let b = std.boxed.Box.new((i * core.num.Wrapping.new(7u32)).get())?
         v.push(b)?
-        i = i.wrapping_add(1u32)
+        i = i + core.num.Wrapping.new(1u32)
     }
     Ok(())
 end t.fill
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    let mut v = alloc.vec.Vec.new(std.alloc.SYSTEM)
+    let mut v = std.vec.Vec.new()
     match t.fill(&mut v, 20u32) {
         Ok(()) => {
         }
         Err(e) => core.mem.drop(e)
     }
-    let mut sum = 0u32
+    let mut sum = core.num.Wrapping.new(0u32)
     for b in v.iter() {
-        sum = sum.wrapping_add(*b.as_ref())
+        sum = sum + core.num.Wrapping.new(*b.as_ref())
     }
-    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
-    match s.push_u64(u64.from_u32(sum)) {
+    let mut s = std.string.String.new()
+    match s.push_u64(u64.from_u32(sum.get())) {
         Ok(_) => {
         }
         Err(e) => core.mem.drop(e)
     }
     std.io.print_line(s.as_str())?
-    let mut w = alloc.vec.Vec.new(std.alloc.SYSTEM)
-    match alloc.boxed.Box.new(std.alloc.SYSTEM, 5u8) {
+    let mut w = std.vec.Vec.new()
+    match std.boxed.Box.new(5u8) {
         Ok(bx) => match w.push(bx) {
             Ok(()) => {
             }
@@ -362,15 +372,7 @@ end t.main
 /// `&dyn Tr` / `&mut dyn Tr` を引数に取る関数 (2 つの実装・let の型注釈・Box<dyn> の as_ref)
 #[test]
 fn native_g5_dyn_ref() {
-    let out = check("g5_dyn_ref", r#"trait t.Tr[E: uses, P: panics] pub
-    fn m(self: &Self) -> u32 uses [E] panics P
-end t.Tr
-
-trait t.Bump pub
-    fn bump(self: &mut Self) -> u32 uses [] panics never
-end t.Bump
-
-type t.A pub
+    let out = check("g5_dyn_ref", r#"type t.A pub
     n: u32
 end t.A
 
@@ -379,6 +381,20 @@ type t.B pub
     j: u32
 end t.B
 
+trait t.Bump pub
+    fn bump(self: &mut Self) -> u32 uses [] panics never
+end t.Bump
+
+trait t.Tr[E: uses, P: panics] pub
+    fn m(self: &Self) -> u32 uses [E] panics P
+end t.Tr
+
+impl t.Bump for t.A
+fn t.A.bump(self: &mut t.A) -> u32 uses [] panics never impls t.Bump
+    self.n = (core.num.Wrapping.new(self.n) + core.num.Wrapping.new(1u32)).get()
+    self.n
+end t.A.bump
+
 impl t.Tr<[], never> for t.A
 fn t.A.m(self: &t.A) -> u32 uses [] panics never impls t.Tr<[], never>
     self.n
@@ -386,51 +402,38 @@ end t.A.m
 
 impl t.Tr<[], never> for t.B
 fn t.B.m(self: &t.B) -> u32 uses [] panics never impls t.Tr<[], never>
-    self.k.wrapping_mul(self.j)
+    (core.num.Wrapping.new(self.k) * core.num.Wrapping.new(self.j)).get()
 end t.B.m
-
-impl t.Bump for t.A
-fn t.A.bump(self: &mut t.A) -> u32 uses [] panics never impls t.Bump
-    self.n = self.n.wrapping_add(1u32)
-    self.n
-end t.A.bump
-
-fn t.use_ref(h: &dyn t.Tr<[], never>) -> u32 uses [] panics never
-    h.m()
-end t.use_ref
-
-fn t.twice(h: &dyn t.Tr<[], never>) -> u32 uses [] panics never
-    t.use_ref(h).wrapping_add(t.use_ref(h))
-end t.twice
 
 fn t.bump_all(b: &mut dyn t.Bump) -> u32 uses [] panics never
     let x = b.bump()
-    x.wrapping_add(b.bump())
+    (core.num.Wrapping.new(x) + core.num.Wrapping.new(b.bump())).get()
 end t.bump_all
 
-fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    let mut s = alloc.string.String.new(std.alloc.SYSTEM)
-    core.mem.drop(alloc.fmt.write(&mut s, &x))
-    std.io.print_line(s.as_str())?
-    Ok(())
-end t.p_u64
-
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
-    let a = t.A { n: 9u32 }
-    let b = t.B { k: 6u32, j: 7u32 }
+    let a = t.A {
+        n: 9u32
+    }
+    let b = t.B {
+        k: 6u32
+        j: 7u32
+    }
     let h: &dyn t.Tr<[], never> = &a
     t.p_u64(u64.from_u32(t.use_ref(h)))?
     t.p_u64(u64.from_u32(t.use_ref(&b)))?
     t.p_u64(u64.from_u32(t.twice(&a)))?
     t.p_u64(u64.from_u32(t.twice(&b)))?
-    let mut c = t.A { n: 100u32 }
+    let mut c = t.A {
+        n: 100u32
+    }
     t.p_u64(u64.from_u32(t.bump_all(&mut c)))?
     t.p_u64(u64.from_u32(c.n))?
-    match alloc.boxed.Box.new(std.alloc.SYSTEM, t.B { k: 3u32, j: 5u32 }) {
+    match alloc.boxed.Box.new(std.alloc.SYSTEM, t.B {
+        k: 3u32
+        j: 5u32
+    }) {
         Ok(bx) => match alloc.boxed.Box.into_dyn(bx) {
-            bd => {
-                t.p_u64(u64.from_u32(t.use_ref(bd.as_ref())))?
-            }
+            bd => t.p_u64(u64.from_u32(t.use_ref(bd.as_ref())))?
         }
         Err(_) => std.io.print_line("alloc err")?
     }
@@ -438,6 +441,21 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics neve
     core.mem.drop(b)
     Ok(())
 end t.main
+
+fn t.p_u64(x: u64) -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+    let mut s = std.string.String.new()
+    core.mem.drop(alloc.fmt.write(&mut s, &x))
+    std.io.print_line(s.as_str())?
+    Ok(())
+end t.p_u64
+
+fn t.twice(h: &dyn t.Tr<[], never>) -> u32 uses [] panics never
+    (core.num.Wrapping.new(t.use_ref(h)) + core.num.Wrapping.new(t.use_ref(h))).get()
+end t.twice
+
+fn t.use_ref(h: &dyn t.Tr<[], never>) -> u32 uses [] panics never
+    h.m()
+end t.use_ref
 "#);
     assert!(!out.is_empty());
 }
@@ -529,13 +547,14 @@ end t.fill
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
     let f = t.fill::<2>(9u8)
     let g: [u8; 4] = t.fill::<4>(5u8)
-    let mut s = 0u32
+    let mut w = core.num.Wrapping.new(0u32)
     for v in f {
-        s = s.wrapping_add(u32.from_u8(v))
+        w = w + core.num.Wrapping.new(u32.from_u8(v))
     }
     for v in g {
-        s = s.wrapping_add(u32.from_u8(v))
+        w = w + core.num.Wrapping.new(u32.from_u8(v))
     }
+    let s = w.get()
     let mut o = alloc.string.String.new(std.alloc.SYSTEM)
     core.mem.drop(alloc.fmt.write(&mut o, &s))
     std.io.print_line(o.as_str())?

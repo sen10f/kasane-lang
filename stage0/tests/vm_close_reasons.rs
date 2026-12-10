@@ -19,11 +19,11 @@ fn for_tuple_pattern_over_an_array() {
         "vmc_for_tuple",
         r#"fn t.main() -> () uses [io.console.out] panics may
     let v = [(1u32, 2u32), (3u32, 4u32)]
-    let mut s = 0u32
+    let mut s = core.num.Wrapping.new(0u32)
     for (a, b) in v {
-        s = s.wrapping_add(a.wrapping_mul(b))
+        s = s + core.num.Wrapping.new((core.num.Wrapping.new(a) * core.num.Wrapping.new(b)).get())
     }
-    core.check.eq(s, 14u32)
+    core.check.eq(s.get(), 14u32)
     core.mem.drop(std.io.print_line("ok"))
 end t.main
 "#,
@@ -40,14 +40,14 @@ fn option_array_with_const_length() {
 fn t.main() -> () uses [io.console.out] panics may
     let d: [Option<u32>; t.N] = [None; t.N]
     let e = [Some(1u32), None]
-    let mut n = 0usize
+    let mut n = core.num.Wrapping.new(0usize)
     for x in e {
         if let Some(v) = x {
-            n = n.wrapping_add(usize.from_u32(v))
+            n = n + core.num.Wrapping.new(usize.from_u32(v))
         }
     }
     core.check.eq(d.len(), 3usize)
-    core.check.eq(n, 1usize)
+    core.check.eq(n.get(), 1usize)
     core.mem.drop(std.io.print_line("ok"))
 end t.main
 "#,

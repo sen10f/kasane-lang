@@ -193,10 +193,10 @@ fn gen_ksn() -> String {
     k.push_str("extern t.spill_s16(a: i64, s: t.S16, c: i64, d: f64) -> f64 link \"LIB:spill_s16\"\n");
     k.push_str("extern t.spill_s24(a: i64, s: t.S24, c: i64, d: f64) -> f64 link \"LIB:spill_s24\"\n");
     // コールバック: 欄すべてに 1 を足して返す。
-    k.push_str("fn t.cbfn_s4(s0: t.S4) -> t.S4 uses [] panics never\n    let mut s = s0\n    s.a = s.a.wrapping_add(1i32)\n    s\nend t.cbfn_s4\n");
-    k.push_str("fn t.cbfn_s8(s0: t.S8) -> t.S8 uses [] panics never\n    let mut s = s0\n    s.a = s.a.wrapping_add(1i32)\n    s.b = s.b.wrapping_add(1i32)\n    s\nend t.cbfn_s8\n");
-    k.push_str("fn t.cbfn_s16(s0: t.S16) -> t.S16 uses [] panics never\n    let mut s = s0\n    s.a = s.a.wrapping_add(1i64)\n    s.b = s.b.wrapping_add(1i64)\n    s\nend t.cbfn_s16\n");
-    k.push_str("fn t.cbfn_s24(s0: t.S24) -> t.S24 uses [] panics never\n    let mut s = s0\n    s.a = s.a.wrapping_add(1i64)\n    s.b = s.b.wrapping_add(1i64)\n    s.c = s.c.wrapping_add(1i64)\n    s\nend t.cbfn_s24\n");
+    k.push_str("fn t.cbfn_s4(s0: t.S4) -> t.S4 uses [] panics never\n    let mut s = s0\n    s.a = (core.num.Wrapping.new(s.a) + core.num.Wrapping.new(1i32)).get()\n    s\nend t.cbfn_s4\n");
+    k.push_str("fn t.cbfn_s8(s0: t.S8) -> t.S8 uses [] panics never\n    let mut s = s0\n    s.a = (core.num.Wrapping.new(s.a) + core.num.Wrapping.new(1i32)).get()\n    s.b = (core.num.Wrapping.new(s.b) + core.num.Wrapping.new(1i32)).get()\n    s\nend t.cbfn_s8\n");
+    k.push_str("fn t.cbfn_s16(s0: t.S16) -> t.S16 uses [] panics never\n    let mut s = s0\n    s.a = (core.num.Wrapping.new(s.a) + core.num.Wrapping.new(1i64)).get()\n    s.b = (core.num.Wrapping.new(s.b) + core.num.Wrapping.new(1i64)).get()\n    s\nend t.cbfn_s16\n");
+    k.push_str("fn t.cbfn_s24(s0: t.S24) -> t.S24 uses [] panics never\n    let mut s = s0\n    s.a = (core.num.Wrapping.new(s.a) + core.num.Wrapping.new(1i64)).get()\n    s.b = (core.num.Wrapping.new(s.b) + core.num.Wrapping.new(1i64)).get()\n    s.c = (core.num.Wrapping.new(s.c) + core.num.Wrapping.new(1i64)).get()\n    s\nend t.cbfn_s24\n");
     k.push_str("extern t.cb_s4(f: fn(t.S4) -> t.S4 uses [] panics never, s: t.S4) -> t.S4 link \"LIB:cb_s4\"\n");
     k.push_str("extern t.cb_s8(f: fn(t.S8) -> t.S8 uses [] panics never, s: t.S8) -> t.S8 link \"LIB:cb_s8\"\n");
     k.push_str("extern t.cb_s16(f: fn(t.S16) -> t.S16 uses [] panics never, s: t.S16) -> t.S16 link \"LIB:cb_s16\"\n");

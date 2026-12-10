@@ -137,7 +137,7 @@ pub fn access_at(cx: &mut Cx, idx: usize, kind: usize, tok: usize, ps: usize, pe
 // 局所 k を借用の借り手にする: 借り先 target (番号) の欄の道 [ps, pe) を借り、借り手の参照先を記録する。
 pub fn add_borrow(cx: &mut Cx, k: usize, target: usize, mutb: usize, ps: usize, pe: usize) -> Result<(), alloc::alloc::AllocError> {
     let mut l = loc(cx, k);
-    l.rf = target.wrapping_add(1usize);
+    l.rf = (core::num::Wrapping::new(target) + core::num::Wrapping::new(1usize)).get();
     match cx.dat.locs.as_mut_slice().get_mut(k) {
         Some(x) => {
             *x = l
@@ -174,7 +174,7 @@ pub fn alive(cx: &Cx, h: usize) -> bool {
         }
         if borrow::base::is_kw_tok(&cx.p, k, parse::tok::KW_LET) {
             let j = if borrow::base::is_kw_tok(&cx.p, k + 1usize, parse::tok::KW_MUT) {
-                k.wrapping_add(2usize)
+                (core::num::Wrapping::new(k) + core::num::Wrapping::new(2usize)).get()
             } else {
                 k + 1usize
             };
@@ -219,7 +219,7 @@ pub fn diag(cx: &mut Cx, code: &str, tok: usize, msg: &str) -> Result<(), alloc:
     cx.rep.out.push_str(": ")?;
     cx.rep.out.push_str(msg)?;
     cx.rep.out.push('\n')?;
-    cx.rep.errors = cx.rep.errors.wrapping_add(1usize);
+    cx.rep.errors = (core::num::Wrapping::new(cx.rep.errors) + core::num::Wrapping::new(1usize)).get();
     Ok(())
 }
 
@@ -265,7 +265,7 @@ pub fn find_text(cx: &Cx, s: &str) -> usize {
         k = k - 1usize;
         let l = loc(cx, k);
         if resolve::ast::text(cx.src.as_slice(), l.a, l.b) == s {
-            return k.wrapping_add(1usize)
+            return (core::num::Wrapping::new(k) + core::num::Wrapping::new(1usize)).get()
         }
     }
     0usize
@@ -406,12 +406,16 @@ pub fn paths_overlap(src: &[u8], ps: usize, pe: usize, qs: usize, qe: usize) -> 
     if pe == ps || qe == qs {
         return true
     }
-    let lp = pe.wrapping_sub(ps);
-    let lq = qe.wrapping_sub(qs);
+    let lp = (core::num::Wrapping::new(pe) - core::num::Wrapping::new(ps)).get();
+    let lq = (core::num::Wrapping::new(qe) - core::num::Wrapping::new(qs)).get();
     let n = borrow::base::pick(lp < lq, lp, lq);
     for k in core::iter::range(0usize, n) {
-        let x = borrow::walk::byte_at(src, ps.wrapping_add(k));
-        let y = borrow::walk::byte_at(src, qs.wrapping_add(k));
+        let v369 = core::num::Wrapping::new(ps);
+        let w369 = (v369 + core::num::Wrapping::new(k)).get();
+        let x = borrow::walk::byte_at(src, w369);
+        let v370 = core::num::Wrapping::new(qs);
+        let w370 = (v370 + core::num::Wrapping::new(k)).get();
+        let y = borrow::walk::byte_at(src, w370);
         if x != y {
             return false
         }
@@ -419,7 +423,11 @@ pub fn paths_overlap(src: &[u8], ps: usize, pe: usize, qs: usize, qe: usize) -> 
     if lp == lq {
         return true
     }
-    let at = borrow::base::pick(lp < lq, qs.wrapping_add(n), ps.wrapping_add(n));
+    let v378 = core::num::Wrapping::new(qs);
+    let w378 = (v378 + core::num::Wrapping::new(n)).get();
+    let v384 = core::num::Wrapping::new(ps);
+    let w384 = (v384 + core::num::Wrapping::new(n)).get();
+    let at = borrow::base::pick(lp < lq, w378, w384);
     borrow::walk::byte_at(src, at) == 46u8
 }
 
@@ -469,11 +477,11 @@ pub fn place_root(cx: &Cx, e: usize) -> usize {
 
 // 関数名の道 [ps, pe) (`tc.len`) の受け手の道: 最後の成分 (メソッド名) を外す。受け手が根だけなら (0, 0)。
 pub fn recv_path(src: &[u8], ps: usize, pe: usize) -> (usize, usize) {
-    let mut k = pe;
-    while k > ps {
-        k = k.wrapping_sub(1usize);
-        if borrow::walk::is_dot_at(src, k) {
-            return (ps, k)
+    let mut k = core::num::Wrapping::new(pe);
+    while k.get() > ps {
+        k = k - core::num::Wrapping::new(1usize);
+        if borrow::walk::is_dot_at(src, k.get()) {
+            return (ps, k.get())
         }
     }
     (0usize, 0usize)
@@ -490,7 +498,6 @@ pub fn restore(cx: &mut Cx, s: &std::vec::Vec<usize>) {
     }
 }
 
-// 局所を scope の末尾で外す。消費していない線形値は E3003。mark より後の局所と、それを借りる借用を捨てる。
 pub fn scope_exit(cx: &mut Cx, mark: usize, tok: usize) -> Result<(), alloc::alloc::AllocError> {
     let n = cx.dat.locs.len();
     for k in core::iter::range(mark, n) {
@@ -562,5 +569,5 @@ pub fn tail_path(src: &[u8], a: usize, b: usize) -> (usize, usize) {
 
 // 判断保留を 1 件数える (誤りとは数えない)。
 pub fn undec(cx: &mut Cx) {
-    cx.rep.undec = cx.rep.undec.wrapping_add(1usize)
+    cx.rep.undec = (core::num::Wrapping::new(cx.rep.undec) + core::num::Wrapping::new(1usize)).get()
 }

@@ -1195,7 +1195,7 @@ fn rephrase_valid_stay_accepted() {
 /// 生成器の自己検査: 正しい小さなプログラムの言い換えが、受理されること。
 #[test]
 fn rephrase_generator_sanity() {
-    let src = "type t.S\n    n: u32\nend t.S\n\nfn t.S.get(self: &t.S, k: u32) -> u32 uses [] panics never\n    self.n.wrapping_add(k)\nend t.S.get\n\nfn t.use_it(s: &t.S, o: Option<u32>) -> u32 uses [] panics never\n    let a = s.get(1u32)\n    let b = s.get(a)\n    if let Some(v) = o {\n        v.wrapping_add(b)\n    } else {\n        b\n    }\nend t.use_it\n\nfn t.main() -> () uses [] panics never\n    let s = t.S { n: 1u32 }\n    core.mem.drop(t.use_it(&s, Some(2u32)))\nend t.main\n";
+    let src = "type t.S\n    n: u32\nend t.S\n\nfn t.S.get(self: &t.S, k: u32) -> u32 uses [] panics never\n    (core.num.Wrapping.new(self.n) + core.num.Wrapping.new(k)).get()\nend t.S.get\n\nfn t.main() -> () uses [] panics never\n    let s = t.S {\n        n: 1u32\n    }\n    core.mem.drop(t.use_it(&s, Some(2u32)))\nend t.main\n\nfn t.use_it(s: &t.S, o: Option<u32>) -> u32 uses [] panics never\n    let a = s.get(1u32)\n    let b = s.get(a)\n    if let Some(v) = o {\n        (core.num.Wrapping.new(v) + core.num.Wrapping.new(b)).get()\n    } else {\n        b\n    }\nend t.use_it\n";
     assert_eq!(check_src(src, None).0, 0);
     let mut applied = BTreeMap::new();
     for tf in TRANSFORMS {

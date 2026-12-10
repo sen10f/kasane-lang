@@ -2,11 +2,12 @@ fn core.slice.binary_search[T: core.cmp.Ord](self: &[T], x: &T) -> Result<usize,
     let mut lo = 0usize
     let mut hi = self.len()
     while lo < hi {
-        let mid = lo.wrapping_add(hi.wrapping_sub(lo).wrapping_shr(1u32))
+        let w5 = (core.num.Wrapping.new(hi) - core.num.Wrapping.new(lo) >> 1u32).get()
+        let mid = (core.num.Wrapping.new(lo) + core.num.Wrapping.new(w5)).get()
         match self.get(mid) {
             Some(y) => match y.cmp(x) {
                 core.cmp.Ordering.Less => {
-                    lo = mid.wrapping_add(1usize)
+                    lo = (core.num.Wrapping.new(mid) + core.num.Wrapping.new(1usize)).get()
                 }
                 core.cmp.Ordering.Equal => return Ok(mid)
                 core.cmp.Ordering.Greater => {
@@ -41,8 +42,8 @@ fn core.slice.ct_eq(a: &[u8], b: &[u8]) -> bool uses [] panics never pub
 end core.slice.ct_eq
 
 fn core.slice.heap_s[T: core.cmp.Ord](s: &mut [T], lo: usize, hi: usize) -> () uses [] panics never
-    let n = hi.wrapping_sub(lo)
-    let mut start = n.wrapping_shr(1u32)
+    let n = (core.num.Wrapping.new(hi) - core.num.Wrapping.new(lo)).get()
+    let mut start = (core.num.Wrapping.new(n) >> 1u32).get()
     while start > 0usize {
         start = start - 1usize
         core.slice.sift_s(s, lo, start, n)
@@ -50,31 +51,37 @@ fn core.slice.heap_s[T: core.cmp.Ord](s: &mut [T], lo: usize, hi: usize) -> () u
     let mut stop = n
     while stop > 1usize {
         stop = stop - 1usize
-        core.slice.swap_s(s, lo, lo.wrapping_add(stop))
+        core.slice.swap_s(s, lo, (core.num.Wrapping.new(lo) + core.num.Wrapping.new(stop)).get())
         core.slice.sift_s(s, lo, 0usize, stop)
     }
 end core.slice.heap_s
 
 fn core.slice.insertion_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, E: uses, P: panics](s: &mut [T], f: &F, from: usize, to: usize) -> () uses [E] panics P
-    for i in core.iter.range(from.wrapping_add(1usize), to) {
+    let w59 = (core.num.Wrapping.new(from) + core.num.Wrapping.new(1usize)).get()
+    for i in core.iter.range(w59, to) {
         let mut j = i
-        while j > from && core.slice.less_at(&*s, f, j, j.wrapping_sub(1usize)) {
-            match s.swap(j, j.wrapping_sub(1usize)) {
+        let mut p = (core.num.Wrapping.new(i) - core.num.Wrapping.new(1usize)).get()
+        while j > from && core.slice.less_at(&*s, f, j, p) {
+            match s.swap(j, p) {
                 Ok(_done) => {
                 }
                 Err(_) => return
             }
-            j = j.wrapping_sub(1usize)
+            j = p
+            p = (core.num.Wrapping.new(j) - core.num.Wrapping.new(1usize)).get()
         }
     }
 end core.slice.insertion_by
 
 fn core.slice.insertion_s[T: core.cmp.Ord](s: &mut [T], from: usize, to: usize) -> () uses [] panics never
-    for i in core.iter.range(from.wrapping_add(1usize), to) {
+    let w73 = (core.num.Wrapping.new(from) + core.num.Wrapping.new(1usize)).get()
+    for i in core.iter.range(w73, to) {
         let mut j = i
-        while j > from && core.slice.lt_s(&*s, j, j.wrapping_sub(1usize)) {
-            core.slice.swap_s(s, j, j.wrapping_sub(1usize))
-            j = j.wrapping_sub(1usize)
+        let mut p = (core.num.Wrapping.new(i) - core.num.Wrapping.new(1usize)).get()
+        while j > from && core.slice.lt_s(&*s, j, p) {
+            core.slice.swap_s(s, j, p)
+            j = p
+            p = (core.num.Wrapping.new(j) - core.num.Wrapping.new(1usize)).get()
         }
     }
 end core.slice.insertion_s
@@ -82,19 +89,20 @@ end core.slice.insertion_s
 fn core.slice.intro_s[T: core.cmp.Ord](s: &mut [T], lo0: usize, hi0: usize, depth0: u32) -> () uses [] panics never stack 512
     let mut lo = lo0
     let mut hi = hi0
-    let mut depth = depth0
+    let mut depth = core.num.Wrapping.new(depth0)
     loop {
-        if hi.wrapping_sub(lo) <= 16usize {
+        if (core.num.Wrapping.new(hi) - core.num.Wrapping.new(lo)).get() <= 16usize {
             core.slice.insertion_s(s, lo, hi)
             return
         }
-        if depth == 0u32 {
+        if depth.get() == 0u32 {
             core.slice.heap_s(s, lo, hi)
             return
         }
-        depth = depth.wrapping_sub(1u32)
-        let last = hi.wrapping_sub(1usize)
-        let mid = lo.wrapping_add(hi.wrapping_sub(lo).wrapping_shr(1u32))
+        depth = depth - core.num.Wrapping.new(1u32)
+        let last = (core.num.Wrapping.new(hi) - core.num.Wrapping.new(1usize)).get()
+        let w97 = (core.num.Wrapping.new(hi) - core.num.Wrapping.new(lo) >> 1u32).get()
+        let mid = (core.num.Wrapping.new(lo) + core.num.Wrapping.new(w97)).get()
         if core.slice.lt_s(&*s, mid, lo) {
             core.slice.swap_s(s, mid, lo)
         }
@@ -105,28 +113,31 @@ fn core.slice.intro_s[T: core.cmp.Ord](s: &mut [T], lo0: usize, hi0: usize, dept
             core.slice.swap_s(s, mid, lo)
         }
         core.slice.swap_s(s, lo, mid)
-        let mut i = lo.wrapping_add(1usize)
+        let mut i = (core.num.Wrapping.new(lo) + core.num.Wrapping.new(1usize)).get()
         let mut j = last
         loop {
             while i <= j && core.slice.lt_s(&*s, i, lo) {
-                i = i.wrapping_add(1usize)
+                i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
             }
             while i <= j && core.slice.lt_s(&*s, lo, j) {
-                j = j.wrapping_sub(1usize)
+                j = (core.num.Wrapping.new(j) - core.num.Wrapping.new(1usize)).get()
             }
             if i >= j {
                 break
             }
             core.slice.swap_s(s, i, j)
             i = i + 1usize
-            j = j.wrapping_sub(1usize)
+            j = (core.num.Wrapping.new(j) - core.num.Wrapping.new(1usize)).get()
         }
         core.slice.swap_s(s, lo, j)
-        if j.wrapping_sub(lo) < hi.wrapping_sub(j.wrapping_add(1usize)) {
-            core.slice.intro_s(s, lo, j, depth)
-            lo = j.wrapping_add(1usize)
+        let w130 = (core.num.Wrapping.new(j) + core.num.Wrapping.new(1usize)).get()
+        let w125 = (core.num.Wrapping.new(hi) - core.num.Wrapping.new(w130)).get()
+        if (core.num.Wrapping.new(j) - core.num.Wrapping.new(lo)).get() < w125 {
+            core.slice.intro_s(s, lo, j, depth.get())
+            lo = (core.num.Wrapping.new(j) + core.num.Wrapping.new(1usize)).get()
         } else {
-            core.slice.intro_s(s, j.wrapping_add(1usize), hi, depth)
+            let w135 = (core.num.Wrapping.new(j) + core.num.Wrapping.new(1usize)).get()
+            core.slice.intro_s(s, w135, hi, depth.get())
             hi = j
         }
     }
@@ -174,10 +185,10 @@ end core.slice.reverse
 
 fn core.slice.reverse_range[T](s: &mut [T], from: usize, to: usize) -> () uses [] panics never
     let mut i = from
-    let mut j = to
-    while i < j {
-        j = j.wrapping_sub(1usize)
-        match s.swap(i, j) {
+    let mut j = core.num.Wrapping.new(to)
+    while i < j.get() {
+        j = j - core.num.Wrapping.new(1usize)
+        match s.swap(i, j.get()) {
             Ok(_done) => {
             }
             Err(_) => return
@@ -195,7 +206,8 @@ end core.slice.rotate_range
 fn core.slice.sift_down_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, E: uses, P: panics](s: &mut [T], f: &F, from: usize, stop: usize) -> () uses [E] panics P
     let mut root = from
     loop {
-        let mut child = root.wrapping_mul(2usize).wrapping_add(1usize)
+        let w198 = core.num.Wrapping.new(root)
+        let mut child = (w198 * core.num.Wrapping.new(2usize) + core.num.Wrapping.new(1usize)).get()
         if child >= stop {
             return
         }
@@ -219,16 +231,23 @@ end core.slice.sift_down_by
 fn core.slice.sift_s[T: core.cmp.Ord](s: &mut [T], base: usize, from: usize, stop: usize) -> () uses [] panics never
     let mut root = from
     loop {
-        let mut child = root.wrapping_mul(2usize).wrapping_add(1usize)
+        let w222 = core.num.Wrapping.new(root)
+        let mut child = (w222 * core.num.Wrapping.new(2usize) + core.num.Wrapping.new(1usize)).get()
         if child >= stop {
             return
         }
         let next = child + 1usize
-        if next < stop && core.slice.lt_s(&*s, base.wrapping_add(child), base.wrapping_add(next)) {
+        let w227 = (core.num.Wrapping.new(base) + core.num.Wrapping.new(child)).get()
+        let w236 = (core.num.Wrapping.new(base) + core.num.Wrapping.new(next)).get()
+        if next < stop && core.slice.lt_s(&*s, w227, w236) {
             child = next
         }
-        if core.slice.lt_s(&*s, base.wrapping_add(root), base.wrapping_add(child)) {
-            core.slice.swap_s(s, base.wrapping_add(root), base.wrapping_add(child))
+        let w230 = (core.num.Wrapping.new(base) + core.num.Wrapping.new(root)).get()
+        let w240 = (core.num.Wrapping.new(base) + core.num.Wrapping.new(child)).get()
+        if core.slice.lt_s(&*s, w230, w240) {
+            let w231 = (core.num.Wrapping.new(base) + core.num.Wrapping.new(root)).get()
+            let w242 = (core.num.Wrapping.new(base) + core.num.Wrapping.new(child)).get()
+            core.slice.swap_s(s, w231, w242)
             root = child
         } else {
             return
@@ -247,34 +266,38 @@ fn core.slice.sort_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, E: u
     let block = 12usize
     let mut start = 0usize
     while start < n {
-        let stop = core.slice.min_usize(start.wrapping_add(block), n)
+        let w250 = (core.num.Wrapping.new(start) + core.num.Wrapping.new(block)).get()
+        let stop = core.slice.min_usize(w250, n)
         core.slice.insertion_by(self, &compare, start, stop)
         start = stop
     }
-    let mut width = block
-    while width < n {
+    let mut width = core.num.Wrapping.new(block)
+    while width.get() < n {
         let mut a = 0usize
         while a < n {
-            let m = core.slice.min_usize(a.wrapping_add(width), n)
-            let b = core.slice.min_usize(m.wrapping_add(width), n)
-            if m < b && core.slice.less_at(&*self, &compare, m, m.wrapping_sub(1usize)) {
+            let w258 = (core.num.Wrapping.new(a) + width).get()
+            let m = core.slice.min_usize(w258, n)
+            let w259 = (core.num.Wrapping.new(m) + width).get()
+            let b = core.slice.min_usize(w259, n)
+            let w260 = (core.num.Wrapping.new(m) - core.num.Wrapping.new(1usize)).get()
+            if m < b && core.slice.less_at(&*self, &compare, m, w260) {
                 core.slice.symmerge_by(self, &compare, a, m, b)
             }
             a = b
         }
-        width = width.wrapping_mul(2usize)
+        width = width * core.num.Wrapping.new(2usize)
     }
 end core.slice.sort_by
 
 fn core.slice.sort_scalar[T: core.cmp.Ord](self: &mut [T]) -> () uses [] panics never
     let n = self.len()
-    let mut depth = 0u32
-    let mut k = n
-    while k > 0usize {
-        k = k.wrapping_shr(1u32)
-        depth = depth.wrapping_add(2u32)
+    let mut depth = core.num.Wrapping.new(0u32)
+    let mut k = core.num.Wrapping.new(n)
+    while k.get() > 0usize {
+        k = k >> 1u32
+        depth = depth + core.num.Wrapping.new(2u32)
     }
-    core.slice.intro_s(self, 0usize, n, depth)
+    core.slice.intro_s(self, 0usize, n, depth.get())
 end core.slice.sort_scalar
 
 fn core.slice.sort_unstable[T: core.cmp.Ord](self: &mut [T]) -> () uses [] panics never pub
@@ -285,7 +308,7 @@ end core.slice.sort_unstable
 
 fn core.slice.sort_unstable_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, E: uses, P: panics](self: &mut [T], compare: F) -> () uses [E] panics P pub
     let n = self.len()
-    let mut start = n.wrapping_shr(1u32)
+    let mut start = (core.num.Wrapping.new(n) >> 1u32).get()
     while start > 0usize {
         start = start - 1usize
         core.slice.sift_down_by(self, &compare, start, n)
@@ -315,13 +338,14 @@ fn core.slice.symmerge_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, 
     if a >= m || m >= b {
         return
     }
-    if m.wrapping_sub(a) == 1usize {
+    if (core.num.Wrapping.new(m) - core.num.Wrapping.new(a)).get() == 1usize {
         let mut i = m
         let mut j = b
         while i < j {
-            let h = i.wrapping_add(j.wrapping_sub(i).wrapping_shr(1u32))
+            let w322 = (core.num.Wrapping.new(j) - core.num.Wrapping.new(i) >> 1u32).get()
+            let h = (core.num.Wrapping.new(i) + core.num.Wrapping.new(w322)).get()
             if core.slice.less_at(&*s, f, h, a) {
-                i = h.wrapping_add(1usize)
+                i = (core.num.Wrapping.new(h) + core.num.Wrapping.new(1usize)).get()
             } else {
                 j = h
             }
@@ -329,41 +353,44 @@ fn core.slice.symmerge_by[T, F: core.ops.Fn<(&T, &T), core.cmp.Ordering, E, P>, 
         core.slice.rotate_range(s, a, m, i)
         return
     }
-    if b.wrapping_sub(m) == 1usize {
+    if (core.num.Wrapping.new(b) - core.num.Wrapping.new(m)).get() == 1usize {
         let mut i = a
         let mut j = m
         while i < j {
-            let h = i.wrapping_add(j.wrapping_sub(i).wrapping_shr(1u32))
+            let w336 = (core.num.Wrapping.new(j) - core.num.Wrapping.new(i) >> 1u32).get()
+            let h = (core.num.Wrapping.new(i) + core.num.Wrapping.new(w336)).get()
             if core.slice.less_at(&*s, f, m, h) {
                 j = h
             } else {
-                i = h.wrapping_add(1usize)
+                i = (core.num.Wrapping.new(h) + core.num.Wrapping.new(1usize)).get()
             }
         }
         core.slice.rotate_range(s, i, m, b)
         return
     }
-    let mid = a.wrapping_add(b).wrapping_shr(1u32)
-    let n = mid.wrapping_add(m)
+    let mid = (core.num.Wrapping.new(a) + core.num.Wrapping.new(b) >> 1u32).get()
+    let n = (core.num.Wrapping.new(mid) + core.num.Wrapping.new(m)).get()
     let mut start = 0usize
     let mut r = 0usize
     if m > mid {
-        start = n.wrapping_sub(b)
+        start = (core.num.Wrapping.new(n) - core.num.Wrapping.new(b)).get()
         r = mid
     } else {
         start = a
         r = m
     }
-    let p = n.wrapping_sub(1usize)
+    let p = (core.num.Wrapping.new(n) - core.num.Wrapping.new(1usize)).get()
     while start < r {
-        let c = start.wrapping_add(r.wrapping_sub(start).wrapping_shr(1u32))
-        if core.slice.less_at(&*s, f, p.wrapping_sub(c), c) {
+        let w359 = (core.num.Wrapping.new(r) - core.num.Wrapping.new(start) >> 1u32).get()
+        let c = (core.num.Wrapping.new(start) + core.num.Wrapping.new(w359)).get()
+        let w383 = (core.num.Wrapping.new(p) - core.num.Wrapping.new(c)).get()
+        if core.slice.less_at(&*s, f, w383, c) {
             r = c
         } else {
-            start = c.wrapping_add(1usize)
+            start = (core.num.Wrapping.new(c) + core.num.Wrapping.new(1usize)).get()
         }
     }
-    let stop = n.wrapping_sub(start)
+    let stop = (core.num.Wrapping.new(n) - core.num.Wrapping.new(start)).get()
     if start < m && m < stop {
         core.slice.rotate_range(s, start, m, stop)
     }

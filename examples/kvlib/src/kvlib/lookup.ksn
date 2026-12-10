@@ -1,13 +1,13 @@
 import kvlib.parse
 
 fn kvlib.lookup.count(text: &str) -> usize uses [] panics never pub
-    let mut n = 0usize
+    let mut n = core.num.Wrapping.new(0usize)
     for line in text.split("\n") {
         if parse.split_line(line) is Some(_) {
-            n = n.wrapping_add(1usize)
+            n = n + core.num.Wrapping.new(1usize)
         }
     }
-    n
+    n.get()
 end kvlib.lookup.count
 
 fn kvlib.lookup.find['a](text: &'a str, key: &str) -> Option<&'a str> uses [] panics never pub

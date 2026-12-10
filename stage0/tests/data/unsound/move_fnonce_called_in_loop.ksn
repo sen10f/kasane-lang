@@ -1,12 +1,12 @@
 fn t.bad() -> () uses [] panics never
-    let s: alloc.string.String = std.string.String.new()
+    let s: std.string.String = std.string.String.new()
     let f = fn() -> () capture [move s] {
         core.mem.drop(s)
     }
-    let mut i = 0u32
-    while i < 2u32 {
+    let mut i = core.num.Wrapping.new(0u32)
+    while i.get() < 2u32 {
         f()
-        i = i.wrapping_add(1u32)
+        i = i + core.num.Wrapping.new(1u32)
     }
 end t.bad
 

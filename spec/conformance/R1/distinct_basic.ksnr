@@ -10,5 +10,5 @@ fn main() -> Result<(), std::io::Error> {
 }
 
 pub fn next(a: NodeId) -> NodeId {
-    NodeId::new(a.get().wrapping_add(1usize))
+    NodeId::new((core::num::Wrapping::new(a.get()) + core::num::Wrapping::new(1usize)).get())
 }

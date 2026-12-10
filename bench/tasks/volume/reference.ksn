@@ -1,0 +1,7 @@
+fn bench.volume_down(volume: u8, step: u8) -> u8 uses [] panics never
+    (core.num.Saturating.new(volume) - core.num.Saturating.new(step)).get()
+end bench.volume_down
+
+fn bench.volume_up(volume: u8, step: u8) -> u8 uses [] panics never
+    (core.num.Saturating.new(volume) + core.num.Saturating.new(step)).get()
+end bench.volume_up

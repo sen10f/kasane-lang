@@ -1,6 +1,6 @@
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, suspend] panics may
     let r = std.task.block_on(fn() -> usize capture [] {
-        let mut total = 0usize
+        let mut total = core.num.Wrapping.new(0usize)
         for i in core.iter.range(0usize, 200usize) {
             let c = std.task.spawn_local(fn() -> usize capture [move i] {
                 i
@@ -8,10 +8,10 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, suspend] pa
             if i % 2usize == 0usize {
                 c.cancel()
             } else {
-                total = total.wrapping_add(c.join_task())
+                total = total + core.num.Wrapping.new(c.join_task())
             }
         }
-        total
+        total.get()
     })
     core.check.eq(r, 10_000usize)
     std.io.print_line("cancel done")?

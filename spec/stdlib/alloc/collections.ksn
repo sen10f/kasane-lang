@@ -120,9 +120,11 @@ fn alloc.collections.BtreeMap.insert[K: core.cmp.Ord, V, A: alloc.alloc.Allocato
         }
     }
     let mut state = self.seed
-    state = state ^ state.wrapping_shl(13u32)
-    state = state ^ state.wrapping_shr(7u32)
-    state = state ^ state.wrapping_shl(17u32)
+    state = state ^ (core.num.Wrapping.new(state) << 13u32).get()
+    state = state ^ (core.num.Wrapping.new(state) >> 7u32).get()
+    state = state ^ (core.num.Wrapping.new(state) << 17u32).get()
+    let ws = core.num.Wrapping.new(state)
+    let prio = (ws * core.num.Wrapping.new(11_400_714_819_323_198_485u64)).get()
     self.seed = state
     let fresh = alloc.collections.BtreeNode {
         entry: alloc.collections.MapEntry {
@@ -134,13 +136,14 @@ fn alloc.collections.BtreeMap.insert[K: core.cmp.Ord, V, A: alloc.alloc.Allocato
         parent: par
         prev: before
         next: after
-        prio: state.wrapping_mul(11_400_714_819_323_198_485u64)
+        prio: prio
     }
     match self.nodes.push_within_cap(fresh) {
         Ok(_) => {
         }
         Err(back) => {
-            let want = self.nodes.cap().wrapping_mul(2usize).wrapping_add(4usize)
+            let w143 = core.num.Wrapping.new(self.nodes.cap())
+            let want = (w143 * core.num.Wrapping.new(2usize) + core.num.Wrapping.new(4usize)).get()
             match self.nodes.grow(want) {
                 Ok(_grown) => {
                 }
@@ -315,7 +318,7 @@ fn alloc.collections.BtreeMap.remove[K: core.cmp.Ord, V, A: alloc.alloc.Allocato
     } else {
         self.set_link(after, 3u32, before)
     }
-    let last = self.nodes.len().wrapping_sub(1usize)
+    let last = (core.num.Wrapping.new(self.nodes.len()) - core.num.Wrapping.new(1usize)).get()
     let taken = self.nodes.swap_remove(i)
     if i != last {
         let l = self.edge(i, 0u32)
@@ -408,13 +411,13 @@ fn alloc.collections.BtreeMapIter.next[K, V](self: &mut alloc.collections.BtreeM
 end alloc.collections.BtreeMapIter.next
 
 fn alloc.collections.HashMap.base[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.alloc.Allocator](self: &alloc.collections.HashMap<K, V, A>) -> usize uses [] panics never
-    self.slots.wrapping_shr(2u32)
+    (core.num.Wrapping.new(self.slots) >> 2u32).get()
 end alloc.collections.HashMap.base
 
 fn alloc.collections.HashMap.compact[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.alloc.Allocator](self: &mut alloc.collections.HashMap<K, V, A>) -> () uses [] panics never
     let total = self.cells.len()
     let base = self.base()
-    let mut w = base
+    let mut w = core.num.Wrapping.new(base)
     for r in core.iter.range(base, total) {
         let live = match self.cells.get(r) {
             Some(cell) => match cell {
@@ -432,17 +435,17 @@ fn alloc.collections.HashMap.compact[K: core.cmp.Eq + core.hash.Hash, V, A: allo
             None => false
         }
         if live {
-            if r != w {
-                match self.cells.as_mut_slice().swap(r, w) {
+            if r != w.get() {
+                match self.cells.as_mut_slice().swap(r, w.get()) {
                     Ok(_done) => {
                     }
                     Err(_) => return
                 }
             }
-            w = w.wrapping_add(1usize)
+            w = w + core.num.Wrapping.new(1usize)
         }
     }
-    self.cells.truncate(w)
+    self.cells.truncate(w.get())
     self.dead = 0usize
 end alloc.collections.HashMap.compact
 
@@ -470,7 +473,7 @@ fn alloc.collections.HashMap.find_hashed[K: core.cmp.Eq + core.hash.Hash, V, A: 
     if slots == 0usize {
         return None
     }
-    let mask = slots.wrapping_sub(1usize)
+    let mask = (core.num.Wrapping.new(slots) - core.num.Wrapping.new(1usize)).get()
     let base = self.base()
     let himask = 4_294_967_295usize ^ mask
     let mut i = h & mask
@@ -481,10 +484,11 @@ fn alloc.collections.HashMap.find_hashed[K: core.cmp.Eq + core.hash.Hash, V, A: 
             return None
         }
         if (w ^ h) & himask != 0usize {
-            i = i.wrapping_add(1usize) & mask
+            i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get() & mask
             continue
         }
-        let p = base.wrapping_add(e).wrapping_sub(1usize)
+        let w480 = core.num.Wrapping.new(base)
+        let p = (w480 + core.num.Wrapping.new(e) - core.num.Wrapping.new(1usize)).get()
         if let Some(found) = self.cells.get(p) {
             match found {
                 alloc.collections.HashCell.Entry {
@@ -506,7 +510,7 @@ fn alloc.collections.HashMap.find_hashed[K: core.cmp.Eq + core.hash.Hash, V, A: 
                 }
             }
         }
-        i = i.wrapping_add(1usize) & mask
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get() & mask
     }
     None
 end alloc.collections.HashMap.find_hashed
@@ -517,7 +521,7 @@ fn alloc.collections.HashMap.find_str[V, A: alloc.alloc.Allocator, B: alloc.allo
     if slots == 0usize {
         return None
     }
-    let mask = slots.wrapping_sub(1usize)
+    let mask = (core.num.Wrapping.new(slots) - core.num.Wrapping.new(1usize)).get()
     let base = self.base()
     let himask = 4_294_967_295usize ^ mask
     let mut i = h & mask
@@ -528,10 +532,11 @@ fn alloc.collections.HashMap.find_str[V, A: alloc.alloc.Allocator, B: alloc.allo
             return None
         }
         if (w ^ h) & himask != 0usize {
-            i = i.wrapping_add(1usize) & mask
+            i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get() & mask
             continue
         }
-        let p = base.wrapping_add(e).wrapping_sub(1usize)
+        let w520 = core.num.Wrapping.new(base)
+        let p = (w520 + core.num.Wrapping.new(e) - core.num.Wrapping.new(1usize)).get()
         if let Some(found) = self.cells.get(p) {
             match found {
                 alloc.collections.HashCell.Entry {
@@ -553,7 +558,7 @@ fn alloc.collections.HashMap.find_str[V, A: alloc.alloc.Allocator, B: alloc.allo
                 }
             }
         }
-        i = i.wrapping_add(1usize) & mask
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get() & mask
     }
     None
 end alloc.collections.HashMap.find_str
@@ -701,20 +706,25 @@ fn alloc.collections.HashMap.insert[K: core.cmp.Eq + core.hash.Hash, V, A: alloc
             })
         }
         None => {
-            let used = self.cells.len().wrapping_sub(self.base())
+            let w637 = core.num.Wrapping.new(self.cells.len())
+            let used = (w637 - core.num.Wrapping.new(self.base())).get()
             if used >= 4_294_967_294usize {
                 return Err(alloc.alloc.AllocError {
                     code: 1u32
                 })
             }
-            if (used + 1usize).wrapping_mul(2usize) > self.slots {
+            let w647 = (core.num.Wrapping.new(used + 1usize) * core.num.Wrapping.new(2usize)).get()
+            if w647 > self.slots {
                 if self.dead > 0usize {
                     self.compact()
                 }
                 let n = self.len()
-                if n.wrapping_add(1usize).wrapping_mul(2usize) > self.slots {
+                let w_need = core.num.Wrapping.new(n)
+                let w_inc = w_need + core.num.Wrapping.new(1usize)
+                let need = (w_inc * core.num.Wrapping.new(2usize)).get()
+                if need > self.slots {
                     let want = if self.slots > 4usize {
-                        self.slots.wrapping_mul(2usize)
+                        (core.num.Wrapping.new(self.slots) * core.num.Wrapping.new(2usize)).get()
                     } else {
                         8usize
                     }
@@ -736,7 +746,9 @@ fn alloc.collections.HashMap.insert[K: core.cmp.Eq + core.hash.Hash, V, A: alloc
                 Ok(_done) => {
                 }
                 Err(back) => {
-                    let want = self.cells.cap().wrapping_mul(2usize).wrapping_add(4usize)
+                    let w668 = core.num.Wrapping.new(self.cells.cap())
+                    let w668a = w668 * core.num.Wrapping.new(2usize)
+                    let want = (w668a + core.num.Wrapping.new(4usize)).get()
                     match self.cells.grow(want) {
                         Ok(_grown) => {
                         }
@@ -751,7 +763,8 @@ fn alloc.collections.HashMap.insert[K: core.cmp.Eq + core.hash.Hash, V, A: alloc
                     }
                 }
             }
-            let pos = self.cells.len().wrapping_sub(1usize)
+            let w683 = core.num.Wrapping.new(self.cells.len())
+            let pos = (w683 - core.num.Wrapping.new(1usize)).get()
             self.place(h, pos)
             Ok(None)
         }
@@ -770,7 +783,7 @@ fn alloc.collections.HashMap.iter['a, K: core.cmp.Eq + core.hash.Hash, V, A: all
 end alloc.collections.HashMap.iter
 
 fn alloc.collections.HashMap.lane_get[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.alloc.Allocator](self: &alloc.collections.HashMap<K, V, A>, i: usize) -> usize uses [] panics never
-    if let Some(cell) = self.cells.get(i.wrapping_shr(2u32)) {
+    if let Some(cell) = self.cells.get((core.num.Wrapping.new(i) >> 2u32).get()) {
         if let alloc.collections.HashCell.Index {
             lo: a
             hi: b
@@ -781,7 +794,7 @@ fn alloc.collections.HashMap.lane_get[K: core.cmp.Eq + core.hash.Hash, V, A: all
                 *b
             }
             let lane = if i & 1usize == 1usize {
-                word.wrapping_shr(32u32)
+                (core.num.Wrapping.new(word) >> 32u32).get()
             } else {
                 word
             }
@@ -795,7 +808,7 @@ fn alloc.collections.HashMap.lane_get[K: core.cmp.Eq + core.hash.Hash, V, A: all
 end alloc.collections.HashMap.lane_get
 
 fn alloc.collections.HashMap.lane_set[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.alloc.Allocator](self: &mut alloc.collections.HashMap<K, V, A>, i: usize, v: usize) -> () uses [] panics never
-    if let Some(cell) = self.cells.get_mut(i.wrapping_shr(2u32)) {
+    if let Some(cell) = self.cells.get_mut((core.num.Wrapping.new(i) >> 2u32).get()) {
         match cell {
             alloc.collections.HashCell.Index {
                 lo: a
@@ -813,7 +826,7 @@ fn alloc.collections.HashMap.lane_set[K: core.cmp.Eq + core.hash.Hash, V, A: all
                 }
                 let wide = u64.from_u32(narrow)
                 let put = if odd {
-                    wide.wrapping_shl(32u32)
+                    (core.num.Wrapping.new(wide) << 32u32).get()
                 } else {
                     wide
                 }
@@ -836,7 +849,8 @@ fn alloc.collections.HashMap.lane_set[K: core.cmp.Eq + core.hash.Hash, V, A: all
 end alloc.collections.HashMap.lane_set
 
 fn alloc.collections.HashMap.len[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.alloc.Allocator](self: &alloc.collections.HashMap<K, V, A>) -> usize uses [] panics never pub
-    self.cells.len().wrapping_sub(self.base()).wrapping_sub(self.dead)
+    let w758 = core.num.Wrapping.new(self.cells.len())
+    (w758 - core.num.Wrapping.new(self.base()) - core.num.Wrapping.new(self.dead)).get()
 end alloc.collections.HashMap.len
 
 fn alloc.collections.HashMap.new_empty[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.alloc.Allocator](allocator: A) -> alloc.collections.HashMap<K, V, A> uses [] panics never
@@ -854,24 +868,27 @@ fn alloc.collections.HashMap.place[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.
     if slots == 0usize {
         return
     }
-    let mask = slots.wrapping_sub(1usize)
-    let v = h & (4_294_967_295usize ^ mask) | pos.wrapping_sub(self.base()).wrapping_add(1usize)
+    let mask = (core.num.Wrapping.new(slots) - core.num.Wrapping.new(1usize)).get()
+    let w_rel = core.num.Wrapping.new(pos)
+    let rel = (w_rel - core.num.Wrapping.new(self.base()) + core.num.Wrapping.new(1usize)).get()
+    let v = h & (4_294_967_295usize ^ mask) | rel
     let mut i = h & mask
     for _ in core.iter.range(0usize, slots) {
         if self.lane_get(i) == 0usize {
             self.lane_set(i, v)
             return
         }
-        i = i.wrapping_add(1usize) & mask
+        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get() & mask
     }
 end alloc.collections.HashMap.place
 
 fn alloc.collections.HashMap.rebuild[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.alloc.Allocator](self: &mut alloc.collections.HashMap<K, V, A>, slots: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
     let old = self.base()
-    let n = self.cells.len().wrapping_sub(old)
-    let total = slots.wrapping_shr(2u32).wrapping_add(n)
+    let n = (core.num.Wrapping.new(self.cells.len()) - core.num.Wrapping.new(old)).get()
+    let total = ((core.num.Wrapping.new(slots) >> 2u32) + core.num.Wrapping.new(n)).get()
     if total > self.cells.cap() {
-        match self.cells.grow(total.wrapping_mul(2usize)) {
+        let w801 = (core.num.Wrapping.new(total) * core.num.Wrapping.new(2usize)).get()
+        match self.cells.grow(w801) {
             Ok(_grown) => {
             }
             Err(error) => return Err(error)
@@ -886,7 +903,7 @@ fn alloc.collections.HashMap.rebuild[K: core.cmp.Eq + core.hash.Hash, V, A: allo
             })
         }
     }
-    let mid = old.wrapping_add(n)
+    let mid = (core.num.Wrapping.new(old) + core.num.Wrapping.new(n)).get()
     self.reverse_range(old, mid)
     self.reverse_range(mid, total)
     self.reverse_range(old, total)
@@ -940,7 +957,8 @@ fn alloc.collections.HashMap.remove[K: core.cmp.Eq + core.hash.Hash, V, A: alloc
                         key: _
                         value: v
                     } => {
-                        self.dead = self.dead.wrapping_add(1usize)
+                        let wd = core.num.Wrapping.new(self.dead)
+                        self.dead = (wd + core.num.Wrapping.new(1usize)).get()
                         Some(v)
                     }
                     alloc.collections.HashCell.Empty => None
@@ -967,7 +985,8 @@ fn alloc.collections.HashMap.remove_str[V, A: alloc.alloc.Allocator, B: alloc.al
                         key: _
                         value: v
                     } => {
-                        self.dead = self.dead.wrapping_add(1usize)
+                        let wd = core.num.Wrapping.new(self.dead)
+                        self.dead = (wd + core.num.Wrapping.new(1usize)).get()
                         Some(v)
                     }
                     alloc.collections.HashCell.Empty => None
@@ -985,11 +1004,11 @@ end alloc.collections.HashMap.remove_str
 
 fn alloc.collections.HashMap.reverse_range[K: core.cmp.Eq + core.hash.Hash, V, A: alloc.alloc.Allocator](self: &mut alloc.collections.HashMap<K, V, A>, lo: usize, hi: usize) -> () uses [] panics never
     let mut a = lo
-    let mut b = hi
-    while a < b {
-        b = b.wrapping_sub(1usize)
-        if a < b {
-            match self.cells.as_mut_slice().swap(a, b) {
+    let mut b = core.num.Wrapping.new(hi)
+    while a < b.get() {
+        b = b - core.num.Wrapping.new(1usize)
+        if a < b.get() {
+            match self.cells.as_mut_slice().swap(a, b.get()) {
                 Ok(_done) => {
                 }
                 Err(_) => return
@@ -1012,7 +1031,7 @@ fn alloc.collections.HashMapIter.next[K, V](self: &mut alloc.collections.HashMap
             return None
         }
         let p = self.position
-        self.position = p.wrapping_add(1usize)
+        self.position = (core.num.Wrapping.new(p) + core.num.Wrapping.new(1usize)).get()
         let cells = self.cells
         match cells.get(p) {
             Some(cell) => match cell {
@@ -1053,7 +1072,8 @@ fn alloc.collections.HashSet.insert[T: core.cmp.Eq + core.hash.Hash, A: alloc.al
         Ok(old) => match old {
             Some(_) => Ok(false)
             None => {
-                self.count = self.count.wrapping_add(1usize)
+                let w944 = core.num.Wrapping.new(self.count)
+                self.count = (w944 + core.num.Wrapping.new(1usize)).get()
                 Ok(true)
             }
         }
@@ -1085,7 +1105,7 @@ end alloc.collections.HashSet.new
 fn alloc.collections.HashSet.remove[T: core.cmp.Eq + core.hash.Hash, A: alloc.alloc.Allocator](self: &mut alloc.collections.HashSet<T, A>, value: &T) -> bool uses [] panics never pub
     match self.map.remove(value) {
         Some(_b) => {
-            self.count = self.count.wrapping_sub(1usize)
+            self.count = (core.num.Wrapping.new(self.count) - core.num.Wrapping.new(1usize)).get()
             true
         }
         None => false
@@ -1095,7 +1115,7 @@ end alloc.collections.HashSet.remove
 fn alloc.collections.HashSet.remove_str[A: alloc.alloc.Allocator, B: alloc.alloc.Allocator](self: &mut alloc.collections.HashSet<alloc.string.String<B>, A>, value: &str) -> bool uses [] panics never pub
     match self.map.remove_str(value) {
         Some(_b) => {
-            self.count = self.count.wrapping_sub(1usize)
+            self.count = (core.num.Wrapping.new(self.count) - core.num.Wrapping.new(1usize)).get()
             true
         }
         None => false

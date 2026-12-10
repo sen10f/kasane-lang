@@ -1,0 +1,6 @@
+test bench.fnv1a.test_basic
+    core.check.eq(bench.fnv1a(""), 2166136261u32)
+    core.check.eq(bench.fnv1a("a"), 3826002220u32)
+    core.check.eq(bench.fnv1a("foobar"), 3214735720u32)
+    core.check.eq(bench.fnv1a("hello world"), 3582672807u32)
+end bench.fnv1a.test_basic

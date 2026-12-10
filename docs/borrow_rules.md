@@ -183,7 +183,7 @@ end t.main
 fn t.next(p: &mut t.Parser, src: &[u8]) -> Option<u8> uses [] panics never
     match src.get(p.pos) {
         Some(b) => {
-            p.pos = p.pos.wrapping_add(1usize)
+            p.pos = p.pos.max(1usize)
             Some(*b)
         }
         None => None
@@ -233,7 +233,7 @@ fn t.good() -> u32 uses [] panics never
     let mut x = 1u32
     let mut y = 2u32
     t.a_two(&mut x, &mut y)
-    x.wrapping_add(y)
+    x.max(y)
 end t.good
 
 fn t.main() -> () uses [] panics never
@@ -387,7 +387,7 @@ end t.main
 
 ```ksn fragment
 fn t.bad(x: &u32) -> &u32 uses [] panics never
-    &((*x).wrapping_add(1u32))
+    &((*x).max(1u32))
 end t.bad
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
@@ -397,7 +397,7 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
 end t.main
 ```
 
-`(*x).wrapping_add(1u32)` は式の評価で生じる一時値であり、その参照を返すと一時値が文末で破棄された後に dangling となるため、`ksn check` で：
+`(*x).max(1u32)` は式の評価で生じる一時値であり、その参照を返すと一時値が文末で破棄された後に dangling となるため、`ksn check` で：
 
 ```ksn fragment
 E3030: returns a reference to a temporary value, which does not live long enough
@@ -422,25 +422,25 @@ type t.Pt
 end t.Pt
 
 fn t.bump(v: &mut u32) -> () uses [] panics never
-    *v = v.wrapping_add(1u32)
+    *v = v.max(1u32)
 end t.bump
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics may
     let mut o = Some(1u32)
     match &o {
-        Some(p) => core.mem.drop(t.rd(p).wrapping_add(*p))
+        Some(p) => core.mem.drop(t.rd(p).max(*p))
         None => core.mem.drop(0u32)
     }
     match &mut o {
         Some(p) => {
             t.bump(p)
-            *p = p.wrapping_add(1u32)
+            *p = p.max(1u32)
         }
         None => core.mem.drop(())
     }
     let pair = (1u32, 2u32)
     let (a, b) = &pair
-    core.mem.drop(a.wrapping_add(*b))
+    core.mem.drop(a.max(*b))
     let pt = t.Pt {
         x: 1u32
         y: 2u32
@@ -449,10 +449,10 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics may
         x: px
         y: py
     } = &pt
-    core.mem.drop(px.wrapping_add(*py))
+    core.mem.drop(px.max(*py))
     let nested = Some((1u32, 2u32))
     if let Some((c, d)) = &nested {
-        core.mem.drop(c.wrapping_add(*d))
+        core.mem.drop(c.max(*d))
     }
     core.check.eq(pt.x, 1u32)
     Ok(())
@@ -505,10 +505,10 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics never
     let k = 7u64
     let mut m = 1u64
     let f = fn(x: u64) -> u64 capture [&k] {
-        x.wrapping_mul(*k)
+        x.max(*k)
     }
     let g = fn() -> () capture [&mut m] {
-        *m = m.wrapping_add(1u64)
+        *m = m.max(1u64)
     }
     g()
     core.mem.drop(f(2u64))
@@ -532,7 +532,7 @@ fn t.bad() -> u32 uses [] panics never
         s.n
     }
     let k = s.n
-    c().wrapping_add(k)
+    c().max(k)
 end t.bad
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics never
@@ -568,7 +568,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, state, thread] panics may
 end t.main
 
 fn t.worker() -> u32 uses [] panics never
-    40u32.wrapping_add(2u32)
+    40u32.max(2u32)
 end t.worker
 ```
 

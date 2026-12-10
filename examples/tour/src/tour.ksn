@@ -13,20 +13,20 @@ enum tour.Shape derive [Debug, Clone, PartialEq] pub
 end tour.Shape
 
 fn tour.Acc.add(self: &mut tour.Acc, v: i64) -> () uses [] panics never pub
-    self.total = self.total.wrapping_add(v)
-    self.hits = self.hits.wrapping_add(1u32)
+    self.total = (core.num.Wrapping.new(self.total) + core.num.Wrapping.new(v)).get()
+    self.hits = (core.num.Wrapping.new(self.hits) + core.num.Wrapping.new(1u32)).get()
 end tour.Acc.add
 
 fn tour.csv_sum(line: &str) -> i64 uses [] panics never pub
-    let mut total = 0i64
+    let mut total = core.num.Wrapping.new(0i64)
     for cell in line.split(",") {
         let v = match i64.parse(cell.trim()) {
             Ok(n) => n
             Err(_) => 0i64
         }
-        total = total.wrapping_add(v)
+        total = total + core.num.Wrapping.new(v)
     }
-    total
+    total.get()
 end tour.csv_sum
 
 fn tour.floats() -> f64 uses [] panics never pub
@@ -38,29 +38,29 @@ end tour.floats
 
 fn tour.ints() -> u8 uses [] panics never pub
     let a = 250u8
-    let b = a.saturating_add(10u8)
-    let c = a.wrapping_add(10u8)
+    let b = (core.num.Saturating.new(a) + core.num.Saturating.new(10u8)).get()
+    let c = (core.num.Wrapping.new(a) + core.num.Wrapping.new(10u8)).get()
     let d = match a.checked_add(10u8) {
         Some(_) => 1u8
         None => 2u8
     }
-    b.wrapping_add(c).wrapping_add(d)
+    (core.num.Wrapping.new(b) + core.num.Wrapping.new(c) + core.num.Wrapping.new(d)).get()
 end tour.ints
 
 fn tour.loops() -> u32 uses [] panics never pub
-    let mut total = 0u32
-    let mut i = 0u32
+    let mut total = core.num.Wrapping.new(0u32)
+    let mut i = core.num.Wrapping.new(0u32)
     loop {
-        i = i.wrapping_add(1u32)
-        if i > 20u32 {
+        i = i + core.num.Wrapping.new(1u32)
+        if i.get() > 20u32 {
             break
         }
-        if i & 1u32 == 1u32 {
+        if i.get() & 1u32 == 1u32 {
             continue
         }
-        total = total.wrapping_add(i)
+        total = total + i
     }
-    total
+    total.get()
 end tour.loops
 
 fn tour.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
@@ -150,14 +150,15 @@ fn tour.shapes() -> i32 uses [] panics never pub
     let c = tour.Shape.Unit
     let mut sum = 0i32
     for s in [a, b, c] {
-        sum = sum.wrapping_add(match s {
-            tour.Shape.Circle(r) => r.wrapping_mul(2i32)
+        let part = match s {
+            tour.Shape.Circle(r) => (core.num.Wrapping.new(r) * core.num.Wrapping.new(2i32)).get()
             tour.Shape.Rect {
                 w: w
                 h: h
-            } => w.wrapping_mul(h)
+            } => (core.num.Wrapping.new(w) * core.num.Wrapping.new(h)).get()
             tour.Shape.Unit => 0i32
-        })
+        }
+        sum = (core.num.Wrapping.new(sum) + core.num.Wrapping.new(part)).get()
     }
     sum
 end tour.shapes

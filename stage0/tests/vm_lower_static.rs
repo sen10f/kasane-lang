@@ -48,9 +48,9 @@ fn static_ref_returned_as_static_agrees() {
     assert_eq!(code, Some(0));
 }
 
-const RET_REF: &str = r#"static t.P: (u64, u64) = (7u64, 8u64)
+const RET_REF: &str = r#"static t.A: [u64; 4] = [11u64, 22u64, 33u64, 44u64]
 
-static t.A: [u64; 4] = [11u64, 22u64, 33u64, 44u64]
+static t.P: (u64, u64) = (7u64, 8u64)
 
 static t.R: t.Rec = t.mk_rec()
 
@@ -61,27 +61,20 @@ end t.Rec
 
 fn t.clobber(n: u64) -> u64 uses [] panics may
     let z = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
-    z[0usize].wrapping_add(z[15usize])
+    (core.num.Wrapping.new(z[0usize]) + core.num.Wrapping.new(z[15usize])).get()
 end t.clobber
-
-fn t.getp() -> &'static (u64, u64) uses [] panics never
-    &t.P
-end t.getp
 
 fn t.geta() -> &'static [u64; 4] uses [] panics never
     &t.A
 end t.geta
 
+fn t.getp() -> &'static (u64, u64) uses [] panics never
+    &t.P
+end t.getp
+
 fn t.getr() -> &'static t.Rec uses [] panics never
     &t.R
 end t.getr
-
-fn t.mk_rec() -> t.Rec const uses [] panics never
-    t.Rec {
-        b: 5u64
-        n: 6u64
-    }
-end t.mk_rec
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let rp = t.getp()
@@ -98,6 +91,13 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     t.show("n", rr.n)
     Ok(())
 end t.main
+
+fn t.mk_rec() -> t.Rec const uses [] panics never
+    t.Rec {
+        b: 5u64
+        n: 6u64
+    }
+end t.mk_rec
 "#;
 
 /// 欄に Atomic を持つ static: `&t.H` の参照・`&'static` を返す関数・`&t.H` を受ける関数の
@@ -319,7 +319,7 @@ const ARR_VALUE: &str = r#"static t.A: [u64; 4] = [1u64, 2u64, 3u64, 4u64]
 
 fn t.clobber(n: u64) -> u64 uses [] panics may
     let z = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
-    z[0usize].wrapping_add(z[15usize])
+    (core.num.Wrapping.new(z[0usize]) + core.num.Wrapping.new(z[15usize])).get()
 end t.clobber
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
@@ -389,7 +389,7 @@ end t.Outer
 
 fn t.clobber(n: u64) -> u64 uses [] panics may
     let z = [n, n, n, n, n, n, n, n, n, n, n, n, n, n, n, n]
-    z[0usize].wrapping_add(z[15usize])
+    (core.num.Wrapping.new(z[0usize]) + core.num.Wrapping.new(z[15usize])).get()
 end t.clobber
 
 fn t.inner() -> &'static t.Inner uses [] panics never

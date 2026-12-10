@@ -19,6 +19,5 @@ changed hoist flow_reborrow_mut_arg_user_fn#1
 changed hoist mem_replace_stores_borrow#0
 changed id const_init_explicit_panic#0
 changed id const_init_nested_fn_panic#0
-changed id const_init_step_limit#0
 changed id hunt_a13_assign_through_shared_ref_04#0
 hole iflet2match if_let_linear_no_else#0

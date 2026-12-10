@@ -15,7 +15,10 @@ fn t.P.run(self: &t.P) -> () uses [] panics never impls t.Run
             core.ptr.read(core.ptr.as_const(self.p))
         }
         unsafe "w" "racy write" {
-            core.ptr.write(self.p, v.wrapping_mul(1_664_525u32).wrapping_add(1_013_904_223u32))
+            let v18 = core.num.Wrapping.new(v)
+            let v18a = v18 * core.num.Wrapping.new(1_664_525u32)
+            let w18 = (v18a + core.num.Wrapping.new(1_013_904_223u32)).get()
+            core.ptr.write(self.p, w18)
         }
     }
 end t.P.run

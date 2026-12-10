@@ -7,10 +7,13 @@ fn more_coll.count_bytes(text: &str) -> std.collections.HashMap<u8, u32> uses [a
             Some(c) => {
                 match m.insert(*c, 1u32) {
                     Ok(None) => ()
-                    Ok(Some(old)) => match m.insert(*c, old.wrapping_add(1u32)) {
-                        Ok(None) => ()
-                        Ok(Some(_)) => ()
-                        Err(_) => ()
+                    Ok(Some(old)) => {
+                        let next = (core.num.Wrapping.new(old) + core.num.Wrapping.new(1u32)).get()
+                        match m.insert(*c, next) {
+                            Ok(None) => ()
+                            Ok(Some(_)) => ()
+                            Err(_) => ()
+                        }
                     }
                     Err(_) => ()
                 }

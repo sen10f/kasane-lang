@@ -134,7 +134,7 @@ fn bump_stmts(ts: &[S], s: &S, path: &str, out: &mut Vec<String>) {
         match f {
             F::Sc(k, _) => {
                 let rd = p.replacen("r.", "s.", 1);
-                let v = if k.starts_with('f') { format!("{} + 1.0{}", rd, k) } else { format!("{}.wrapping_add(1{})", rd, k) };
+                let v = if k.starts_with('f') { format!("{} + 1.0{}", rd, k) } else { format!("(core.num.Wrapping.new({}) + core.num.Wrapping.new(1{})).get()", rd, k) };
                 out.push(format!("    {} = {}", p, v));
             }
             F::St(n) => bump_stmts(ts, find(ts, n), &p, out),
@@ -421,19 +421,30 @@ extern t.run_cb(p: t.Pair, f: fn(t.Pair, *mut t.Pair) -> () uses [] panics never
 fn t.collect(p: t.Pair, u: *mut t.Pair) -> () uses [] panics never
     unsafe "callback" "accumulate through the user pointer" {
         let acc = core.ptr.read(u)
-        let dx = acc.x.wrapping_add(1i32)
-        let dy = acc.y.wrapping_add(p.x.wrapping_add(p.y))
-        let nw = t.Pair { x: dx, y: dy }
+        let dx = (core.num.Wrapping.new(acc.x) + core.num.Wrapping.new(1i32)).get()
+        let w4 = (core.num.Wrapping.new(p.x) + core.num.Wrapping.new(p.y)).get()
+        let w13 = (core.num.Wrapping.new(acc.y) + core.num.Wrapping.new(w4)).get()
+        let dy = w13
+        let nw = t.Pair {
+            x: dx
+            y: dy
+        }
         core.ptr.write(u, nw)
     }
 end t.collect
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
-    let mut acc = t.Pair { x: 0i32, y: 0i32 }
+    let mut acc = t.Pair {
+        x: 0i32
+        y: 0i32
+    }
     let ap = unsafe "ffi" "pointer to accumulator" {
         core.ptr.from_mut(&mut acc)
     }
-    let p = t.Pair { x: 7i32, y: 8i32 }
+    let p = t.Pair {
+        x: 7i32
+        y: 8i32
+    }
     unsafe "ffi" "callback with a struct argument" {
         t.run_cb(p, t.collect, ap)
     }
@@ -500,19 +511,31 @@ extern t.run_cb24(p: t.S24, f: fn(t.S24, *mut t.S24) -> () uses [] panics never,
 
 fn t.cb24(p: t.S24, u: *mut t.S24) -> () uses [] panics never
     unsafe "callback" "24 byte struct" {
-        let dx = p.x.wrapping_add(1i64)
-        let dy = p.y.wrapping_add(2i64)
-        let dz = p.z.wrapping_add(3i64)
-        core.ptr.write(u, t.S24 { x: dx, y: dy, z: dz })
+        let dx = (core.num.Wrapping.new(p.x) + core.num.Wrapping.new(1i64)).get()
+        let dy = (core.num.Wrapping.new(p.y) + core.num.Wrapping.new(2i64)).get()
+        let dz = (core.num.Wrapping.new(p.z) + core.num.Wrapping.new(3i64)).get()
+        core.ptr.write(u, t.S24 {
+            x: dx
+            y: dy
+            z: dz
+        })
     }
 end t.cb24
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
-    let mut a24 = t.S24 { x: 0i64, y: 0i64, z: 0i64 }
+    let mut a24 = t.S24 {
+        x: 0i64
+        y: 0i64
+        z: 0i64
+    }
     let ap = unsafe "ffi" "ptr" {
         core.ptr.from_mut(&mut a24)
     }
-    let s24 = t.S24 { x: 1i64, y: 2i64, z: 3i64 }
+    let s24 = t.S24 {
+        x: 1i64
+        y: 2i64
+        z: 3i64
+    }
     unsafe "ffi" "cb24" {
         t.run_cb24(s24, t.cb24, ap)
     }
@@ -576,21 +599,39 @@ extern t.run_cb32(p: t.S32, f: fn(t.S32, *mut t.S32) -> () uses [] panics never,
 
 fn t.cb32(p: t.S32, u: *mut t.S32) -> () uses [] panics never
     unsafe "callback" "32 byte struct" {
-        let na = p.a.wrapping_add(1i64)
-        let nb = p.b.wrapping_add(2i64)
-        let nc = p.c.wrapping_add(3i64)
-        let nd = p.d.wrapping_add(4i64)
-        let ne = p.e.wrapping_add(5i64)
-        core.ptr.write(u, t.S32 { a: na, b: nb, c: nc, d: nd, e: ne })
+        let na = (core.num.Wrapping.new(p.a) + core.num.Wrapping.new(1i64)).get()
+        let nb = (core.num.Wrapping.new(p.b) + core.num.Wrapping.new(2i64)).get()
+        let nc = (core.num.Wrapping.new(p.c) + core.num.Wrapping.new(3i64)).get()
+        let nd = (core.num.Wrapping.new(p.d) + core.num.Wrapping.new(4i64)).get()
+        let ne = (core.num.Wrapping.new(p.e) + core.num.Wrapping.new(5i64)).get()
+        core.ptr.write(u, t.S32 {
+            a: na
+            b: nb
+            c: nc
+            d: nd
+            e: ne
+        })
     }
 end t.cb32
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
-    let mut a32 = t.S32 { a: 0i64, b: 0i64, c: 0i64, d: 0i64, e: 0i64 }
+    let mut a32 = t.S32 {
+        a: 0i64
+        b: 0i64
+        c: 0i64
+        d: 0i64
+        e: 0i64
+    }
     let ap = unsafe "ffi" "ptr" {
         core.ptr.from_mut(&mut a32)
     }
-    let s32 = t.S32 { a: 1i64, b: 2i64, c: 3i64, d: 4i64, e: 5i64 }
+    let s32 = t.S32 {
+        a: 1i64
+        b: 2i64
+        c: 3i64
+        d: 4i64
+        e: 5i64
+    }
     unsafe "ffi" "cb32" {
         t.run_cb32(s32, t.cb32, ap)
     }
@@ -655,17 +696,30 @@ extern t.run_cb24i(p: t.S24, extra: i64, f: fn(t.S24, i64, *mut t.S24) -> () use
 fn t.cb24i(p: t.S24, extra: i64, u: *mut t.S24) -> () uses [] panics never
     unsafe "callback" "memory struct then register args" {
         let acc = core.ptr.read(u)
-        let nx = acc.x.wrapping_add(p.x).wrapping_add(extra)
-        core.ptr.write(u, t.S24 { x: nx, y: acc.y, z: acc.z })
+        let v12 = core.num.Wrapping.new(acc.x)
+        let nx = (v12 + core.num.Wrapping.new(p.x) + core.num.Wrapping.new(extra)).get()
+        core.ptr.write(u, t.S24 {
+            x: nx
+            y: acc.y
+            z: acc.z
+        })
     }
 end t.cb24i
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
-    let mut a24 = t.S24 { x: 0i64, y: 0i64, z: 0i64 }
+    let mut a24 = t.S24 {
+        x: 0i64
+        y: 0i64
+        z: 0i64
+    }
     let ap = unsafe "ffi" "ptr" {
         core.ptr.from_mut(&mut a24)
     }
-    let s24 = t.S24 { x: 1i64, y: 2i64, z: 3i64 }
+    let s24 = t.S24 {
+        x: 1i64
+        y: 2i64
+        z: 3i64
+    }
     unsafe "ffi" "cb24i" {
         t.run_cb24i(s24, 100i64, t.cb24i, ap)
     }
@@ -726,16 +780,28 @@ extern t.run_cb24ret(p: t.S24, f: fn(t.S24) -> t.S24 uses [] panics never, u: *m
 
 fn t.cb24ret(p: t.S24) -> t.S24 uses [] panics never
     unsafe "callback" "return 24 byte struct" {
-        t.S24 { x: p.x.wrapping_add(1i64), y: p.y.wrapping_add(2i64), z: p.z.wrapping_add(3i64) }
+        t.S24 {
+            x: (core.num.Wrapping.new(p.x) + core.num.Wrapping.new(1i64)).get()
+            y: (core.num.Wrapping.new(p.y) + core.num.Wrapping.new(2i64)).get()
+            z: (core.num.Wrapping.new(p.z) + core.num.Wrapping.new(3i64)).get()
+        }
     }
 end t.cb24ret
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
-    let mut a24 = t.S24 { x: 0i64, y: 0i64, z: 0i64 }
+    let mut a24 = t.S24 {
+        x: 0i64
+        y: 0i64
+        z: 0i64
+    }
     let ap = unsafe "ffi" "ptr" {
         core.ptr.from_mut(&mut a24)
     }
-    let s24 = t.S24 { x: 1i64, y: 2i64, z: 3i64 }
+    let s24 = t.S24 {
+        x: 1i64
+        y: 2i64
+        z: 3i64
+    }
     unsafe "ffi" "cb24ret" {
         t.run_cb24ret(s24, t.cb24ret, ap)
     }

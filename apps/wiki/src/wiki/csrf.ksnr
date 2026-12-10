@@ -13,19 +13,19 @@ impl CsrfManager {
         }
         std::rand::fill_secure(buf.as_mut_slice())?;
         let mut hex = std::string::String::new();
-        let mut i = 0usize;
+        let mut i = core::num::Saturating::new(0usize);
         let n = buf.len();
-        while i < n {
-            match buf.as_slice().get(i) {
+        while i.get() < n {
+            match buf.as_slice().get(i.get()) {
                 Some(b) => {
-                    let hi = b.wrapping_shr(4u32);
+                    let hi = (core::num::Wrapping::new(*b) >> 4u32).get();
                     let lo = *b & 15u8;
                     hex.push(hex_digit(hi))?;
                     hex.push(hex_digit(lo))?
                 },
                 None => core::mem::drop(0u8),
             }
-            i = i.saturating_add(1usize)
+            i = i + core::num::Saturating::new(1usize)
         }
         // Clone hex for the return value before moving it into tokens
         let mut hex_copy = std::string::String::new();
@@ -42,19 +42,19 @@ impl CsrfManager {
     }
 
     pub fn verify_token(&mut self, token: &str) -> bool {
-        let mut i = 0usize;
+        let mut i = core::num::Saturating::new(0usize);
         let n = self.tokens.len();
-        while i < n {
-            match self.tokens.as_slice().get(i) {
+        while i.get() < n {
+            match self.tokens.as_slice().get(i.get()) {
                 Some(s) => if s.as_str() == token {
-                    match self.tokens.remove(i) {
+                    match self.tokens.remove(i.get()) {
                         Some(_) => return true,
                         None => core::mem::drop(0u8),
                     }
                 },
                 None => core::mem::drop(0u8),
             }
-            i = i.saturating_add(1usize)
+            i = i + core::num::Saturating::new(1usize)
         }
         false
     }
@@ -64,12 +64,14 @@ impl CsrfManager {
 #[panics(never)]
 pub fn hex_digit(v: u8) -> char {
     if v < 10u8 {
-        match char.try_from_u32(u32.from_u8(b'0'.wrapping_add(v))) {
+        let code = (core::num::Wrapping::new(b'0') + core::num::Wrapping::new(v)).get();
+        match char.try_from_u32(u32.from_u8(code)) {
             Some(c) => c,
             None => '0',
         }
     } else {
-        match char.try_from_u32(u32.from_u8(b'a'.wrapping_add(v - 10u8))) {
+        let code = (core::num::Wrapping::new(b'a') + core::num::Wrapping::new(v - 10u8)).get();
+        match char.try_from_u32(u32.from_u8(code)) {
             Some(c) => c,
             None => 'a',
         }
@@ -98,11 +100,11 @@ fn token_is_hex() {
         let mut tokens = CsrfManager::new()?;
         let token = tokens.generate_token()?;
         let s = token.as_str();
-        let mut i = 0usize;
+        let mut i = core::num::Saturating::new(0usize);
         let n = s.len();
         let mut all_hex = true;
-        while i < n {
-            let c = match s.as_bytes().get(i) {
+        while i.get() < n {
+            let c = match s.as_bytes().get(i.get()) {
                 Some(b) => *b,
                 None => 0u8,
             };
@@ -110,7 +112,7 @@ fn token_is_hex() {
             if !ok {
                 all_hex = false
             }
-            i = i.saturating_add(1usize)
+            i = i + core::num::Saturating::new(1usize)
         }
         core::check::eq(all_hex, true);
         core::check::eq(n, 64usize)

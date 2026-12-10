@@ -32,22 +32,25 @@ end t.main
 
 fn t.on(ev: &t.Ev) -> usize uses [] panics never
     match ev {
-        t.Ev.Text(bytes) => t.sum(bytes.as_slice()).wrapping_add(bytes.len())
+        t.Ev.Text(bytes) => {
+            let w9 = core.num.Wrapping.new(t.sum(bytes.as_slice()))
+            (w9 + core.num.Wrapping.new(bytes.len())).get()
+        }
         t.Ev.Name(s) => s.as_str().len()
         t.Ev.Tick(k) => *k
     }
 end t.on
 
 fn t.sum(s: &[u8]) -> usize uses [] panics never
-    let mut n = 0usize
+    let mut n = core.num.Wrapping.new(0usize)
     let mut i = 0usize
     while i < s.len() {
         if let Some(v) = s.get(i) {
-            n = n.wrapping_add(usize.from_u8(*v))
+            n = n + core.num.Wrapping.new(usize.from_u8(*v))
         }
         i = i + 1usize
     }
-    n
+    n.get()
 end t.sum
 
 fn t.text_len(ev: &t.Ev) -> usize uses [] panics never
