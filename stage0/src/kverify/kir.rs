@@ -4022,7 +4022,11 @@ end t.early
     fn memory_ops_print_parse_and_verify() {
         let m = parse_module(MEM_TEXT).expect("parse");
         assert_eq!(print_module(&m), MEM_TEXT);
-        assert!(verify_module(&m).is_empty(), "{:?}", verify_module(&m));
+        // 型なしの番地の命令は、`DENY_UNTYPED_IN_USER` が true なら全権の印の関数にだけ置ける (利用者の関数には置けない)。
+        assert_eq!(verify_module(&m).is_empty(), !crate::ptrcheck::DENY_UNTYPED_IN_USER);
+        let mut full = m.clone();
+        full.funcs.iter_mut().for_each(|f| f.full_power = true);
+        assert!(verify_module(&full).is_empty(), "{:?}", verify_module(&full));
     }
 
     #[test]

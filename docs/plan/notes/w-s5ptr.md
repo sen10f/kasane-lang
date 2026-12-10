@@ -287,3 +287,62 @@ spec/guarantees.toml の G1 の `strength.stage5` は、`DENY_UNTYPED_IN_USER = 
 - cargo check 3 通り (既定・`--no-default-features --bins`・`-p ksn-verify`) と `-p ksn-verify` の単体 (101) は通った。
 - `--tier fast --profile dev-fast` 1582 通り・失敗は sec_deps の ef11 (下) と ui_parity (lock 待ち。直さない)。ef11: spawn の補助 (`ksn.thr.fill`) へ tag を出したので、`unsafe_report::fn_marks` の「tag の定数 → 入口」の辺が切れて process.spawn の印が spawn した関数に付かなくなっていた。`fill` の呼び出しから入口への辺を張って直した (sec_deps 28 通過)。
 - kir_ptrtype・kverify_lowered・kverify_stack・kir_native_gaps5/6・vm_lower_arrays・threads・chan_bounded・rt_semantics・lock_v4・kir_rand_optvec は通った。
+
+## 続き (2026-12-11 その 7): 列挙型の tag の規則・Option のペイロード・窓の証拠
+
+### 再走査の推移 (67 パッケージ・利用者の関数の型なしの命令 延べ / 関数)
+
+| | 命令 | 関数 |
+|---|---|---|
+| 開始 (その 6 の最後。dev を取り込んだ後も同じ) | 99 | 46 |
+| 列挙型の tag の規則 (検算器 `ptrcheck`) | 65 | 42 |
+| Vec・スライスの要素に Option・オフセット 0 の ptr.add を要素 1 つに・ブロック引数の組・定数の引き算 | 25 | 24 |
+| Option のペイロード (`match_ref_option` の型つき bref) + json.write の腕の順 | 0 | 0 |
+
+### 検算器に足した規則 (`stage0/src/kverify/ptrcheck.rs`。行数は `tests/kverify_lines.py` で 9 千行台前半、上限 10000 の内)
+
+1. **列挙型のペイロードの欄の tag の規則** (`enum_payload`)。区域 `One(列挙型 E)` の番地 `p` への定数の位置 `o` の `ptr.add` の結果は、次が全部言えるときだけ「変種 k の位置 `o` の欄の型」の区域 `One(T)` にしてよい。
+   - (1) `load r` (`r: ref<E>`) で読んだ値の `tag` を、変種の添字の定数 k と等しいと比べた分岐の辺 (`tag == k` が成り立つ側。`and` の真・`or` の偽・`not`・ブロック引数を通す。ブロック引数は成り立たない定数の入り口を除いた全入り口が同じ事実を言うときだけ) が、この `ptr.add` を支配する (辺の事実が成り立つ範囲は既存の `edge_scoped`)。
+   - (2) 比べた定数 k が E の変種の数の内 (判別値 = 変種の添字)。
+   - (3) 変種 k に位置 `o` の欄があり、結果の区域がその欄の型の `One`。
+   - (4) `r` と `p` が同じ番地 (`same_addr`: bitcast・借用・複製を通り抜けて同じ値、または同じ位置の `field` / `fieldaddr` で元が同じ番地) で、tag を読んでから `ptr.add` までに通りうる道 (CFG の上。tag の読みをもう一度通る道は読み直しなので数えない) に主記憶へ書きうる命令がない (`no_write_between`。書かないと言える命令の一覧にないものは書くとみなす。呼び出しも書くとみなす)。
+   - tag の事実がない所・別の変種の tag の所・間に書き込みがある所は型なしのまま (`Bool(bool)` のように同じ位置の型が変種ごとに違う場合も)。最後の腕は tag を確かめない (網羅性に頼る) ので、その腕が番地を作ると型が付かない。
+2. **Option のペイロード** (`opt_payload_ptr`)。`ref<Option<P>>` → `ptr#One(P)` の bitcast を、同じ番地の `Option` の値の tag (bool) が `true` と言える辺が支配し間に書き込みがないときだけ通す (枠は Option の先頭)。下ろしの `match_ref_option` は P が集成体で `bref#N` にできるとき、番地を型つきの欄に入れる。通らなければ `kir_ptrtype::repair` が型なしの番地へ戻す。
+3. **組の証拠** (`slice_pair`): 組の ptr と長さがブロック引数なら、そのブロックへの全入り口の組が入り口のブロックの終わりで証拠を持つときだけ通す (`param_pair`。深さ 3 まで、輪で持ち回す引数は数える側に倒れる)。
+4. **添字・長さの鎖** (`Ctx::reach`): `n = a - k` (k は定数) を、k = 0 なら `n = a`、k ≥ 1 なら `n < a` として辿る (検査つきの引き算、または `k ≤ a` を言う支配する事実があるとき)。`s[len - 1]` と `s[..n - 0]` の形。
+
+単体の試験 (`ptrcheck::tests`): `enum_payload_needs_the_tag_of_that_variant` (正しい形・別の変種の tag・欄のない変種・変種の数を超える定数・tag を確かめない形・偽の辺・別の番地)、`enum_payload_rejects_a_write_between_tag_and_address` (store を挟む形・書き込みでない命令は通る)、`enum_payload_tag_through_block_param` (json.write の形)、`enum_payload_loop_rereads_the_tag_each_round` (輪で毎回読み直す形は通り、輪の外で 1 回だけ読む形は通らない)、`option_payload_address_needs_the_some_tag`、`slice_pair_through_block_params_needs_evidence_on_every_edge`、`last_element_index_len_minus_one_needs_nonempty_fact`。
+
+### 下ろし側 (`kir_ptrtype`・`kir_lower_agg`・`kir_lower_enum`)
+
+- `type_enum_payloads`: 列挙型への参照から作る型なしの番地 (使い道が定数の `ptr.add` だけのもの) を `One(列挙型)` にし、検算器の手がかり `ptrcheck::payload_types` (どの `ptr.add` の結果が tag の証拠つきで何の型になるか。信頼しない。結果は検算器がもう一度見る) で結果の区域を決める。
+- `typable_elem` に `Option` を足した (`Vec<Option<T>>` の見出し・`fat<Option<T>>`)。
+- `retype`: 読み書きの番地・参照への bitcast に使うオフセット 0 の `ptr.add` は、要素の列のままにせず要素 1 つの番地にする。
+
+### examples/json の変更
+
+`json.write` の腕の順を変え、`Some(json.Node.Bool(false))` の腕を最後に置いた (判定が互いに排他なので意味は同じ)。最後の腕は tag を確かめないので、番地を作る腕 (Object) を最後に置くと型が付かなかった。`Bool(false)` は番地でなく値で読むので型の問題がない。`ksn test`・`ksn fmt --check` は通った。
+
+### DENY_UNTYPED_IN_USER の試し (2026-12-11) と残り
+
+67 パッケージの走査は 0 個・0 関数になったが、`DENY_UNTYPED_IN_USER = true` にして `--tier fast --profile dev-fast` を回すと 1463 通り・131 失敗 (42 バイナリ) だった。失敗は試験が書く単体のプログラム (`t.main` など) が型なしの命令を持つため (E9073)。走査の対象 (apps・examples・selfhost・ui) には無い形で、**DENY は false に戻した** (`kir.rs` の `memory_ops_print_parse_and_verify` は `DENY_UNTYPED_IN_USER` の値で期待を変える形にした)。DENY = true の失敗の内訳 (`KSN_UNTYPED_STATS=3` で失敗した試験を再実行して数えた。延べ):
+
+| 形 | 主な試験 | 次の手 |
+|---|---|---|
+| 非同期のタスク: `mem.load<-call:ksn.task.fp` / `<-call:ksn.task.spawn_any`・`spawn_local` / `<-param:ptr` / `ptr.add<-param:ptr` / `ptr.add<-call:ksn.task.fp` (タスクの枠の欄の読み書き・結果の読み)。最大 (数百) | net_async・net_async_mt・suspend_native・certificate・debug・vm_task_mt・wasm_await | **タスクの枠 (`ksn.task.fp` の戻り値と枠を引数に取る本体) に区域 (`Rec`) を付ける**。スレッドの補助 (`ksn.thr.fill`・`ksn.thr.res`) と同じく、枠の書き込み・読みを rt の補助へ出すか、枠を `Rec` の番地として返す |
+| `alloc.raw.Buf` を直に使う利用者のジェネリクス (`Kvec.push/insert/reserve`、`t.run`): `mem.store<-ptr.add`・`bitcast ptr->mutref<..> <-ptr.add`・`bitcast ptr->ptr#k <-HeapReallocL/HeapAllocL`・`make<-Bitcast` | raw_buf・map_kasane (`scr.HashMap`・`scr.BtreeMap`) | 利用者の単相インスタンスの Buf の型づけ (std の Vec と同じ見出しの区域) を、`Buf` を使う利用者のコードにも広げる |
+| `static` の Mutex・Atomic・RwLock (`ptr.add<-GlobalBytes`・`mem.load/store<-GlobalBytes`) を利用者の関数が直に使う形 (スレッドの補助へ出していないもの) | rt_static_shared | 大域の領域の欄の読み書きを `Rec` で型づける (その 6 の「大域の Rec」の残り: `ptr.add` の結果を欄 1 つの `One` にする所が利用者の関数に届いていない) |
+| 局所の固定長配列の i128/u128 (`ptr.add<-frame`・`mem.store<-ptr.add`) と `const` の中の配列 | kir_array_scalar・kir_exec_holes | `Area::Fixed` の要素に 128 ビット整数 (`memable` の外) を許すか、128 ビットは rt の補助へ |
+| 枠の局所 (`mem.load/store<-frame`、`ptr.add<-frame`) の rt_sync・kir_m4_lowering・kir_map_kasane | 同左 | `type_frames` が付けられない使い方 (見出しでも固定長配列でもない枠) の個別確認 |
+| `bitcast ptr->mutref<u32> <-field`・`ref<agg> <-field` (`kir_native_gaps4` の Box の木、`arena`・`stdlib_gaps`) | arena・kir_native_gaps3/4/7・kir_string_keys・range_type・ffi_native・arr_ref_local | その 6 で直した `bref#N` の経路に乗らない形 (`Option<&u32>` の `get`・`Box` の連鎖など) の個別確認 |
+
+走査の作業物: `/tmp/claude-1000/s/479079261808/scratchpad/uop2.py` (失敗したバイナリを `KSN_UNTYPED_STATS=3` で直に再実行して `UOP User` 行を数える。入力は `par_test` の出力)。
+
+### 規則表・保証台帳 (K14・G1) の文面 (入れていない。rules_hash が変わるため)
+
+K14 の name に足す文: 「列挙型のペイロードの欄 (`One(列挙型)` の番地への定数の位置の `ptr.add`) は、同じ番地から読んだ列挙型の値の tag を変種 k の添字と比べた分岐の辺が支配し、tag を読んでからの間に主記憶へ書きうる命令がなく、位置・型が変種 k の欄の定義と一致するときだけ、その欄の型の `One` にできる。`ref<Option<P>>` から `One(P)` の番地への bitcast は、同じ番地の Some の tag を確かめた辺が支配し間に書き込みがないときだけ。組の ptr と長さがブロック引数なら全入り口の組が証拠を持つ。添字・長さの鎖に定数の引き算 (`n = a - k`) を含む」。G1 は変更なし (DENY が false のため据え置き)。
+
+### 検証 (その 7)
+
+- cargo check 3 通り (既定・`--no-default-features --bins`・`-p ksn-verify`) と `-p ksn-verify` の単体 (108) は通った。`spec/tools/check_all.py` も通った。
+- kir_ptrtype・kverify_lowered・kverify_stack・kir_native_gaps5/6・vm_lower_arrays・kir_rand_optvec・threads・chan_bounded・sec_deps は DENY = false で通った (DENY = true の試しは上の表のとおり失敗)。
