@@ -1,5 +1,8 @@
 enum t.E derive [Clone, Copy]
-    Num(u64, u64)
+    Num {
+        hi: u64
+        lo: u64
+    }
     Text(&'static str)
 end t.E
 
@@ -8,10 +11,10 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console] panics never
     let (a, b) = t.pair(&mut e)
     match a {
         t.E.Text(s) => {
-            *b = t.E.Num(1_094_795_585u64, 4096u64)
+            *b = t.E.Num { hi: 1_094_795_585u64, lo: 4096u64 }
             std.io.print_line(*s)?
         }
-        t.E.Num(_x, _y) => ()
+        t.E.Num { hi: _x, lo: _y } => ()
     }
     Ok(())
 end t.main

@@ -2420,7 +2420,10 @@ fn llvm_build_debug_covers_structs_enums_ints_bool_char_and_str() {
     // 構造体・列挙型 (ペイロード付き)・入れ子・整数 (負数・0・64 ビットの端)・bool・char (逃れと非 ASCII)・&str (逃れ) の Debug は木走査と一致する。
     let src = "enum t.Kind derive [Debug] pub
     Plain
-    Pair(i32, bool)
+    Pair {
+        n: i32
+        flag: bool
+    }
     Named(t.Inner)
 end t.Kind
 
@@ -2447,7 +2450,7 @@ end t.Bad
 
 fn t.mk() -> t.Bad uses [] panics never
     let inner = t.Inner { a: -128i8, b: 18446744073709551615u64, c: '\\n' }
-    let kind = t.Kind.Pair(-7i32, false)
+    let kind = t.Kind.Pair { n: -7i32, flag: false }
     let inner2 = t.Inner { a: 0i8, b: 0u64, c: 'é' }
     let k2 = t.Kind.Named(inner2)
     t.Bad { neg: -12345i64, zero: 0i32, flag: true, ch: 'x', text: \"a\\\"b\\\\c\\nd é\", inner: inner, kind: kind, k2: k2, k3: t.Kind.Plain, small: 255u8, min: -9223372036854775808i64, quote: '\\'' }
@@ -2461,7 +2464,7 @@ end t.main
     if let Some((r, n)) = llvm_build_and_run(&t) {
         assert_eq!(r.status.code(), Some(1), "{}", text(&r.stderr));
         let e = text(&r.stderr);
-        assert!(e.starts_with("Error: Bad { neg: -12345, zero: 0, flag: true, ch: 'x',") && e.contains("kind: Pair(-7, false)") && e.contains("k3: Plain"), "{}", e);
+        assert!(e.starts_with("Error: Bad { neg: -12345, zero: 0, flag: true, ch: 'x',") && e.contains("kind: Pair { n: -7, flag: false }") && e.contains("k3: Plain"), "{}", e);
         same_output(&r, &n);
     }
 }

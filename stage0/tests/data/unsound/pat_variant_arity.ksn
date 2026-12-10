@@ -1,11 +1,11 @@
 enum t.E pub
-    A(i32, i32)
+    A(i32)
     B
 end t.E
 
 fn t.f(e: t.E) -> i32 uses [] panics never
     match e {
-        t.E.A(x, _, _) => x
+        t.E.A(x, _) => x
         t.E.B => 0i32
     }
 end t.f
