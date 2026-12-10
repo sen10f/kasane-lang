@@ -1,5 +1,4 @@
-//! `ksn test --both --native-required`: ネイティブのビルドが飛ばされたテストを失敗にする。
-//! 退避 (インタプリタ同梱のバンドル) で走らせて通す従来の挙動は、フラグなしのとき変わらない。
+//! `ksn test --both`: ネイティブに下ろせないテストは、バンドルへ退避せず E9040 で失敗にする (旧 `--native-required` と同じ厳しさ)。
 //! あわせて、E9040 の本文が内部の言い方 (段階 1・型表) でなく利用者の言葉で、構文名と回避策を出すことを確かめる。
 
 #![allow(dead_code, unused_imports)]
@@ -46,22 +45,12 @@ end t.nap
 ";
 
 #[test]
-fn without_flag_a_skipped_native_build_still_passes_in_the_bundle() {
-    let t = Tmp::new_raw("test_both_default", MIXED);
+fn a_test_whose_native_build_cannot_be_made_fails_with_e9040() {
+    let t = Tmp::new_raw("test_both_strict", MIXED);
     let o = run(&["test", "--both", "t.nap"], &t.0);
     let out = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(0), "フラグなしは従来どおり通る: {}", out);
-    assert!(out.contains("test t.nap.test_nap ... ok (both: bundle"), "{}", out);
-    assert!(!out.contains("FAILED"), "{}", out);
-}
-
-#[test]
-fn native_required_fails_the_test_whose_native_build_is_skipped() {
-    let t = Tmp::new_raw("test_both_strict", MIXED);
-    let o = run(&["test", "--both", "--native-required", "t.nap"], &t.0);
-    let out = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(1), "スキップされたテストは失敗: {}", out);
-    assert!(out.contains("test t.nap.test_nap ... FAILED: native build required, but it was skipped:"), "{}", out);
+    assert_eq!(o.status.code(), Some(1), "下ろせないテストは失敗: {}", out);
+    assert!(out.contains("test t.nap.test_nap ... FAILED: E9040: cannot make a native executable for this test:"), "{}", out);
     assert!(out.contains("t.nap.test_nap") && out.contains("flush"), "理由に関数と構文が出る: {}", out);
     assert!(out.contains("bind the stdout handle first"), "回避策が出る: {}", out);
     assert!(out.contains("1 failed"), "{}", out);
@@ -69,22 +58,21 @@ fn native_required_fails_the_test_whose_native_build_is_skipped() {
 }
 
 #[test]
-fn native_required_keeps_passing_tests_that_build_natively() {
+fn tests_that_build_natively_still_pass() {
     let t = Tmp::new_raw("test_both_strict_ok", MIXED);
-    let o = run(&["test", "--both", "--native-required", "t.add"], &t.0);
+    let o = run(&["test", "--both", "t.add"], &t.0);
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(0), "下ろせるテストは通る: {}", out);
     assert!(out.contains("test t.add.test_add ... ok"), "{}", out);
-    assert!(!out.contains("native build required"), "{}", out);
 }
 
 #[test]
-fn native_required_needs_both() {
+fn native_required_was_removed() {
     let t = Tmp::new_raw("test_both_strict_needs", MIXED);
-    let o = run(&["test", "--native-required"], &t.0);
+    let o = run(&["test", "--both", "--native-required"], &t.0);
     let err = text(&o.stderr);
     assert_eq!(o.status.code(), Some(2), "{}", err);
-    assert!(err.contains("needs `--both`"), "{}", err);
+    assert!(err.contains("E9040") && err.contains("--native-required") && err.contains("was removed"), "{}", err);
 }
 
 #[test]

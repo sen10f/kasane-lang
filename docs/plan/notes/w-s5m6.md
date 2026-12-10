@@ -44,3 +44,8 @@
 - known-limitations (日英): 「下ろせない形は `ksn build` / `ksn test --both` で E9040 になる (インタプリタ同梱の実行体への退避は無い)。」と、バンドルの項の削除。`--allow-bundle`・`--native-required` の記述を消す (docs/known-limitations.md・docs/en/known-limitations.md・ALPHA.md・docs/en/cheatsheet.md・docs/design/設計_信頼の変換.md・設計_改修計画.md・docs/plan/実装計画.d/{test-both-strict,stage1bc-steps}.md・apps/csvtool/README.md・selfhost/README.md に言及あり)。
 - engine-matrix.md: 「ネイティブに下ろせない場合の退避先 (バンドル)」の列・行を「E9040」に。設計_VM一本化.md: M6 を済みに、バンドルが VM 同梱になる案は不要 (差し替えず捨てた)。
 - 設計_VM一本化の「Windows の VM」: 診断にしていない (実行時 Unsupported のまま)。
+
+## 検証の結果
+
+- cargo check (`--release`・`--release --no-default-features --bins`) 通過。
+- fast (dev-fast, jobs 4): 1560 通過・7 失敗。うち ui_parity は lock の E9048 (環境)。残り 6 (kir_native_float_fmt・tast_side・test_both_strict) は直して個別に再実行して通過。直した後の fast 全体の再実行はしていない。kir_native・cache_incremental・packages・tooling なども個別に回し、E9048 の 4 件 (`two_package_example...`・`kvapp_test_both...`・`llvm_builds_of_real_packages...`・`ui_parity`) 以外は通過。slow tier は未実施。

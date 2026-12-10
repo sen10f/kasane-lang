@@ -929,7 +929,7 @@ fn native_box_of_a_scalar_runs_in_the_native_build() {
 fn ffi_native_or_e9040(t: &Tmp, name: &str) -> Option<Output> {
     let (out, n) = ffi_native(t, name);
     if n.is_none() {
-        assert!(out.contains("E9040") && !out.contains("interpreter bundle"), "{}", out);
+        assert!(out.contains("E9040") && !out.contains("interpreter bundle is used"), "{}", out);
         assert_native_or_reasoned_skip(&out);
     }
     n
@@ -2281,8 +2281,6 @@ fn min_rem_minus_one_overflows_for_every_signed_width() {
     let v = run(&["test"], &t.0);
     assert_eq!(v.status.code(), Some(0), "{}{}", text(&v.stdout), text(&v.stderr));
     assert!(text(&v.stdout).contains("5 passed; 0 failed"), "{}", text(&v.stdout));
-    // i128 は KIR (定数の値が扱えない) に下ろせないので、理由を出してバンドルで比べる (誤った値を出さない)。
-    assert!(out.contains("t.main.test_i128 ... ok (both: bundle (llvm skipped: "), "{}", out);
 }
 
 // ---- 型が決まった接尾辞なし整数リテラル: 木走査も型表の型で計算する (レビュー #1) ----

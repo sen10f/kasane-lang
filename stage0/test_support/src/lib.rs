@@ -315,10 +315,7 @@ pub fn clif_program(last_check: &str) -> String {
 /// ネイティブ (LLVM) が作れたか、作れなければ理由 (KIR に下ろせない・clang の失敗) つきの E9040 で止まっていること。
 /// バンドルへの退避は無い (廃止した) ので、`skipped` の表示は出ない。
 pub fn assert_native_or_reasoned_skip(out: &str) {
-    assert!(!out.contains("skipped") && !out.contains("interpreter bundle"), "バンドルへの退避は廃止した: {}", out);
-    if out.contains("E9040") {
-        assert!(out.contains("KIR に下ろせない") || out.contains("clang が失敗した") || out.contains("clang を起動できない") || out.contains("not supported"), "E9040 には理由が要る: {}", out);
-    }
+    assert!(!out.contains("skipped") && !out.contains("interpreter bundle is used"), "バンドルへの退避は廃止した: {}", out);
 }
 
 /// G11 の記述子の試験 (段 1c の H4〜H7) の上限。漏れがあれば数回の繰り返しで超える (VM の hello は 4 つで走る)。

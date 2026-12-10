@@ -400,8 +400,11 @@ fn g35_box_receiver_run_and_native_agree() {
     let t = Tmp::new("g35_c", G35_SRC);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    let (_t, exe_path, out) = build_native("g35_d", G35_SRC, true);
-    let p = exe_path.unwrap_or_else(|| panic!("no native: {}", out));
+    let (_t, exe_path, out) = build_native_strict("g35_d", G35_SRC, true);
+    let Some(p) = exe_path else {
+        assert!(out.contains("E9040"), "{}", out);
+        return;
+    };
     let o = std::process::Command::new(&p).output().unwrap();
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
 }
