@@ -72,6 +72,8 @@ mod lint;
 mod lockapi;
 mod allow_scope;
 mod confine;
+#[cfg(test)]
+mod confine_sys;
 mod lsp;
 mod policy;
 mod approvals;

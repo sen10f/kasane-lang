@@ -10,6 +10,7 @@ pub mod depth;
 pub mod dom;
 pub mod kir;
 pub mod kir_axioms;
+pub mod kir_intrinsics;
 pub mod lowered;
 pub mod memstats;
 pub mod ptrwidth;
