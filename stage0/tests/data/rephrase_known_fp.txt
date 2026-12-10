@@ -82,6 +82,10 @@ fp id ok_spawn_move_linear#0
 fp id ok_spawn_move_linear#2
 fp id ok_spawn_move_linear#4
 fp id ok_spawn_move_linear#5
+fp id ok_spawn_send_captures#0
+fp id ok_spawn_static_const#0
+fp id ok_spawn_static_fn_result#0
+fp id ok_spawn_static_literal#0
 fp id ok_try_after_consume#1
 fp id param_borrowed#2
 fp id param_destructured#0
@@ -118,8 +122,3 @@ fp match2iflet generic_linear_consumed#0
 fp match2iflet linear_ok_is_shape_test#0
 fp match2iflet linear_ok_method_on_bound#0
 fp match2iflet ok_match_option#0
-fp match2iflet ok_spawn_send_captures#0
-fp match2iflet ok_spawn_static_const#0
-fp match2iflet ok_spawn_static_fn_result#0
-fp match2iflet ok_spawn_static_literal#0
-fp match2iflet static_str_merge_ok#1
