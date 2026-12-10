@@ -1,8 +1,6 @@
 {
-  "skip": 1,
-  "reasons": [
-    "型 (Array(Prim(\"u32\"), Some(3)), Array(Prim(\"u8\"), Some(4)), Array(Named(\"t.P\", [], Rgs([], [])), Some(2)), Array(Named(\"Option\", [Prim(\"u32\")], Rgs([], [])), None), Array(Named(\"Option\", [Prim(\"u32\")], Rgs([], [])), Some(2)), Array(Prim(\"u8\"), Some(2)), t.Pair<u32, u8>, Result<u32, u8>) は段階 1 の対象外"
-  ],
+  "skip": 0,
+  "reasons": [],
   "ref_skip": 3,
   "ref_timeout": 3
 }

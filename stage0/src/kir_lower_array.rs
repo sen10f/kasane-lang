@@ -176,20 +176,7 @@ impl<'a> Lw<'a> {
 
     /// 配列の長さ N の V (整数リテラル・const パラメータ名・整数リテラルで初期化した定数名 `t.N`) の値。
     pub(super) fn const_len(&self, len: &V) -> Option<u128> {
-        let name = match len {
-            V::N(s) => return s.replace('_', "").parse().ok(),
-            V::L(xs) if xs.len() == 2 && crate::check::st(&xs[0]) == "cname" => crate::check::st(&xs[1]),
-            _ => return None,
-        };
-        // const パラメータ (`[x; M]`): いま下ろしている単相インスタンスの束縛 (`ConstScope`)。
-        if let Some(n) = crate::types::array_len(len) {
-            return Some(n);
-        }
-        let init = self.p.defs.iter().find(|d| d.kw == "const" && d.name == name)?.init.as_ref()?;
-        if crate::check::nname(init) == "Lit" && crate::check::st(&nf(init)[0]) == "int" {
-            return super::parse_int(&nf(init)[1]).and_then(|v| u128::try_from(v).ok());
-        }
-        None
+        crate::types::array_len(len)
     }
 
     /// `[e; N]` の値 (`{ptr, len}`)。N は整数リテラル、要素 `e` はスカラー (整数・浮動小数・bool・ptr)。
