@@ -697,7 +697,14 @@ fn retype(m: &Module, f: &mut Func, one_of: &dyn Fn(&Module, Ty) -> Option<u32>)
                             Some(Area::Elems { .. }) if (zero.contains(off) && !elem_use.contains(&i.dst)) || (users.get(&i.dst) == Some(&1) && keeps.get(&i.dst) == Some(&Ty::Ptr(*k))) => Some(Ty::Ptr(*k)),
                             Some(Area::Elems { elem, .. } | Area::Fixed { elem, .. }) => one_of(m, *elem).map(Ty::Ptr),
                             // 固定の配置の欄の番地 (定数の位置)。
-                            Some(Area::Rec { fields, .. }) => consts.get(off).and_then(|o| fields.iter().find(|(fo, ft)| *fo as i128 == *o && *ft != Ty::Ptr(0))).and_then(|(_, ft)| one_of(m, *ft)).map(Ty::Ptr),
+                            Some(Area::Rec { fields, .. }) => consts.get(off).and_then(|o| fields.iter().find(|(fo, ft)| *fo as i128 == *o && *ft != Ty::Ptr(0))).and_then(|(_, ft)| match ft {
+                                // 欄が配列なら、先頭の番地は同じ要素・個数の固定長の列。
+                                Ty::Agg(ai) if matches!(m.aggs[*ai as usize].kind, AggKind::Array(..)) => {
+                                    let AggKind::Array(e, n) = m.aggs[*ai as usize].kind else { return None };
+                                    m.areas.iter().position(|a| *a == Area::Fixed { elem: e, n }).map(|i| i as u32 + 1)
+                                }
+                                _ => one_of(m, *ft),
+                            }).map(Ty::Ptr),
                             _ => None,
                         },
                         _ => None,

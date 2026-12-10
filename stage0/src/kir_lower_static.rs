@@ -72,6 +72,65 @@ fn decl_ty(lw: &Lw, di: usize) -> Option<Ty> {
     coll::value_ty(lw, &src).or_else(|| lw.conv_t(&src))
 }
 
+/// 配列でない static の、場所に置く値の型 (`+16`)。配列・参照・結果型は型づけの対象外 (`None`)。
+fn value_area_ty(lw: &Lw, di: usize) -> Option<Ty> {
+    if is_array(lw, di) {
+        return None;
+    }
+    let t = decl_ty(lw, di)?;
+    let vt = ref_scalar(t).unwrap_or(t);
+    (!matches!(vt, Ty::Unit | Ty::Ref(..) | Ty::Res(..))).then_some(vt)
+}
+
+/// `ksn.static.<名前>` の戻り値の型: 値の型 1 つの区域の番地 (呼ぶ側はそのまま読み書きできる)。型づけの対象外なら型なしの `ptr`。
+pub(super) fn ret_ty(lw: &Lw, di: usize) -> Ty {
+    if is_array(lw, di) {
+        return array_rec_ty(lw, di).unwrap_or(Ty::Ptr(0));
+    }
+    match value_area_ty(lw, di) {
+        Some(vt) => Ty::Ptr(lw.aggs.borrow_mut().area(kir::Area::One(vt))),
+        None => Ty::Ptr(0),
+    }
+}
+
+/// 配列の static の場所の型 (旗の u8・値の `fat`・`+32` から並べる要素の配列を欄にした `Rec` の番地)。要素の領域の先頭は同じ要素 n 個の固定長の列。
+/// 配列の static の `ksn.static.<名前>` は、この場所の先頭 (旗の番地) を返す。
+fn array_rec_ty(lw: &Lw, di: usize) -> Option<Ty> {
+    let (el, n) = array_shape(lw, di)?;
+    let at = lw.conv_t(&from_v(&lw.p.defs[di].ret, &HashSet::new())).filter(|t| matches!(t, Ty::Agg(_)))?;
+    let fat = decl_ty(lw, di)?;
+    let size = (ELEMS + n * kir::size_of(&lw.aggs.borrow().defs, el)).div_ceil(16) * 16;
+    let mut tab = lw.aggs.borrow_mut();
+    tab.area(kir::Area::One(fat));
+    tab.area(kir::Area::One(el));
+    tab.area(kir::Area::Fixed { elem: el, n });
+    Some(Ty::Ptr(tab.area(kir::Area::Rec { size, fields: vec![(0, Ty::U8), (VAL, fat), (ELEMS, at)] })))
+}
+
+/// 配列の値 `fat` の先頭から n 個の要素 (幅 esz) を、`dst` (n 個の固定長の列) の先頭へ写す。読む側は要素ごとに `index.check k, 長さ` と `ptr.add (k * 幅)` で範囲を言う
+/// (長さは `fat` が `make(p, l)` ならその `l`、でなければ `fat` の欄の読み)。
+fn copy_elems(lw: &mut Lw, fat: VId, n: u32, esz: u32, el: Ty, dst: VId) {
+    let made_len = lw.blocks.iter().flat_map(|b| b.insts.iter()).find_map(|i| match &i.op {
+        Op::Make { variant: None, fields } if i.dst == fat && fields.len() == 2 => Some(fields[1]),
+        _ => None,
+    });
+    let len = made_len.unwrap_or_else(|| lw.emit(Ty::Usize, Op::Field { a: fat, off: 8 }));
+    let src = lw.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 });
+    for k in 0..n {
+        let i = lw.emit(Ty::Usize, Op::Const(k as i128));
+        lw.emit(Ty::Unit, Op::IndexCheck { i, len });
+        let off = if esz == 1 {
+            i
+        } else {
+            let w = lw.emit(Ty::Usize, Op::Const(esz as i128));
+            lw.emit(Ty::Usize, Op::Arith { op: kir::Aop::Mul, mode: kir::Mode::Wrap, a: i, b: w })
+        };
+        let sp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: src, off });
+        let x = load_at(lw, sp, 0, el);
+        store_at(lw, dst, k * esz, x);
+    }
+}
+
 /// スカラーへの参照の static (`static X: &u32 = &10u32`)。場所には指す先の値を置き、読みは場所の番地を参照にする (参照は大域の領域に置けない)。
 fn ref_scalar(t: Ty) -> Option<Ty> {
     match t {
@@ -81,7 +140,7 @@ fn ref_scalar(t: Ty) -> Option<Ty> {
 }
 
 /// 下ろしている `ksn.static.<名前>` の static の番号 (`static_ptr` は `p.defs` の要素で `Lw` を作る)。
-fn def_index(lw: &Lw) -> usize {
+pub(super) fn def_index(lw: &Lw) -> usize {
     lw.p.defs.iter().position(|x| std::ptr::eq(x, lw.def)).expect("static の定義は p.defs にある")
 }
 
@@ -130,7 +189,8 @@ pub(super) fn static_ptr(lw: &mut Lw, di: usize, line: usize) -> LR<VId> {
         lw.coll.extra.extend(fs);
     }
     lw.callees.insert(key.clone());
-    Ok(lw.emit(Ty::Ptr(0), Op::Call { callee: key, args: vec![] }))
+    let ret = ret_ty(lw, di);
+    Ok(lw.emit(ret, Op::Call { callee: key, args: vec![] }))
 }
 
 /// `ksn.static.<名前>` の本体の前半: 旗を見て、初期化する枝 (`cur`) と、済んだ後の合流 `done` を作る。(大域領域, done)。
@@ -159,7 +219,18 @@ pub(super) fn begin(lw: &mut Lw) -> LR<(VId, usize)> {
         _ => VAL + kir::size_of(&lw.aggs.borrow().defs, ty),
     };
     let name = format!("{}{}", kir::STATIC_FN, d.name);
-    let g = lw.emit(Ty::Ptr(0), Op::GlobalBytes { name, size: size.div_ceil(16) * 16 });
+    let size = size.div_ceil(16) * 16;
+    // 場所の配置 (旗の u8 と値) を `Rec` の区域にする: 値の欄の番地 (`+16`) が値の型 1 つの区域になり、読み書きと戻り値が型つきになる。
+    let gty = match value_area_ty(lw, di) {
+        _ if is_array(lw, di) => array_rec_ty(lw, di).unwrap_or(Ty::Ptr(0)),
+        Some(vt) => {
+            let mut tab = lw.aggs.borrow_mut();
+            tab.area(kir::Area::One(vt));
+            Ty::Ptr(tab.area(kir::Area::Rec { size, fields: vec![(0, Ty::U8), (VAL, vt)] }))
+        }
+        None => Ty::Ptr(0),
+    };
+    let g = lw.emit(gty, Op::GlobalBytes { name, size });
     let f0 = rt_call(lw, "ksn.atm.load.u8", vec![g], Ty::U8);
     let two = lw.emit(Ty::U8, Op::Const(2));
     let ready = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::U8, a: f0, b: two });
@@ -203,13 +274,9 @@ pub(super) fn finish(lw: &mut Lw, g: VId, done: usize, v: Option<VId>) -> LR<()>
         if is_array(lw, def_index(lw)) {
             let Some((el, n)) = array_shape(lw, def_index(lw)) else { return Err("static の配列の形が決まらない".into()) };
             let esz = kir::size_of(&lw.aggs.borrow().defs, el);
-            let src = lw.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
-            for k in 0..n {
-                let x = load_at(lw, src, k * esz, el);
-                store_at(lw, g, ELEMS + k * esz, x);
-            }
             let off = lw.emit(Ty::Usize, Op::Const(ELEMS as i128));
             let ep = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: g, off });
+            copy_elems(lw, v, n, esz, el, ep);
             let len = lw.emit(Ty::Usize, Op::Const(n as i128));
             let fat = lw.emit(t, Op::Make { variant: None, fields: vec![ep, len] });
             store_at(lw, g, VAL, fat);
@@ -226,8 +293,13 @@ pub(super) fn finish(lw: &mut Lw, g: VId, done: usize, v: Option<VId>) -> LR<()>
         lw.goto(done, vec![]);
     }
     lw.cur = Some(done);
-    let off = lw.emit(Ty::Usize, Op::Const(VAL as i128));
-    let p = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: g, off });
+    // 配列は場所の先頭 (旗の番地。呼ぶ側が `+16` の値と `+32` の要素の領域へ進む)、そのほかは値の番地。
+    let p = if is_array(lw, def_index(lw)) {
+        g
+    } else {
+        let off = lw.emit(Ty::Usize, Op::Const(VAL as i128));
+        lw.emit(Ty::Ptr(0), Op::PtrAdd { p: g, off })
+    };
     lw.terminate(Term::Ret(p));
     Ok(())
 }
@@ -243,8 +315,9 @@ pub(super) fn read(lw: &mut Lw, di: usize, ty: Ty, line: usize) -> LR<VId> {
         let esz = kir::size_of(&lw.aggs.borrow().defs, el);
         // 式の型 (型表) は配列の集成体だが、配列の値は `fat` (`array_lit` と同じ) で作る。
         let ty = lw.fat_of_elem(el);
-        let fat = load_at(lw, p, 0, ty);
-        let src = lw.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 });
+        // 要素の領域 (`+32` から n 個。固定長の列) から直に写す (static は書き換わらない)。
+        let off = lw.emit(Ty::Usize, Op::Const(ELEMS as i128));
+        let src = lw.emit(Ty::Ptr(0), Op::PtrAdd { p, off });
         let buf = lw.emit(Ty::Ptr(0), Op::FrameBytes { size: (n * esz).max(1) });
         for k in 0..n {
             let x = load_at(lw, src, k * esz, el);
@@ -293,15 +366,26 @@ pub(super) fn addr(lw: &mut Lw, operand: &V, want: Option<Ty>, shared: bool, lin
     };
     // 配列そのもの: 求められた形 (`&[T; N]` の ptr、`ref<fat>`、スライスの `fat`) にする。
     if rest.is_empty() && is_array(lw, di) {
+        // 場所の先頭 (`base`) から値の `fat` (`+16`) と要素の領域 (`+32`) へ進む。
+        let voff = lw.emit(Ty::Usize, Op::Const(VAL as i128));
+        let fp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off: voff });
         return Ok(Some(match want {
-            Some(Ty::Ptr(_)) => {
-                let fat = load_at(lw, base, 0, ty);
-                lw.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 })
+            Some(want_ptr @ Ty::Ptr(_)) => {
+                let eoff = lw.emit(Ty::Usize, Op::Const(ELEMS as i128));
+                lw.emit(want_ptr, Op::PtrAdd { p: base, off: eoff })
             }
-            Some(t) if t == ty => load_at(lw, base, 0, ty),
+            Some(t) if t == ty => load_at(lw, fp, 0, ty),
             Some(Ty::Ref(_, Pointee::Agg(fi))) if Ty::Agg(fi) == ty => {
-                let r = lw.emit(Ty::Ref(true, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr(0), a: base });
-                lw.ref_value(r, Pointee::Agg(fi), true)
+                let r = lw.emit(Ty::Ref(true, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr(0), a: fp });
+                let rv = lw.ref_value(r, Pointee::Agg(fi), true);
+                // 要素の領域 (固定長の列) の番地も覚える: `&t.A` をそのまま `&[T; N]` の引数・戻り値にするとき、fat を読み直さずに済む。
+                if let Some((el, n)) = array_shape(lw, di) {
+                    let k = lw.aggs.borrow_mut().area(kir::Area::Fixed { elem: el, n });
+                    let eoff = lw.emit(Ty::Usize, Op::Const(ELEMS as i128));
+                    let ep = lw.emit(Ty::Ptr(k), Op::PtrAdd { p: base, off: eoff });
+                    lw.coll.fixed_refs.insert(rv, ep);
+                }
+                rv
             }
             _ => return lw.err(line, format!("static {} の配列の参照の形は段階 1 の対象外", name)),
         }));

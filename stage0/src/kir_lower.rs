@@ -971,7 +971,7 @@ impl<'a> Lw<'a> {
         // `ksn.static.<名前>`: static の場所を (最初の 1 度だけ) 初期化して、値の番地を返す (kir_lower_static.rs)。
         let static_fn = self.inst_key.as_deref().is_some_and(|k| k.starts_with(kir::STATIC_FN));
         let ret = if static_fn {
-            Ty::Ptr(0)
+            static_lower::ret_ty(&self, static_lower::def_index(&self))
         } else if is_nil(&d.ret) || never_ret {
             Ty::Unit
         } else {
@@ -1013,6 +1013,7 @@ impl<'a> Lw<'a> {
             }
             // `&[T; N]` を返す (`&t.A`。値は `ref<fat>`、戻り値の型は要素の先頭の ptr): 引数の `coerce_args` と同じく先頭の ptr にする。
             let v = match self.vty(v) {
+                Ty::Ref(_, kir::Pointee::Agg(_)) if matches!(ret, Ty::Ptr(_)) && self.coll.fixed_refs.contains_key(&v) => self.coll.fixed_refs[&v],
                 Ty::Ref(_, kir::Pointee::Agg(ai)) if matches!(ret, Ty::Ptr(_)) && self.is_fat(Ty::Agg(ai)) => {
                     let fat = self.emit(Ty::Agg(ai), Op::Load(v));
                     self.fixed_len_check(fat, ret);
@@ -1024,7 +1025,8 @@ impl<'a> Lw<'a> {
                     self.coerce_fn(v, ret)
                 }
             };
-            if self.vty(v) != ret {
+            // ptr どうしの区域の違い (型なし ⇔ 型つき・固定長の列) は、下ろしの後の型づけが流れを直す。
+            if self.vty(v) != ret && !(matches!(self.vty(v), Ty::Ptr(_)) && matches!(ret, Ty::Ptr(_))) {
                 return Err(format!("本体の値の型が戻り値の型と合わない ({} / {})", self.name_ty_dbg(self.vty(v)), self.name_ty_dbg(ret)));
             }
             coll::drop_from(&mut self, 0);

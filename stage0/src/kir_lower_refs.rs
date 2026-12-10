@@ -331,6 +331,7 @@ impl<'a> Lw<'a> {
                     Ty::Ref(_, Pointee::Agg(agg_ai)) if super::agg::is_vec_name(&self.agg_def(agg_ai).name) => {
                         self.emit(Ty::Ptr(0), Op::Bitcast { src: self.vty(v), a: v })
                     }
+                    Ty::Ref(_, Pointee::Agg(_)) if self.coll.fixed_refs.contains_key(&v) => self.coll.fixed_refs[&v],
                     Ty::Ref(_, Pointee::Agg(agg_ai)) => {
                         let fat_val = self.emit(Ty::Agg(agg_ai), Op::Load(v));
                         self.fixed_len_check(fat_val, pt);

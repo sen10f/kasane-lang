@@ -109,6 +109,8 @@ pub(crate) struct CollCx {
     /// 固定長配列への参照のスロット → 要素数 N (`&[T; N]` / `&mut [T; N]` のパラメータと、
     /// アドレスを取られた配列の局所変数)。長さは型から分かるので定数として扱う。
     pub(crate) arr_len: BTreeMap<usize, u32>,
+    /// 配列の static への参照の値 (`&t.A`) → その要素の領域 (固定長の列の番地)。`&[T; N]` の引数・戻り値にそのまま渡すとき、fat を読み直さずに済む。
+    pub(crate) fixed_refs: std::collections::HashMap<VId, VId>,
     /// 要素がまた配列のスライス・配列のスロット (要素は `fat` で並ぶ。`&str` の要素と区別する)。
     pub(crate) nested_arr: std::collections::BTreeSet<usize>,
     /// 文の終わりに寿命が尽きる一時値のヘッダ (借用検査の注釈 `scope.end` 用。設計_KIR.md 24 章)。

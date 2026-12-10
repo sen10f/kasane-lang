@@ -675,10 +675,15 @@ fn region_bytes(c: &Ctx, v: VId) -> Option<u64> {
         Op::Const(0) => Some(0),
         _ => None,
     };
+    let at_off = |p: VId, off: VId| direct(p)?.checked_sub(u64::try_from(c.const_of(off)?).ok()?);
     match &c.defs.get(&v)?.2.op {
-        Op::Bitcast { a, .. } => direct(*a),
+        // 領域の中の定数の位置 (残りの大きさ) を読み替えただけのものも同じ番地。
+        Op::Bitcast { a, .. } => match &c.defs.get(a)?.2.op {
+            Op::PtrAdd { p, off } => at_off(*p, *off),
+            _ => direct(*a),
+        },
         // 領域の中の定数の位置 (残りの大きさ)。
-        Op::PtrAdd { p, off } => direct(*p)?.checked_sub(u64::try_from(c.const_of(*off)?).ok()?),
+        Op::PtrAdd { p, off } => at_off(*p, *off),
         _ => direct(v),
     }
 }
@@ -922,6 +927,10 @@ fn index_of(c: &Ctx, off: VId, size: i128) -> Result<VId, String> {
 
 /// `v` が入れ物 h の長さの欄 (位置 `len_at`) から読んだ値か。
 fn is_len_of(c: &Ctx, v: VId, h: VId, len_at: u32, is_mem: bool) -> bool {
+    // 組 `make(ptr, 長さ)` の長さの欄は、組を作ったときの長さの値そのもの (`field (make(p, l)), +8` は `l`)。
+    if !is_mem && len_at == 8 && matches!(c.defs.get(&h).map(|d| &d.2.op), Some(Op::Make { variant: None, fields }) if fields.len() == 2 && fields[1] == v) {
+        return true;
+    }
     match c.defs.get(&v).map(|d| (&d.2.op, d.2.ty)) {
         Some((Op::MemLoad { p: h2, off: o }, Ty::Usize)) => is_mem && *h2 == h && *o == len_at,
         Some((Op::Field { a: h2, off: o }, Ty::Usize)) => !is_mem && *h2 == h && *o == len_at,
@@ -937,6 +946,8 @@ fn elem_ptradd(c: &Ctx, at: (usize, usize), dst: VId, a: u32, r: u32, p: VId, of
         let Some(o) = c.const_of(off).and_then(|o| u32::try_from(o).ok()) else { return Err("固定の配置の番地への ptr.add の位置が定数でない".into()) };
         return match (fields.iter().find(|(fo, _)| *fo == o), c.area(r)?) {
             (Some((_, ft)), Area::One(t)) if t == ft => Ok(()),
+            // 欄が配列 `[elem; n]` (集成体) なら、その先頭の番地は同じ要素・同じ個数の固定長の列。
+            (Some((_, Ty::Agg(ai))), Area::Fixed { elem, n }) if matches!(c.m.aggs.get(*ai as usize).map(|d| &d.kind), Some(AggKind::Array(et, m)) if et == elem && m == n) => Ok(()),
             _ => Err(format!("固定の配置 (区域 {}) の +{} に区域 {} の欄がない", a, o, r)),
         };
     }
@@ -1088,6 +1099,31 @@ mod tests {
 
     // fat = {ptr#1 (u8 の列), usize}。
     const FAT: &str = "agg#0 struct fat size=16 align=8 {ptr:ptr#1@0 len:usize@8}\narea#1 elems u8 8\narea#2 one u8\n";
+
+    #[test]
+    fn elems_to_fixed_needs_a_dominating_length_fact() {
+        // 要素の列 (fat の ptr の欄) → 固定長の列 (u8 4 個): 同じ fat の長さについて index.check 3 < len が支配するときだけ通る。
+        let ar = format!("{}area#3 fixed u8 4\n", FAT);
+        let with = |k: u32, check: bool| {
+            format!(
+                "  b0(%0: agg#0):\n    %1: ptr#1 = field %0, +0\n    %2: usize = const.usize {}\n    %3: usize = field %0, +8\n{}    %5: ptr#3 = bitcast.ptr#3.ptr#1 %1\n    %6: unit = const.unit ()\n    ret %6\n",
+                k,
+                if check { "    %4: unit = index.check %2, %3\n" } else { "" }
+            )
+        };
+        let m = module(&ar, &with(3, true));
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0), "{:?}", check(&m, &m.funcs[0]));
+        assert!(verify_module(&m).is_empty(), "{:?}", verify_module(&m));
+        // 確かめが無い・足りない (2 < len は 3 個しか言わない) と通らない。
+        for (k, c) in [(3, false), (2, true)] {
+            let m = module(&ar, &with(k, c));
+            assert!(check(&m, &m.funcs[0]).is_err(), "k={} check={}", k, c);
+        }
+        // 別の fat の長さでは通らない。
+        let other = "  b0(%0: agg#0, %7: agg#0):\n    %1: ptr#1 = field %0, +0\n    %2: usize = const.usize 3\n    %3: usize = field %7, +8\n    %4: unit = index.check %2, %3\n    %5: ptr#3 = bitcast.ptr#3.ptr#1 %1\n    %6: unit = const.unit ()\n    ret %6\n";
+        let m = module(&ar, other);
+        assert!(check(&m, &m.funcs[0]).is_err());
+    }
 
     #[test]
     fn slice_pair_needs_evidence() {

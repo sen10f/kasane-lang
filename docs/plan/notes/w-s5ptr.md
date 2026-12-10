@@ -416,3 +416,26 @@ DENY_UNTYPED_IN_USER は false のまま (0 に届かない)。上の表の形�
 ### 検証 (その 8)
 
 cargo check 3 通り・`-p ksn-verify` の単体 108・`tests/kverify_lines.py` (8600 行)・`spec/tools/check_all.py` は通った。
+
+## その 9 (配列の値の写し・`&[T;N]` の引数・static/const の配列)
+
+### 選んだ案 ((a)(d))
+
+「下ろしが配列の型が保つ長さ N の確かめ (`index.check N-1, len`。定数 N が保つので失敗しない) を置き、検算器はそれを支配する事実として読む」案を主にし、検算器には狭い規則だけを足した。
+- 要素の列 → `[T; N]` への参照・要素の列 → 固定長の列の bitcast は、同じ長さの値に対する `len >= N` の確かめが支配するときだけ通す (`elems_to_fixed`・`len_covers`。`make(p, 定数)` の定数が N 以上ならそれも証拠)。固定長の列 → `[T; m]` (m <= n) も通す。単体試験 `elems_to_fixed_needs_a_dominating_length_fact` を足した。
+- `&[T;N]` の引数 (スカラー要素・定数 N) は `ptr#Fixed` の型にし、呼ぶ側が `fixed_len_check` を置いて渡す。`fixed_to_elems` の条件は緩めていない。
+- 理由: 検算器側の規則だけ (入口の長さを仮定する案) は、呼び出し元ごとの長さを知らないので健全にならない。下ろしの確かめは既存の事実の読み (index.check) に乗るので検算器の追加が小さい。
+- static/const の配列: 初期化済みの領域 (`GlobalBytes`) を宣言の型から `Rec` / `Fixed` にし、`&t.A` の値には要素の領域の番地 (`fixed_refs`) を覚えて `&[T;N]` の引数・戻り値にそのまま渡す (fat を読み直した長さの確かめは `panics never` で E9072 になるため)。
+
+### K14・G1 の文面案 (spec は未変更)
+
+- K14: 「型なしの Ptr の命令は、利用者の関数 (origin != rt かつ full_power でない) に置けない。要素の列から固定長の列・`[T;N]` への参照への変換は、同じ長さの値に対する `len >= N` の確かめが支配する場合に限る。」
+- G1: 同じ趣旨 (配列の長さは型から来る定数で、確かめは失敗しない)。
+
+### 計測 (その 9)
+
+DENY=true の fast 全体: 失敗 54 → 29 試験・26 → 17 バイナリ (配列・static の形が解消)。DENY_UNTYPED_IN_USER は 0 に届かないので false のまま。
+
+### 残り
+
+closures の環境 (`$pc`・`$pk`・`$pd`)・Buf を使う利用者のジェネリクス (raw_buf・gaps5/6)・HashMap iter の組・`Box<String>`・FFI trampoline・kir_indirect_call (vec に fn 値を入れる形で `t.main` に型なしが 2 個)・静的な `&str` の配列 (`static_str_array_agrees`)・入れ子の配列。
