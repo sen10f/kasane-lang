@@ -916,9 +916,9 @@ impl<'a> Lw<'a> {
         if let Some(x) = coll::value_ty(self, &t) {
             return Ok(x);
         }
-        match self.conv_t(&t) {
-            Some(x) => Ok(x),
-            None => self.err(nline(e), format!("型 {} は段階 1 の対象外", show(&t))),
+        match self.conv_t_why(&t) {
+            Ok(x) => Ok(x),
+            Err(why) => self.err(nline(e), format!("型 {} は段階 1 の対象外 ({})", show(&t), why)),
         }
     }
 

@@ -7022,6 +7022,23 @@ thread_local! {
     static CONST_ARGS: std::cell::RefCell<HashMap<String, u128>> = std::cell::RefCell::new(HashMap::new());
 }
 
+thread_local! {
+    /// 整数リテラルで初期化した定数 (`const t.N: usize = 2usize`) の FQN → 値。`Program` へ定義を足すとき更新する。
+    /// 配列の長さを定数名で書いた型 (`[T; t.N]`) の長さを、検査器と下ろしの両方がここから引く (読み方はここ 1 か所)。
+    static ITEM_CONSTS: std::cell::RefCell<HashMap<String, u128>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// 定数 `name` の初期化式 `init` が整数リテラルならその値を `ITEM_CONSTS` に載せる (そうでなければ前の値を消す)。
+pub(crate) fn note_item_const(name: &str, init: Option<&V>) {
+    let val = init
+        .filter(|e| nname(e) == "Lit" && st(&nf(e)[0]) == "int")
+        .and_then(|e| array_len(&nf(e)[1]));
+    ITEM_CONSTS.with(|c| match val {
+        Some(v) => drop(c.borrow_mut().insert(name.to_string(), v)),
+        None => drop(c.borrow_mut().remove(name)),
+    });
+}
+
 /// `ConstScope::new(m)` の間、`array_len` は const パラメータ名を `m` で引く。落とすと元に戻す (入れ子にできる)。
 pub(crate) struct ConstScope(HashMap<String, u128>);
 
@@ -7045,7 +7062,8 @@ pub(crate) fn array_len(len: &V) -> Option<u128> {
     // const パラメータ名 (`[u8; M]`): 単相インスタンスを下ろしている間だけ、束縛された値を返す (`ConstScope`)。
     if let V::L(xs) = len {
         if xs.len() == 2 && st(&xs[0]) == "cname" {
-            return CONST_ARGS.with(|c| c.borrow().get(&st(&xs[1])).copied());
+            let n = st(&xs[1]);
+            return CONST_ARGS.with(|c| c.borrow().get(&n).copied()).or_else(|| ITEM_CONSTS.with(|c| c.borrow().get(&n).copied()));
         }
     }
     let V::N(text) = len else { return None };

@@ -385,7 +385,7 @@ impl AggTab {
             // 固定長配列 `[T; N]` (N は定数): 要素を隙間なく並べた集成体 (`layout c` の欄・`extern` の構造体の中身など)。
             Src::Array(elem, Some(n)) => {
                 let et = self.lower_ty(p, file, elem)?;
-                if !(et.is_int() || et.is_float() || et.is_ptr() || matches!(et, Ty::Bool | Ty::Agg(_))) || self.owns_heap(et) {
+                if !(et.is_int() || et.is_float() || et.is_ptr() || matches!(et, Ty::Bool | Ty::Agg(_) | Ty::Opt(_))) || self.owns_heap(et) {
                     return Err(format!("{} は未対応 (配列の要素は所有物を持たない値だけ)", show(t)));
                 }
                 let n = u32::try_from(*n).map_err(|_| format!("{} は長すぎる", show(t)))?;
@@ -1143,6 +1143,8 @@ impl<'a> Lw<'a> {
                 Ty::Ref(_, Pointee::Agg(i)) if fd.ty == Ty::Agg(i) => self.emit(fd.ty, Op::Load(v)),
                 _ => v,
             };
+            // 局所の配列 (`{ptr, len}`) の欄は、配列の集成体 `[T; N]` の値へ読み替える (本体の戻り値と同じ)。
+            let v = self.fat_to_array(v, fd.ty);
             super::coll::tmp_hold(self, v);
             if self.vty(v) != fd.ty {
                 return self.err(line, format!("タプルの要素の型が違う ({} / {})", crate::kir::fmt_ty(self.vty(v)), crate::kir::fmt_ty(fd.ty)));
