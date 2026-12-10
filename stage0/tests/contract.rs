@@ -248,6 +248,103 @@ fn provable_obligations_pass_and_run_on_vm_and_native() {
     assert!(all.contains("1 passed") && all.contains("bundle fallback 0") && !all.contains("falling back") && !all.contains("E9072"), "{}", all);
 }
 
+/// `&[T]` の引数の `len()` の項 (`pre v.len() >= 1`・`pre i < v.len()`) も、支配する条件・自分の `pre` から示せる。
+/// 長さは胖い参照の値 (検算器では `field v, +8`) で書き換わらないので、K12 が同じ引数の値の比較として確かめ直す。
+const LEN_PROVEN: &str = "\
+fn t.first(v: &[u8], i: usize) -> usize uses [] panics never pub
+  pre v.len() >= 1
+    i
+end t.first
+
+fn t.get(v: &[u8], i: usize) -> u8 uses [] panics never pub
+  pre i < v.len()
+    0u8
+end t.get
+
+fn t.call(v: &[u8]) -> usize uses [] panics never pub
+    if v.len() >= 1usize {
+        return t.first(v, 0usize)
+    }
+    0usize
+end t.call
+
+fn t.safe(v: &[u8], i: usize) -> u8 uses [] panics never pub
+    if i < v.len() {
+        return t.get(v, i)
+    }
+    0u8
+end t.safe
+
+fn t.chain(v: &[u8], i: usize) -> u8 uses [] panics never pub
+  pre i < v.len()
+    t.get(v, i)
+end t.chain
+
+fn t.bound(v: &[u8]) -> usize uses [] panics never pub
+  pre v.len() > 2
+  post result < v.len()
+    if v.len() > 1usize {
+        return 0usize
+    }
+    0usize
+end t.bound
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main
+
+test t.safe.test_len
+    core.check.eq(t.call(&[1u8, 2u8]), 0usize)
+    core.check.eq(t.call(&[0u8; 0]), 0usize)
+    core.check.eq(t.safe(&[1u8, 2u8], 1usize), 0u8)
+    core.check.eq(t.safe(&[1u8, 2u8], 2usize), 0u8)
+    core.check.eq(t.chain(&[1u8, 2u8], 1usize), 0u8)
+end t.safe.test_len
+";
+
+#[test]
+fn slice_len_terms_are_proven_and_run_on_vm_and_native() {
+    let t = Tmp::new_strict("contract_len_proven", LEN_PROVEN);
+    let c = run(&["check", "--json"], &t.0);
+    assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
+    let o = run(&["test", "--both"], &t.0);
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(o.status.code(), Some(0), "{}", all);
+    assert!(all.contains("1 passed") && all.contains("bundle fallback 0") && !all.contains("falling back") && !all.contains("E9072"), "{}", all);
+    // 最適化したネイティブの組み立てでも検算器 (K12) が通る。
+    let b = run(&["build", "--release"], &t.0);
+    assert_eq!(b.status.code(), Some(0), "{}{}", text(&b.stdout), text(&b.stderr));
+}
+
+/// `len()` の項で示せない形 (条件の不足・書き換わりうる列・入口の値でない引数・別の引数の長さ・事実の持ち出し) は E4043 のまま。
+#[test]
+fn unprovable_len_forms_keep_their_codes() {
+    let head = "\
+fn t.get(v: &[u8], i: usize) -> u8 uses [] panics never pub
+  pre i < v.len()
+    0u8
+end t.get
+
+fn t.first(v: &[u8]) -> usize uses [] panics never pub
+  pre v.len() >= 1
+    0usize
+end t.first
+
+";
+    let cases = [
+        ("le", "fn t.a(v: &[u8], i: usize) -> u8 uses [] panics never pub\n    if i <= v.len() {\n        return t.get(v, i)\n    }\n    0u8\nend t.a\n"),
+        ("other_slice", "fn t.a(v: &[u8], w: &[u8], i: usize) -> u8 uses [] panics never pub\n    if i < w.len() {\n        return t.get(v, i)\n    }\n    0u8\nend t.a\n"),
+        ("reassigned", "fn t.a(v: &[u8], w: &[u8]) -> usize uses [] panics never pub\n    let mut u = v\n    if u.len() >= 1usize {\n        u = w\n        return t.first(u)\n    }\n    0usize\nend t.a\n"),
+        ("vec", "fn t.a(v: &Vec<u8>) -> usize uses [] panics never pub\n    if v.len() >= 1usize {\n        return t.first(v)\n    }\n    0usize\nend t.a\n"),
+        ("carry", "fn t.g(v: &[u8]) -> usize uses [] panics never pub\n    t.first(v)\nend t.g\n"),
+        ("shadow", "fn t.a(v: &[u8], w: &[u8]) -> usize uses [] panics never pub\n  pre v.len() >= 1\n    let v = w\n    t.first(v)\nend t.a\n"),
+    ];
+    for (name, body) in cases {
+        let out = diag(&format!("contract_len_{name}"), &format!("{head}{body}\n{MAIN}"));
+        assert!(out.contains("E4043"), "{name}: {out}");
+    }
+}
+
 /// 前段が示せない形は今の符号で止まる: 関係の足りない条件・引数の入れ替え・条件の後の代入・別の関数への事実の持ち出し・post の偽。
 #[test]
 fn unprovable_forms_keep_their_codes() {

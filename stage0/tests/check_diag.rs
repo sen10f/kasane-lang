@@ -360,7 +360,7 @@ fn gap_redundant_lifetime() {
 
 #[test]
 fn gap_recursive_type_needs_drop() {
-    let f = "enum t.List pub\n    Cons(u8, &'static t.List)\n    Nil\nend t.List\n\n";
+    let f = "enum t.List pub\n    Cons {\n        head: u8\n        tail: &'static t.List\n    }\n    Nil\nend t.List\n\n";
     must_fail("gap_rec", &main_wrap(f, ""));
 }
 

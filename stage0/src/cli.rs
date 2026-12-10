@@ -6971,7 +6971,22 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
             // 下ろせない・clang が無いなどなら、理由を出してインタプリタ同梱のバンドルだけにする。
             let t_cc = std::time::Instant::now();
             let confine = confine_target(tgt).then(|| crate::confine::render(&confine_plan(&l, false)));
-            let r = build_llvm(&prog, &user, e, &exe, release, Tgt { ir: tgt, clang: if explicit { tgt } else { None } }, &nat_args, confine.as_deref(), cert_job.as_mut());
+            // 段 5: `[trusted]` の依存ごとに、その依存だけを下ろした KIR (信頼の表の hash の一覧の元)。下ろせなければ `None` (全関数が格下げ)。
+            let alone: Vec<(&Package, Option<crate::kir::Module>)> = if cert_job.is_none() {
+                vec![]
+            } else {
+                let names = crate::policy::trusted(&l.pkg, &l.deps);
+                l.deps
+                    .iter()
+                    .filter(|dp| names.contains_key(&dp.name))
+                    .map(|dp| {
+                        let files: std::collections::HashSet<&str> = dp.sources.iter().map(|s| s.path.as_str()).collect();
+                        let idx: Vec<usize> = (0..prog.defs.len()).filter(|&i| files.contains(prog.defs[i].file.as_str())).collect();
+                        (dp, Some(crate::kir_lower::lower_user_lazy(&prog, &idx).module))
+                    })
+                    .collect()
+            };
+            let r = build_llvm(&prog, &user, e, &exe, release, Tgt { ir: tgt, clang: if explicit { tgt } else { None } }, &nat_args, confine.as_deref(), cert_job.as_mut(), &alone);
             if std::env::var_os("KSN_TIME").is_some() {
                 eprintln!("KSN_TIME compile_llvm_total={:.2} [ms]", t_cc.elapsed().as_secs_f64() * 1e3);
             }
@@ -7051,8 +7066,12 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
 
 /// `ksn build --backend llvm`: 入口の関数から届く関数すべてを KIR に下ろし、LLVM IR を作って clang で実行ファイルにする (設計_KIR.md 12.3)。
 /// 下ろせない関数が 1 つでもあれば、理由を `Err` で返す (呼び出し側が既定の経路へ退避する)。
-fn build_llvm(prog: &Program, user: &[usize], entry: &str, exe: &Path, release: bool, tg: Tgt, nat: &[String], confine: Option<&str>, cert: Option<&mut CertJob>) -> Result<(), String> {
-    let lo = crate::kir_lower::lower_program(prog, user, Some(entry));
+fn build_llvm(prog: &Program, user: &[usize], entry: &str, exe: &Path, release: bool, tg: Tgt, nat: &[String], confine: Option<&str>, cert: Option<&mut CertJob>, alone: &[(&Package, Option<crate::kir::Module>)]) -> Result<(), String> {
+    let mut lo = crate::kir_lower::lower_program(prog, user, Some(entry));
+    if !alone.is_empty() {
+        let rows: Vec<(&Package, Option<&crate::kir::Module>)> = alone.iter().map(|(p, m)| (*p, m.as_ref())).collect();
+        crate::lockapi::attach_trust(&mut lo.module, &rows);
+    }
     match llvm_exe(lo, entry, exe, release, tg, nat, confine, cert) {
         Ok(()) => Ok(()),
         Err(BuildFail::Unsupported(unsupported)) => Err(format_reasons(prog, &unsupported, entry, if release { Some(20) } else { None })),

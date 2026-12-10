@@ -129,7 +129,7 @@ fn kir_tuple_eq_matches_tree_walker() {
 fn kir_array_literal_of_aggregates_matches_tree_walker() {
     // 所有物を持たない集成体 (列挙型・構造体) の配列リテラルを `for` で回す。木走査と値が一致し (`--run` / `--native`)、
     // 要素が `String` のときは、移動と解放を伴うので理由付きで止める。
-    let src = "type t.P derive [Clone] pub\n    x: i32\nend t.P\n\nenum t.Shape derive [Clone] pub\n    Circle(i32)\n    Rect(i32, i32)\n    Unit\nend t.Shape\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics may\n    core.check.eq(t.shapes(), 30i32)\n    core.check.eq(t.pts(), 7i32)\n    Ok(())\nend t.main\n\nfn t.pts() -> i32 uses [] panics never\n    let a = t.P {\n        x: 3i32\n    }\n    let b = t.P {\n        x: 4i32\n    }\n    let mut sum = core.num.Wrapping.new(0i32)\n    for p in [a, b] {\n        sum = sum + core.num.Wrapping.new(p.x)\n    }\n    sum.get()\nend t.pts\n\nfn t.shapes() -> i32 uses [] panics never\n    let a = t.Shape.Circle(3i32)\n    let b = t.Shape.Rect(4i32, 6i32)\n    let c = t.Shape.Unit\n    let mut sum = 0i32\n    for s in [a, b, c] {\n        sum = (core.num.Wrapping.new(sum) + core.num.Wrapping.new(match s {\n            t.Shape.Circle(r) => (core.num.Wrapping.new(r) * core.num.Wrapping.new(2i32)).get()\n            t.Shape.Rect(w, h) => (core.num.Wrapping.new(w) * core.num.Wrapping.new(h)).get()\n            t.Shape.Unit => 0i32\n        })).get()\n    }\n    sum\nend t.shapes\n";
+    let src = "type t.P derive [Clone] pub\n    x: i32\nend t.P\n\nenum t.Shape derive [Clone] pub\n    Circle(i32)\n    Rect {\n        w: i32\n        h: i32\n    }\n    Unit\nend t.Shape\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics may\n    core.check.eq(t.shapes(), 30i32)\n    core.check.eq(t.pts(), 7i32)\n    Ok(())\nend t.main\n\nfn t.pts() -> i32 uses [] panics never\n    let a = t.P {\n        x: 3i32\n    }\n    let b = t.P {\n        x: 4i32\n    }\n    let mut sum = core.num.Wrapping.new(0i32)\n    for p in [a, b] {\n        sum = sum + core.num.Wrapping.new(p.x)\n    }\n    sum.get()\nend t.pts\n\nfn t.shapes() -> i32 uses [] panics never\n    let a = t.Shape.Circle(3i32)\n    let b = t.Shape.Rect {\n        w: 4i32\n        h: 6i32\n    }\n    let c = t.Shape.Unit\n    let mut sum = 0i32\n    for s in [a, b, c] {\n        sum = (core.num.Wrapping.new(sum) + core.num.Wrapping.new(match s {\n            t.Shape.Circle(r) => (core.num.Wrapping.new(r) * core.num.Wrapping.new(2i32)).get()\n            t.Shape.Rect { w: w, h: h } => (core.num.Wrapping.new(w) * core.num.Wrapping.new(h)).get()\n            t.Shape.Unit => 0i32\n        })).get()\n    }\n    sum\nend t.shapes\n";
     let t = Tmp::new("kir_arr_agg", src);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0), "tree-walker\n{}", text(&o.stderr));
@@ -593,27 +593,35 @@ end t.Pt
 
 enum t.Sh
     Circle(i64)
-    Rect(i64, i64)
-    Tag(bool, i64)
+    Rect {
+        w: i64
+        h: i64
+    }
+    Tag {
+        on: bool
+        n: i64
+    }
     Empty
 end t.Sh
 
 fn t.area(s: t.Sh) -> i64 uses [] panics never
     match s {
         t.Sh.Circle(r) => (core.num.Wrapping.new(r) * core.num.Wrapping.new(3i64)).get()
-        t.Sh.Rect(w, h) => (core.num.Wrapping.new(w) * core.num.Wrapping.new(h)).get()
-        t.Sh.Tag(b, n) => if b {
-            n
-        } else {
-            0i64
+        t.Sh.Rect { w: w, h: h } => (core.num.Wrapping.new(w) * core.num.Wrapping.new(h)).get()
+        t.Sh.Tag { on: b, n: n } => {
+            if b {
+                n
+            } else {
+                0i64
+            }
         }
         t.Sh.Empty => 0i64
     }
 end t.area
 
 fn t.area_of(c: i64) -> i64 uses [] panics never
-    let v35 = core.num.Wrapping.new(t.area(t.Sh.Rect(c, 2i64)))
-    (v35 + core.num.Wrapping.new(t.area(t.Sh.Tag(true, c)))).get()
+    let v35 = core.num.Wrapping.new(t.area(t.Sh.Rect { w: c, h: 2i64 }))
+    (v35 + core.num.Wrapping.new(t.area(t.Sh.Tag { on: true, n: c }))).get()
 end t.area_of
 
 fn t.arm(s: t.Sh) -> i64 uses [] panics never
@@ -624,10 +632,10 @@ fn t.arm(s: t.Sh) -> i64 uses [] panics never
             sh = t.Sh.Empty
             cur = r
         }
-        t.Sh.Rect(_, _) => {
+        t.Sh.Rect { w: _, h: _ } => {
             cur = 2i64
         }
-        t.Sh.Tag(_, _) => {
+        t.Sh.Tag { on: _, n: _ } => {
             cur = 3i64
         }
         t.Sh.Empty => {
@@ -636,8 +644,8 @@ fn t.arm(s: t.Sh) -> i64 uses [] panics never
     }
     match sh {
         t.Sh.Circle(_) => cur
-        t.Sh.Rect(_, _) => cur
-        t.Sh.Tag(_, _) => cur
+        t.Sh.Rect { w: _, h: _ } => cur
+        t.Sh.Tag { on: _, n: _ } => cur
         t.Sh.Empty => (core.num.Wrapping.new(cur) + core.num.Wrapping.new(100i64)).get()
     }
 end t.arm
@@ -659,9 +667,9 @@ end t.first
 
 fn t.main() -> Result<(), std.io.Error> uses [] panics may
     core.check.eq(t.area(t.Sh.Circle(4i64)), 12i64)
-    core.check.eq(t.area(t.Sh.Rect(3i64, 5i64)), 15i64)
-    core.check.eq(t.area(t.Sh.Tag(true, 9i64)), 9i64)
-    core.check.eq(t.area(t.Sh.Tag(false, 9i64)), 0i64)
+    core.check.eq(t.area(t.Sh.Rect { w: 3i64, h: 5i64 }), 15i64)
+    core.check.eq(t.area(t.Sh.Tag { on: true, n: 9i64 }), 9i64)
+    core.check.eq(t.area(t.Sh.Tag { on: false, n: 9i64 }), 0i64)
     core.check.eq(t.area(t.Sh.Empty), 0i64)
     core.check.eq(t.box_n(t.mk_box(1i32, 2i32, true)), 15i64)
     core.check.eq(t.px(t.mk_box(1i32, 2i32, true)), 1002i32)
@@ -669,7 +677,7 @@ fn t.main() -> Result<(), std.io.Error> uses [] panics may
     core.check.eq(t.area(t.pick(t.Sh.Circle(6i64))), 36i64)
     core.check.eq(t.walk(4i32), 604i32)
     core.check.eq(t.arm(t.Sh.Circle(8i64)), 108i64)
-    core.check.eq(t.arm(t.Sh.Rect(8i64, 1i64)), 2i64)
+    core.check.eq(t.arm(t.Sh.Rect { w: 8i64, h: 1i64 }), 2i64)
     core.check.eq(t.tup(9i32), 9i32)
     core.check.eq(t.area_of(4i64), 12i64)
     core.check.eq(t.run_arm(8i64), 108i64)
@@ -701,9 +709,9 @@ end t.pair
 
 fn t.pick(s: t.Sh) -> t.Sh uses [] panics never
     match s {
-        t.Sh.Circle(r) => t.Sh.Rect(r, r)
-        t.Sh.Rect(w, h) => t.Sh.Rect(w, h)
-        t.Sh.Tag(b, n) => t.Sh.Tag(b, n)
+        t.Sh.Circle(r) => t.Sh.Rect { w: r, h: r }
+        t.Sh.Rect { w: w, h: h } => t.Sh.Rect { w: w, h: h }
+        t.Sh.Tag { on: b, n: n } => t.Sh.Tag { on: b, n: n }
         t.Sh.Empty => t.Sh.Empty
     }
 end t.pick
@@ -718,7 +726,7 @@ fn t.run_arm(c: i64) -> i64 uses [] panics never
 end t.run_arm
 
 fn t.run_arm2(c: i64) -> i64 uses [] panics never
-    t.arm(t.Sh.Rect(c, 1i64))
+    t.arm(t.Sh.Rect { w: c, h: 1i64 })
 end t.run_arm2
 
 fn t.run_box(a: i32, b: i32) -> i64 uses [] panics never
@@ -738,7 +746,7 @@ fn t.run_px(a: i32, b: i32) -> i32 uses [] panics never
 end t.run_px
 
 fn t.run_tag(b: bool, c: i64) -> i64 uses [] panics never
-    t.area(t.Sh.Tag(b, c))
+    t.area(t.Sh.Tag { on: b, n: c })
 end t.run_tag
 
 fn t.tup(a: i32) -> i32 uses [] panics never

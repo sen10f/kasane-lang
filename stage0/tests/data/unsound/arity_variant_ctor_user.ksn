@@ -1,9 +1,9 @@
 enum t.E pub
-    A(i32, i32)
+    A(i32)
     B
 end t.E
 
 fn t.main() -> () uses [] panics never
-    let c = t.E.A(1i32)
+    let c = t.E.A(1i32, 2i32)
     core.mem.drop(c)
 end t.main

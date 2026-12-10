@@ -536,3 +536,30 @@ end t.main
 "#);
     assert_eq!(out.trim(), "2557");
 }
+
+/// const のパラメータを持つ関数の単相化 (`t.fill[const M]`): 明示の `::<2>` で長さが決まり、配列の戻り値を局所の配列として読める。
+#[test]
+fn native_g5_const_param_fill() {
+    let out = check("g5_const_fill", r#"fn t.fill[const M: usize](x: u8) -> [u8; M] uses [] panics never
+    [x; M]
+end t.fill
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics never
+    let f = t.fill::<2>(9u8)
+    let g: [u8; 4] = t.fill::<4>(5u8)
+    let mut w = core.num.Wrapping.new(0u32)
+    for v in f {
+        w = w + core.num.Wrapping.new(u32.from_u8(v))
+    }
+    for v in g {
+        w = w + core.num.Wrapping.new(u32.from_u8(v))
+    }
+    let s = w.get()
+    let mut o = alloc.string.String.new(std.alloc.SYSTEM)
+    core.mem.drop(alloc.fmt.write(&mut o, &s))
+    std.io.print_line(o.as_str())?
+    Ok(())
+end t.main
+"#);
+    assert_eq!(out.trim(), "38");
+}

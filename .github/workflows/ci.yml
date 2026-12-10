@@ -33,3 +33,27 @@ jobs:
           workspaces: stage0
       - name: フル検証
         run: python3 tests/run_tests.py
+
+  # 再現の CI (段 5・F8、信頼の変換 4.4): ksn 自身を 2 つの作業ツリー・2 つの環境 (パス・TZ・LANG・USER・SOURCE_DATE_EPOCH・並列数) で作ってバイト一致を見る。
+  # 手動起動のみ (gh workflow run ci)。DDC (多様な二重コンパイル) はしていない。rustc・LLVM・lld・libc は 2 本で同じ。
+  repro:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: 依存
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc clang python3 curl libzstd-dev zlib1g-dev lsb-release wget software-properties-common gnupg
+          wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
+          sudo bash /tmp/llvm.sh 20
+          sudo apt-get install -y --no-install-recommends llvm-20-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - name: ksn の再現 (2 本とも同じ target-dir で順に作る。ディスクを抑える)
+        run: python3 tests/repro_check.py ksn --repo . --rev HEAD --target-dir "$RUNNER_TEMP/repro-target" --keep "$RUNNER_TEMP/repro-keep"
+      - name: 不一致の実行体を残す
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repro-ksn
+          path: ${{ runner.temp }}/repro-keep
