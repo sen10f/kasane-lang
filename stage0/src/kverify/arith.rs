@@ -377,7 +377,8 @@ pub fn unproven(m: &Module, f: &Func) -> Vec<String> {
             }
             let Op::Arith { op: op @ (Aop::Add | Aop::Sub), mode: Mode::Trap, a, b: rhs } = &i.op else { continue };
             let facts = cx.facts_at(bi);
-            if !proven(i.ty, *op == Aop::Add, *a, *rhs, &cx.consts, &facts) {
+            // 事実は `&[T]` の引数の `field v, +8` を仮の値番号にそろえてあるので、被演算子も同じくそろえる。
+            if !proven(i.ty, *op == Aop::Add, cx.cn(*a), cx.cn(*rhs), &cx.consts, &facts) {
                 bad.push(format!("{}: b{} の %{} ({} trap) に溢れないことの証拠がない", f.key, bi, i.dst, op.name()));
             }
         }
@@ -512,7 +513,12 @@ impl Cx<'_> {
 
     /// `l cc r` が `facts` から言えるか。値どうしは `x - y` の区間 (同じ値なら 0)、片方が定数なら値の区間 (型の範囲と事実) で決める。
     fn term_holds(&self, cc: Cc, l: Lin, r: Lin, facts: &[Fact]) -> bool {
-        match (l, r) {
+        // 事実の側は `field v, +8` を仮の値番号にそろえてあるので、義務の側の値も同じくそろえる。
+        let cl = |t: Lin| match t {
+            Lin::N(x, a) => Lin::N(self.cn(x), a),
+            c => c,
+        };
+        match (cl(l), cl(r)) {
             (Lin::C(a), Lin::C(b)) => cc_holds(cc, Some(a), Some(a), b),
             (Lin::N(x, a), Lin::N(y, b)) => {
                 let Some(t) = self.int_ty(x).filter(|t| self.int_ty(y) == Some(*t)) else { return false };
@@ -541,6 +547,7 @@ impl Cx<'_> {
 
     /// `x cc d` が言えるか: `x` の型の範囲と、`x` を定数と比べる事実から作る区間 (と `x != d` の事実)。
     fn var_holds(&self, cc: Cc, x: VId, d: i128, facts: &[Fact]) -> bool {
+        let x = self.cn(x);
         let Some(t) = self.int_ty(x) else { return false };
         let (mut lo, mut hi) = (Some(t.min()), Some(t.max()));
         for f in facts.iter().filter(|f| f.ty == t) {
