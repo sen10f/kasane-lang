@@ -431,11 +431,11 @@ fn build_elem(name: &str, sp: &Spec) -> (Func, BTreeSet<String>) {
         Kind::Send => build_send(name, sp),
         Kind::BoxNew => {
             // 確保して中身を書き、型つきの番地 (`ptr#One(T)`) で返す。確保したばかりの記憶に値 1 つを書く (欄はすべて書かれる)。
-            let Ty::Agg(i) = sp.elem else { unreachable!("typable_box_elem は集成体だけ") };
+            let pt = Pointee::of(sp.elem).expect("typable_box_elem は参照できる型だけ");
             let mut h = H::new(&[sp.elem]);
             let n = h.us(sp.stride);
             let p = h.b.emit(Ty::Ptr(0), Op::HeapAlloc(n));
-            let r = h.b.emit(Ty::Ref(true, Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr(0), a: p });
+            let r = h.b.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: p });
             h.b.emit(Ty::Unit, Op::Store { ptr: r, val: 0 });
             let q = h.b.emit(sp.pty, Op::Bitcast { src: Ty::Ptr(0), a: p });
             let bx = h.b.emit(sp.rty, Op::Make { variant: None, fields: vec![q] });
