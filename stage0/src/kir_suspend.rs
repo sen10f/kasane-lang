@@ -423,6 +423,9 @@ pub struct Parts {
     pub poll: Func,
     pub resume: Func,
     pub pending: Func,
+    /// 枠の結果を読んで枠を解放する補助 `<鍵>.fin(枠) -> 結果` と、待ちの枠を置く補助 `<鍵>.park(枠) -> 結果` (枠の読み書きは利用者の関数に置かない)。
+    pub fin: Func,
+    pub park: Func,
     /// デバッグ情報の引き継ぎ用: 変換で足した値 → それを作らせた元の値 (中断点の呼び出し)。
     pub alias: Vec<(VId, VId)>,
     /// `poll` の各ブロックが辺の外から受け取る値の改名 (元の値番号 → そのブロック内の値番号)。
@@ -737,7 +740,29 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
         b2.push(Inst { dst: g.fresh(Ty::Unit), ty: Ty::Unit, op: Op::MemStore { ty: Ty::U32, p: gb2, off: 8, v: one } });
         Ok(vec![Block { params: vec![(fpd, Ty::Ptr(0))], insts: b1, term: Term::Ret(res) }, Block { params: vec![(fpp, Ty::Ptr(0))], insts: b2, term: Term::Ret(res2) }])
     };
-    let blocks_after = fin(&mut g, ret).map_err(err)?;
+    let fin_blocks = fin(&mut g, ret).map_err(err)?;
+    let mk_aux = |name: &str, blk: &Block| Func {
+        fqn: format!("{}.{}", f.fqn, name),
+        key: format!("{}.{}", f.key, name),
+        uses: uses.clone(),
+        may_panic: f.may_panic,
+        stack: None,
+        ret,
+        link: None,
+        origin: kir::Origin::Rt, full_power: false,
+        blocks: vec![blk.clone()],
+    };
+    let (fin_fn, park_fn) = (mk_aux("fin", &fin_blocks[0]), mk_aux("park", &fin_blocks[1]));
+    // 呼び側の 2 つのブロック (1 = 結果を読んで解放、2 = 待ちの枠を置く) は補助を呼ぶだけ。
+    let blocks_after: Vec<Block> = [(&fin_fn, "fin"), (&park_fn, "park")]
+        .iter()
+        .map(|(_, name)| {
+            let fp = g.fresh(Ty::Ptr(0));
+            let r = g.fresh(ret);
+            let call = Inst { dst: r, ty: ret, op: Op::Call { callee: format!("{}.{}", f.key, name), args: vec![fp] } };
+            Block { params: vec![(fp, Ty::Ptr(0))], insts: vec![call], term: Term::Ret(r) }
+        })
+        .collect();
     let wrapper = {
         let params = f.params().to_vec();
         let mut b0 = vec![];
@@ -799,7 +824,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
             blocks: vec![Block { params: vec![], insts: ins, term: Term::Ret(r) }],
         }
     };
-    Ok(Parts { wrapper, new: new_fn, poll: poll_fn, resume: resume_fn, pending: pending_fn, alias, rn, norig })
+    Ok(Parts { wrapper, new: new_fn, poll: poll_fn, resume: resume_fn, pending: pending_fn, fin: fin_fn, park: park_fn, alias, rn, norig })
 }
 
 /// `subjects` (鍵と、タスクの番号) を枠の形にする。`tasks` の順 (番号) は `DISPATCH` の表 (`exec_funcs`) と合わせる。
@@ -857,6 +882,8 @@ pub fn transform(m: &mut Module, tasks: &[String]) -> Vec<(String, String)> {
                     out.push(p.wrapper);
                     out.push(p.resume);
                     out.push(p.pending);
+                    out.push(p.fin);
+                    out.push(p.park);
                 } else {
                     out.push(f);
                 }
@@ -991,11 +1018,17 @@ fn t.main key=t.main uses=[suspend] panics=may stack=- ret=u32
     %2: u32 = const.u32 0
     %3: unit = call ksn.task.run(%2, %1)
     %4: usize = const.usize 0
-    %5: ptr = call ksn.task.fp(%4)
-    %6: u32 = mem.load.u32 %5 +8
-    %7: unit = call ksn.task.finish()
-    ret %6
+    %5: u32 = call ksn.task.res.u32(%4)
+    %6: unit = call ksn.task.finish()
+    ret %5
 end t.main
+
+fn ksn.task.res.u32 key=ksn.task.res.u32 uses=[] panics=never stack=- ret=u32 origin=rt
+  b0(%0: usize):
+    %1: ptr = call ksn.task.fp(%0)
+    %2: u32 = mem.load.u32 %1 +8
+    ret %2
+end ksn.task.res.u32
 ";
 
     fn module_of(src: &str, tasks: &[(u32, &str)]) -> Module {

@@ -9,21 +9,21 @@ mod common;
 use common::*;
 
 const SRC: &str = "fn t.count(s: &str, b: u8) -> u32 uses [] panics never
-    let mut n = 0u32
+    let mut n = core.num.Wrapping.new(0u32)
     for c in s.as_bytes().iter() {
         if *c == b {
-            n = n.wrapping_add(1u32)
+            n = n + core.num.Wrapping.new(1u32)
         }
     }
-    n
+    n.get()
 end t.count
 
 fn t.sum(xs: &[i32]) -> i32 uses [] panics never
-    let mut n = 0i32
+    let mut n = core.num.Wrapping.new(0i32)
     for x in xs.iter() {
-        n = n.wrapping_add(*x)
+        n = n + core.num.Wrapping.new(*x)
     }
-    n
+    n.get()
 end t.sum
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may

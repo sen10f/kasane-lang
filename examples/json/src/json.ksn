@@ -352,6 +352,7 @@ fn json.write(doc: &json.Doc, src: &[u8], node: usize, out: &mut std.string.Stri
         None => Err(json.Error.Eof)
         Some(json.Node.Null) => json.put(out, "null")
         Some(json.Node.Bool(true)) => json.put(out, "true")
+        Some(json.Node.Bool(false)) => json.put(out, "false")
         Some(json.Node.Number {
             start: a
             stop: b
@@ -402,7 +403,6 @@ fn json.write(doc: &json.Doc, src: &[u8], node: usize, out: &mut std.string.Stri
             out.push('}')?
             Ok(())
         }
-        Some(json.Node.Bool(false)) => json.put(out, "false")
     }
 end json.write
 

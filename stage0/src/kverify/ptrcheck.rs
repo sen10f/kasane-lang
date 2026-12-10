@@ -78,6 +78,17 @@ pub fn check_areas(m: &Module) -> Vec<String> {
             }
         }
     }
+    // 大域の領域: 同じ名前は同じ大きさ (大きさを信じて範囲・区域を言うため。実行系は名前ごとに 1 つだけ確保する)。
+    let mut gsz: HashMap<&str, u32> = HashMap::new();
+    for f in &m.funcs {
+        for i in f.blocks.iter().flat_map(|b| b.insts.iter()) {
+            if let Op::GlobalBytes { name, size } = &i.op {
+                if *gsz.entry(name.as_str()).or_insert(*size) != *size {
+                    out.push(format!("global.bytes {}: 大きさが関数によって違う ({} と {})", name, gsz[name.as_str()], size));
+                }
+            }
+        }
+    }
     out
 }
 
@@ -632,13 +643,15 @@ pub fn payload_types(m: &Module, f: &Func) -> Vec<(VId, Ty)> {
 fn region_bytes(c: &Ctx, v: VId) -> Option<u64> {
     let direct = |v: VId| match &c.defs.get(&v)?.2.op {
         Op::StaticBytes(b) => Some(b.len() as u64),
-        Op::FrameBytes { size } => Some(*size as u64),
+        Op::FrameBytes { size } | Op::GlobalBytes { size, .. } => Some(*size as u64),
         // null (要素が 0 個の空の列)。
         Op::Const(0) => Some(0),
         _ => None,
     };
     match &c.defs.get(&v)?.2.op {
         Op::Bitcast { a, .. } => direct(*a),
+        // 領域の中の定数の位置 (残りの大きさ)。
+        Op::PtrAdd { p, off } => direct(*p)?.checked_sub(u64::try_from(c.const_of(*off)?).ok()?),
         _ => direct(v),
     }
 }

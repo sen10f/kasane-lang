@@ -891,7 +891,17 @@ impl<'a> Lw<'a> {
             self.coll.pat_srcs.clear();
             let (bb, _) = self.new_block(&[]);
             if i + 1 == n {
-                self.goto(bb, vec![]);
+                // 最後の腕は網羅性に頼って判定しない (定数でない判定は、偽の辺を到達しない先へ向ける。検算器が腕の並びによらず
+                // 列挙型のペイロードの番地に tag の事実を言えるようにする。定数の判定 (`_` など) は従来どおり)。
+                let is_const = self.blocks.iter().any(|b| b.insts.iter().any(|x| x.dst == c && matches!(x.op, Op::Const(_))));
+                if is_const {
+                    self.goto(bb, vec![]);
+                } else {
+                    let (nb, _) = self.new_block(&[]);
+                    self.branch(c, (bb, vec![]), (nb, vec![]));
+                    self.cur = Some(nb);
+                    self.terminate(Term::Unreachable);
+                }
             } else {
                 let (nb, _) = self.new_block(&[]);
                 self.branch(c, (bb, vec![]), (nb, vec![]));

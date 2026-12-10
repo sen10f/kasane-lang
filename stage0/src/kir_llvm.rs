@@ -4049,7 +4049,9 @@ mod tests {
 
     #[test]
     fn emission_is_deterministic_and_has_the_entry() {
-        let m = crate::kir::parse_module(crate::kir::MEM_TEXT).expect("parse");
+        let mut m = crate::kir::parse_module(crate::kir::MEM_TEXT).expect("parse");
+        // 型なしの番地の命令を試す手書きの KIR (下ろしの出力ではない): 全権の印を付けて検算を通す。
+        m.funcs.iter_mut().for_each(|f| f.full_power = true);
         let a = emit(&m, "t.mem").expect("emit");
         let b = emit(&m, "t.mem").expect("emit");
         assert_eq!(a, b);

@@ -10,7 +10,7 @@
 use super::coll::{self, Kind};
 use super::{Lw, LR};
 use crate::check::{items, nf, nlineno as nline};
-use crate::kir::{Aop, Cc, Mode, Op, Pay, Pointee, Ty, VId};
+use crate::kir::{Aop, Block, Cc, Func, Mode, Op, Pay, Pointee, Term, Ty, VId};
 use crate::parser::V;
 use crate::types::Ty as Src;
 
@@ -24,6 +24,48 @@ fn arith(lw: &mut Lw, op: Aop, a: VId, b: VId) -> VId {
 
 fn cmp(lw: &mut Lw, cc: Cc, a: VId, b: VId) -> VId {
     lw.emit(Ty::Bool, Op::Cmp { cc, ty: Ty::Usize, a, b })
+}
+
+/// 型の名前を鍵に使える文字だけにする。
+fn tag(t: Ty) -> String {
+    crate::kir::fmt_ty(t).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
+}
+
+/// 補助の関数 `key` (origin = rt。`uses`・`may_panic` は呼び元の関数と同じ) を、まだなければ子の `Lw` で `body` から作り、`args` で呼ぶ。
+/// 見出しの記憶 (`mem.load` / `mem.store` / `ptr.add`) の読み書きは利用者の関数に置かず、補助の中にだけ置く (スレッドの `ksn.thr.fill.*` と同じ)。
+fn aux_call(lw: &mut Lw, key: String, args: &[VId], ret: Ty, body: impl FnOnce(&mut Lw, &[VId]) -> LR<Option<VId>>) -> LR<Option<VId>> {
+    if !lw.coll.extra.iter().any(|(f, _)| f.key == key) {
+        let mut child = Lw::new(lw.p, lw.tys, lw.aggs, lw.def);
+        child.subst = lw.subst.clone();
+        child.mono_done = lw.mono_done.clone();
+        child.mono_shared = lw.mono_shared.clone();
+        child.ret = ret;
+        let ptys: Vec<Ty> = args.iter().map(|a| lw.vty(*a)).collect();
+        let (_, pv) = child.new_block(&ptys);
+        child.cur = Some(0);
+        if let Some(v) = body(&mut child, &pv)? {
+            child.terminate(Term::Ret(v));
+        }
+        child.flush_allocas();
+        let mut blocks: Vec<Block> = child.blocks.into_iter().map(|b| Block { params: b.params, insts: b.insts, term: b.term.unwrap_or(Term::Unreachable) }).collect();
+        coll::finish(&mut blocks, std::mem::take(&mut child.coll.allocas));
+        let func = Func {
+            fqn: key.clone(),
+            key: key.clone(),
+            uses: lw.def.uses.clone(),
+            may_panic: lw.def.panics.as_deref() != Some("never"),
+            stack: None,
+            ret,
+            link: None,
+            origin: crate::kir::Origin::Rt,
+            full_power: false,
+            blocks,
+        };
+        lw.coll.extra.extend(std::mem::take(&mut child.coll.extra));
+        lw.coll.extra.push((func, child.callees));
+    }
+    lw.callees.insert(key.clone());
+    Ok(Some(lw.emit(ret, Op::Call { callee: key, args: args.to_vec() })))
 }
 
 /// `idx` 番目の要素のバイト位置 (`idx * sz`)。
@@ -209,6 +251,10 @@ fn push_within_cap(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args: &
     if lw.vty(x) != elem {
         return lw.err(line, "push_within_cap の引数の型が要素の型と違う");
     }
+    aux_call(lw, format!("ksn.buf.push.{}", tag(elem)), &[h, x], rt, move |lw, p| push_core(lw, elem, sz, rt, p[0], p[1]))
+}
+
+fn push_core(lw: &mut Lw, elem: Ty, sz: u32, rt: Ty, h: VId, x: VId) -> LR<Option<VId>> {
     let len = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
     let cap = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 16 });
     let room = cmp(lw, Cc::Lt, len, cap);
@@ -244,6 +290,10 @@ fn insert_within_cap(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args:
     if lw.vty(i) != Ty::Usize || lw.vty(x) != elem {
         return lw.err(line, "insert_within_cap の引数の型が違う");
     }
+    aux_call(lw, format!("ksn.buf.insert.{}", tag(elem)), &[h, i, x], rt, move |lw, p| insert_core(lw, elem, sz, rt, p[0], p[1], p[2]))
+}
+
+fn insert_core(lw: &mut Lw, elem: Ty, sz: u32, rt: Ty, h: VId, i: VId, x: VId) -> LR<Option<VId>> {
     let len = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
     let cap = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 16 });
     let in_range = cmp(lw, Cc::Le, i, len);
@@ -301,6 +351,10 @@ fn swap_remove(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args: &[V])
     if lw.vty(i) != Ty::Usize {
         return lw.err(line, "swap_remove の添字が usize でない");
     }
+    aux_call(lw, format!("ksn.buf.swap_remove.{}", tag(elem)), &[h, i], opt, move |lw, p| swap_remove_core(lw, elem, sz, opt, p[0], p[1]))
+}
+
+fn swap_remove_core(lw: &mut Lw, elem: Ty, sz: u32, opt: Ty, h: VId, i: VId) -> LR<Option<VId>> {
     let len = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
     let inb = cmp(lw, Cc::Lt, i, len);
     let (yes, _) = lw.new_block(&[]);
@@ -335,6 +389,10 @@ fn truncate(lw: &mut Lw, line: usize, kind: &Kind, h: VId, args: &[V]) -> LR<Opt
     if lw.vty(n) != Ty::Usize {
         return lw.err(line, "truncate の長さが usize でない");
     }
+    aux_call(lw, format!("ksn.buf.truncate.{}", tag(elem)), &[h, n], Ty::Unit, move |lw, p| truncate_core(lw, elem, sz, p[0], p[1]))
+}
+
+fn truncate_core(lw: &mut Lw, elem: Ty, sz: u32, h: VId, n: VId) -> LR<Option<VId>> {
     let len = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
     let shrink = cmp(lw, Cc::Lt, n, len);
     let (yes, _) = lw.new_block(&[]);
@@ -377,6 +435,10 @@ fn grow(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args: &[V]) -> LR<
     if lw.vty(n) != Ty::Usize {
         return lw.err(line, "grow の容量が usize でない");
     }
+    aux_call(lw, format!("ksn.buf.grow.{}", tag(_elem)), &[h, n], rt, move |lw, p| grow_core(lw, sz, rt, p[0], p[1]))
+}
+
+fn grow_core(lw: &mut Lw, sz: u32, rt: Ty, h: VId, n: VId) -> LR<Option<VId>> {
     let cap = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 16 });
     let bigger = cmp(lw, Cc::Gt, n, cap);
     let (yes, _) = lw.new_block(&[]);
@@ -412,6 +474,10 @@ fn append_str(lw: &mut Lw, e: &V, line: usize, h: VId, args: &[V]) -> LR<Option<
     if lw.vty(text) != lw.fat_ty() {
         return lw.err(line, "append_str_within_cap の引数が &str でない");
     }
+    aux_call(lw, "ksn.buf.append_str".to_string(), &[h, text], rt, move |lw, p| append_str_core(lw, rt, p[0], p[1]))
+}
+
+fn append_str_core(lw: &mut Lw, rt: Ty, h: VId, text: VId) -> LR<Option<VId>> {
     let src = lw.emit(Ty::Ptr(0), Op::Field { a: text, off: 0 });
     let tlen = lw.emit(Ty::Usize, Op::Field { a: text, off: 8 });
     let len = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });

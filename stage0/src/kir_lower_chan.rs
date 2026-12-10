@@ -78,7 +78,7 @@ enum Kind {
     Send,
     Recv,
     Slot,
-    /// `ksn.box.new.<T>(v) -> ptr#One(T)` (`Box.new`)。`rty` は箱の ptr の欄の型、`stride` は中身の大きさ。
+    /// `ksn.box.new.<T>(v) -> box<T>` (`Box.new`)。`rty` は箱の型 (集成体 `{ptr#One(T)}`。値で返すので、ptr で返すと実行器の漏れの検査が戻り値の根に数えない)、`stride` は中身の大きさ。
     BoxNew,
 }
 
@@ -87,6 +87,8 @@ struct Spec {
     kind: Kind,
     elem: Ty,
     rty: Ty,
+    /// `BoxNew` の箱の ptr の欄の型 (`ptr#One(T)`)。それ以外は使わない。
+    pty: Ty,
     stride: i128,
 }
 
@@ -110,18 +112,22 @@ fn reg(lw: &mut Lw, kind: Kind, elem: Ty, rty: Ty) -> String {
     };
     let name = if kind == Kind::BoxNew { format!("ksn.box.{k}.{tag}") } else { format!("ksn.chan.{k}.{tag}") };
     let stride = stride_of(lw, elem);
-    SPECS.with(|m| m.borrow_mut().insert(name.clone(), Spec { kind, elem, rty, stride }));
+    SPECS.with(|m| m.borrow_mut().insert(name.clone(), Spec { kind, elem, rty, pty: Ty::Ptr(0), stride }));
     name
 }
 
 /// `Box.new` の補助 (中身 `elem` の箱。`pty` は箱の ptr の欄の型) を登録して名前を返す。
-pub(super) fn reg_box_new(lw: &mut Lw, elem: Ty, pty: Ty) -> String {
+pub(super) fn reg_box_new(lw: &mut Lw, elem: Ty, pty: Ty, boxty: Ty) -> String {
     let sz = match elem {
         Ty::Agg(i) => lw.aggs.borrow().defs[i as usize].size as i128,
         _ => 8,
     };
     let name = reg(lw, Kind::BoxNew, elem, pty);
-    SPECS.with(|m| m.borrow_mut().get_mut(&name).map(|s| s.stride = sz.max(1)));
+    SPECS.with(|m| m.borrow_mut().get_mut(&name).map(|s| {
+        s.stride = sz.max(1);
+        s.rty = boxty;
+        s.pty = pty;
+    }));
     name
 }
 
@@ -431,8 +437,9 @@ fn build_elem(name: &str, sp: &Spec) -> (Func, BTreeSet<String>) {
             let p = h.b.emit(Ty::Ptr(0), Op::HeapAlloc(n));
             let r = h.b.emit(Ty::Ref(true, Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr(0), a: p });
             h.b.emit(Ty::Unit, Op::Store { ptr: r, val: 0 });
-            let q = h.b.emit(sp.rty, Op::Bitcast { src: Ty::Ptr(0), a: p });
-            h.b.term(Term::Ret(q));
+            let q = h.b.emit(sp.pty, Op::Bitcast { src: Ty::Ptr(0), a: p });
+            let bx = h.b.emit(sp.rty, Op::Make { variant: None, fields: vec![q] });
+            h.b.term(Term::Ret(bx));
             h.done(name, sp.rty, &[crate::effects::ALLOC])
         }
     }

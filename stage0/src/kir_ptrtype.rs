@@ -512,7 +512,7 @@ fn type_fixed_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::
             continue;
         }
         let sz = size_of(&m.aggs, e);
-        if sz == 0 || !(e.is_int() || e.is_float() || e == Ty::Bool || matches!(e, Ty::Agg(_))) || e == Ty::I128 || e == Ty::U128 {
+        if sz == 0 || !(e.is_int() || e.is_float() || e == Ty::Bool || matches!(e, Ty::Agg(_))) {
             continue;
         }
         let n = size / sz;
