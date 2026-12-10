@@ -667,9 +667,13 @@ fn build_state_helpers(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     ok.extend(out);
 }
 
+/// 状態の補助 (`ksn.chan.send.<T>` など) を作る。呼び先の `ksn.chan.rt.*` をスレッドの補助 (`thread_lower::finish`) が数えるので、その前に呼ぶ。
+pub(super) fn pre_finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
+    build_state_helpers(ok);
+}
+
 /// 補助の関数 (`ksn.chan.grow` / `ksn.chan.free`) を、呼ばれていれば足す。
 pub(super) fn finish(ok: &mut Vec<(crate::kir::Func, std::collections::BTreeSet<String>)>) {
-    build_state_helpers(ok);
     let called = |n: &str| ok.iter().any(|(_, cs)| cs.contains(n));
     let (want_grow, want_free) = (called(GROW), called(FREE));
     // ロックと待ちの補助 (実行器では協調実行なので何もしない。ネイティブは `kir_llvm.rs` が本体に差し替える)。

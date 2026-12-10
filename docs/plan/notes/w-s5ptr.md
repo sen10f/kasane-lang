@@ -231,3 +231,11 @@ spec/guarantees.toml の G1 の `strength.stage5` は、`DENY_UNTYPED_IN_USER = 
 ### 規則表・保証台帳 (K14・G1)
 
 入れていない (rules_hash が変わり全 lock が E9048 になるため)。文面は上の「規則表・保証台帳に入れる文面」のまま。
+
+### 順序の注意 (チャネルの補助)
+
+補助の組み立て (`chan_lower::pre_finish`) は `thread_lower::finish` より前に呼ぶ。スレッドの補助 (`ksn.thr.run_one` など) は、呼び先に `ksn.chan.rt.*` が見えたときだけ作られる。補助へ出したあとは、`ksn.chan.rt.wait` を呼ぶのが補助の中だけになるので、順序を逆にすると `run_one` が無いままネイティブの下ろしが「呼び先 ksn.thr.run_one は未対応」で退避する (rt_semantics・lock_v4 の `recv` の試験で出て、直した)。
+
+### 検証 (その 5)
+
+`--tier fast --profile dev-fast` の 1 回: 1582 passed、失敗は lock_v4・rt_semantics (上の順序の不具合。直して再実行して通った)・ui_parity (lock 待ち。直さない)。cargo check (既定・`--no-default-features --bins`・`-p ksn-verify`)・`-p ksn-verify` の単体 100・`spec/tools/check_all.py` は通った。

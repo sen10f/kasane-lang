@@ -3085,6 +3085,7 @@ mod axiom_tests {
         cs.insert(thread_lower::JOIN.to_string());
         let caller = Func { fqn: "t.x".into(), key: "t.x".into(), uses: vec![], may_panic: false, stack: None, link: None, origin: kir::Origin::User, full_power: false, ret: Ty::Unit, blocks: vec![] };
         let mut ok = vec![(caller, cs)];
+        chan_lower::pre_finish(&mut ok);
         thread_lower::finish(&mut ok);
         sync_lower::finish(&mut ok);
         chan_lower::finish(&mut ok);
@@ -3299,6 +3300,8 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     crate::vm::tick("ll_fns");
     // スレッドの補助の関数 (`ksn.thr.*`) は、全部の入口 (クロージャ) が揃ってから作る。
     task_lower::pre_finish(&mut ok);
+    // チャネル・箱の補助 (呼び先に `ksn.chan.rt.*` を持つ) を、スレッドの補助が呼び先を数える前に作る。
+    chan_lower::pre_finish(&mut ok);
     thread_lower::finish(&mut ok);
     sync_lower::finish(&mut ok);
     chan_lower::finish(&mut ok);
