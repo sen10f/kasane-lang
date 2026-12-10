@@ -10,7 +10,7 @@ macro_rules! ix {
     };
 }
 
-pub const TABLE_HASH: &str = "ef41dcd7d9609bc775fd2041f08a05e9601a618e53ffa0c97af1e36c0b92634c";
+pub const TABLE_HASH: &str = "fbf9de510c226ec95a5fd8a634f21a801fb2ab75e6e99a5f35cf8dd94be245af";
 
 pub const INTRINSICS: &[Intrinsic] = &[
     ix!("alloc.boxed.Box.as_mut", "cfb9fb1e9781efd7", [], IPanic::Never, [0], false, []),
@@ -897,8 +897,8 @@ pub const INTRINSICS: &[Intrinsic] = &[
     ix!("std.task.yield_now", "b569118e6726c588", ["suspend"], IPanic::Never, [], false, []),
     ix!("std.thread.JoinHandle.join", "78710e679904e29a", ["state"], IPanic::Never, [], false, []),
     ix!("std.thread.sleep", "9b3f1710b65899fa", ["time.mono"], IPanic::Never, [], false, ["clock_nanosleep", "nanosleep"]),
-    ix!("std.thread.spawn", "b78ab5ee1321052f", ["E", "alloc", "thread"], IPanic::Param, [], false, ["clone", "clone3", "exit", "futex", "madvise", "mmap", "mprotect", "munmap", "rseq", "set_robust_list"]),
-    ix!("std.thread.spawn_deep", "bd1d96abb5c83a7f", ["E", "alloc", "thread"], IPanic::Param, [], false, ["clone", "clone3", "exit", "futex", "madvise", "mmap", "mprotect", "munmap", "rseq", "set_robust_list"]),
+    ix!("std.thread.spawn", "5f083385544cdb89", ["E", "alloc", "thread"], IPanic::May, [], false, ["clone", "clone3", "exit", "futex", "madvise", "mmap", "mprotect", "munmap", "rseq", "set_robust_list"]),
+    ix!("std.thread.spawn_deep", "45849bd882d685f2", ["E", "alloc", "thread"], IPanic::May, [], false, ["clone", "clone3", "exit", "futex", "madvise", "mmap", "mprotect", "munmap", "rseq", "set_robust_list"]),
     ix!("std.thread.yield_now", "37ac91af8a451fa8", [], IPanic::Never, [], false, []),
     ix!("std.time.Duration.as_nanos", "dd24835f740b5313", [], IPanic::Never, [], false, []),
     ix!("std.time.Duration.from_millis", "2b2cb9379d62e501", [], IPanic::Never, [], false, []),
