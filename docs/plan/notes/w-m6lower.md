@@ -114,3 +114,40 @@
 - `kir_native.rs` の `the_llvm_backend_runs_vecdeque_like_the_interpreter`: ネイティブの出力が VM と一致することを必須に (debug・release)。
 - まだ E9040 を期待する試験 (残る形の分): `cache_incremental.rs` の `the_llvm_backend_compiles_mutex_lock_and_guard` (局所の Mutex)、box_dyn 系、128 ビット系 (`tooling.rs` の `i128_u128_checked_and_wrapping_native`・`test_both_stops_with_e9040_when_llvm_cannot_build_128_bit_integers`・`test_both_stops_with_e9040_when_llvm_cannot_lower_a_test`・`clif_128_bit_integers_are_native_only_where_supported`、`kir_native.rs` の `test_i128`)、連鎖した `flush` の見本 (`test_both_strict`・`e9040_user_terms`)。
 - `spec/tools/check_all.py` の G8 (`cache_incremental.rs::release_build_does_not_fall_back_to_the_bundle_but_debug_does` が無い) はこの枝の前からの失敗 (w/s5m6 の書き換えで試験名が変わったのに guarantees.toml が古い。取り込み側で直す)。
+
+## 7. 第 3 次 (dev 取り込み後。7・2・1 の 3 つ)
+
+### 7.1 取り込み後の宿題
+
+- dev (a019cc8d、w/s5ptr の型つきの Ptr) の取り込み: 衝突は `kir_lower_coll.rs` (Slice / `core.slice.Iter` / `iter()` / `count()` は `fat_of_elem`・`hdr_view_of` に合わせて両方の意味を残した) と `kir_lower_strord.rs` (`cmp_fn` を `pub(super)` にして `Ty::Ptr(0)`)。バンドル廃止側が書いた `Ty::Ptr` (untyped の旧形) は `Ty::Ptr(0)` に直した (`kir_debug.rs`・`kir_lower_check.rs`・`kir_lower_str.rs`)。
+- (i) `spec/tools/check_all.py` の G8: `spec/guarantees.toml` が指す `cache_incremental.rs::release_build_does_not_fall_back_to_the_bundle_but_debug_does` は w/s5m6 が `build_stops_with_e9040_instead_of_bundling_in_debug_and_release` (デバッグ・リリースの両方で E9040) へ書き換えて名前が変わっていた。指す先を今の試験にした (保証の中身は強くなっている: 退避の廃止)。`ALL CHECKS PASSED`。
+- (ii) `tests/ksnr_roundtrip.py --strict`: 古い `.ksnr` は `spec/stdlib/alloc/collections.ksnr` の 1 本だけ (VecDeque を Kasane で書いたあと)。`--write` で作り直し、`--strict` は通る。
+- (iii) `python3 -I spec/tools/gen_intrinsics.py --check`: 通る (書き換え 0)。
+
+### 7.2 前 → 後
+
+| 形 | 前 | 後 | 下ろし方 |
+|---|---|---|---|
+| 7. 局所の `std.sync.Mutex.new` | E9040 | 下りる (debug・release とも VM と同じ出力) | `let m = std.sync.Mutex.new(v)` を、フレームの `[旗 8][値 +8 / +80][mutex +16]` (static の Mutex と同じ並び) のブロックへ値を置き `ksn.thr.minit` で初期化する **値なしの局所** (`Kind::Mutex { blk, elem, val_off }`、`kir_lower_sync.rs` の `local_mutex_let`) にした。`m.lock()` の受け手だけに使える (`local_mutex_call`: `MLOCK` → 値の場所の `&mut T`、ガードは static と同じ `register_unlock`)。局所の値は Unit なので、返す・構造体へ入れる・`&m` を渡す・スレッドへ渡す形は型が合わず下ろせず E9040 のまま = 番地はフレームの寿命の中だけで、ぶら下がらない。`Drop` (`pthread_mutex_destroy`) は要らない (フレームの領域は関数を出れば消える)。値は 64 ビット以下のスカラーか所有物を持たない構造体 |
+| 2. `Vec<Box<dyn Trait>>` | E9040 (`Vec.push の要素の型 cannot be laid out`) | 下りる (box_dyn の周回・limit・ASan とも) | 原因は 2 つだけだった: (a) `elem_src` (`kir_lower_ext.rs`) が `dynbox<Tr>` を型表の型へ戻せず、Kasane 版 `Vec.push` / `len` の単相化で要素の型が決まらなかった → `Box<dyn Tr + 'static, System>` へ戻す。(b) 単相化の鍵に `dyn Tr + 'static` の空白が入り、release の KIR のテキストが読み戻せず E9067 → 鍵の空白を `_` にした (`kir_lower_mono.rs`)。`Box<dyn>` は既に 16 バイトの集成体 `dynbox<Tr>` `{ptr, vt}` なので `Vec` の要素にそのまま置け、`self.items[i].grow()`・`for b in self.items.iter() { b.tag() }` の dyn 呼び出しと drop の補助関数 (`dyn.call.*`・`dyn.drop`) は変えていない |
+| 1. 128 ビットの `Option` / `Result` ペイロード | E9040 (`型 i128 は Option / Result のペイロードに使えない`) | 下りる (`checked_*`・`successor`・`try_from_u128`・Debug・`==`・`unwrap`・`match`・`map` など。VM と機械語が一致) | 下の 7.3 |
+
+### 7.3 128 ビットのペイロード (設計と健全性)
+
+方針: `Pay`・`Ty::Opt` / `Res` の値の表現 (64 ビットの枠 + タグ 1 ビット) は広げない。広げると kir_exec・VM・kverify の値 (i128 1 個) が 129 ビット以上を持てず全部を直すことになる。代わりに、ペイロードを 16 バイトの包み集成体 `{ v: i128 }` (`i128w`) / `{ v: u128 }` (`u128w`) (`AggTab::wide128`) にする。集成体のペイロードは既に全実行系が持てる (kir_exec・VM は「置き場の添字」、LLVM は枠 `i129`)。つまり `Option<i128>` は `Option<i128w>`。
+
+- 型: `pay_of` (`kir_lower_agg.rs`) が `i128` / `u128` を包みへ写す。`AggTab::wide_inner` が包みなら中身の型を返す。
+- 値: `Lw::emit` (`kir_lower.rs`) が `Some` / `Ok` / `Err` の前で `wide_in` (`Make` で包む)、`Payload` の後で `wide_out` (`Field` で中身) を自動で入れる。`unwrap`・`match`・`map`・`and_then` などの個々の下ろしは変更なしに 128 ビットの値として扱える。
+- 演算: `Op::Checked` は 64 ビットの枠なので使わず、`checked_wide` (`kir_lower_enum.rs`) が折り返し (`Mode::Wrap`) と比較で溢れを判定する。add/sub は符号付きなら b の符号で結果の動く向きを見る、mul は `a == 0` / 符号付きで `a == -1` を先に分けて `(a*b)/a == b`、div/rem は `b == 0` と符号付きの `MIN / -1` を先に分岐で除いてから `Mode::Trap` の除算 (検算器は div/rem の Wrap を拒む)。`successor` は `checked_wide(Add, x, 1)`。
+- 表示・比較: `kir_debug.rs` の `need` / `need_eq` に包みの腕を足した (中身を `Field` で取り出して整数の関数へ。キーは `.wide` — `.w` は LLVM が付ける補助の名前と衝突した)。
+- 変換: `u8.try_from_u128(x)` などの 128 ビット元から 64 ビット以下の宛先は `Op::Conv` が無いので、範囲内を確かめてからフレームの 16 バイトへ書いて宛先の型で読み直す (リトルエンディアン。u128 の上限は i128 の定数に入らず -1 になるので宛先の最大をそのまま使う)。
+- 健全性: 新しい命令・型は足していない。包みは通常の構造体なので、検算器 (E9042・E9072・型つきの Ptr の規則) の既存の規則を通る。Option<集成体> の読み書きは既存の `Load` / `Store` / `Some` / `Payload`。kir_exec との一致は engine_compare で確かめた。
+- 試験: `m6lower.rs::checked_128_bit_ops_agree_at_the_overflow_edges_in_vm_and_native` (符号付き・符号なしの add/sub/mul/div/rem の溢れの境界 24 通り + unwrap・match・successor) と、E9040 を期待していた `tooling.rs` (3 本)・`kir_native.rs::min_rem_*` を「VM と機械語が一致」に戻した。`kir_lower.rs` の拒否の例は `checked_abs` (128 ビットは対象外のまま) に替えた。
+
+### 7.4 まだ 128 ビットで下りない形
+
+`checked_neg` / `checked_abs` / `checked_shl` / `checked_shr` (`checked_extra` が 64 ビット以下に限る)、宛先が 128 ビットの `try_from_*` (`Result<u128, _>`)、`parse` の 128 ビット (`ParseInt` が 64 ビットまで)、Vec の要素・構造体の欄の `Option<i128>` の Display/Debug の入れ子の深い形。いずれも E9040 (理由つき) のまま。
+
+### 7.5 Mutex の残り
+
+スレッドへ `&m` を渡す形・`Arc<Mutex<T>>`・返す形は局所の値なしの設計では下りない。必要になったらヒープに置く (`Drop` で `pthread_mutex_destroy` + 解放) 設計へ広げる (見積もり: 中。`Kind::Mutex` を所有の値 (`Owned::Val`) にして `drop_value` に足す)。
