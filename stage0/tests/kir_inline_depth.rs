@@ -23,7 +23,7 @@ fn src(k: u64) -> String {
 
 /// ネイティブのビルドの組: debug (純粋域の振り分けを -O1 で)、信頼の release (振り分けなし)、
 /// `--untrusted-toolchain` の release (振り分けを -O3 で)。
-const BUILDS: [&[&str]; 3] = [&[], &["--release", "--allow-bundle"], &["--release", "--allow-bundle", "--untrusted-toolchain"]];
+const BUILDS: [&[&str]; 3] = [&[], &["--release"], &["--release", "--untrusted-toolchain"]];
 
 /// 木走査・VM・ネイティブ (`BUILDS`) で走らせ、(終了コード, 標準出力, 標準エラー) を揃えて返す。
 fn run_everywhere(name: &str, k: u64) -> (Option<i32>, String, String) {

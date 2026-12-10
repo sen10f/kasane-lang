@@ -26,7 +26,7 @@ fn threads_build(t: &Tmp, release: bool) -> PathBuf {
     let mut c = Command::new(exe());
     c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache);
     if release {
-        c.args(["--release", "--allow-bundle"]);
+        c.args(["--release"]);
     }
     let o = c.output().unwrap();
     let out = text(&o.stdout) + &text(&o.stderr);

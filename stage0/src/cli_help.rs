@@ -7,7 +7,7 @@ pub const HELP: &[(&str, &str, &str, &str)] = &[
     ("check-stdlib", "ksn check-stdlib [--json]", "Check the standard library sources.", "ksn check-stdlib"),
     ("run", "ksn run [-- <program args>...]", "Check and run the package entry (VM by default; falls back to the tree walker; --engine=tree|vm).", "ksn run -- 1 2"),
     ("test", "ksn test [--both [--untrusted-toolchain]] [--json] [--debug <FQN>] [<filter>]", "Run the package tests (--both: also compare with the native backend).", "ksn test --both"),
-    ("build", "ksn build [--release] [--allow-bundle] [--target <triple>] [--backend llvm] [--untrusted-toolchain]", "Build target/<debug|release>/<name>.native; the last line says which file was made.", "ksn build --release"),
+    ("build", "ksn build [--release] [--target <triple>] [--backend llvm] [--untrusted-toolchain]", "Build target/<debug|release>/<name>.native; the last line says which file was made.", "ksn build --release"),
     ("verify-bin", "ksn verify-bin <binary> [--cert <kasane.cert>] [--attestation <file>]", "Check that the certificate hash embedded in a trusted-build binary matches kasane.cert (by default the one at the root of the package that contains the binary, found by walking up to kasane.toml), and that the binary SHA-256 matches its attestation (<binary>.intoto.json). --rebuild is not implemented yet.", "ksn verify-bin target/release/demo"),
     ("fmt", "ksn fmt [--check]", "Rewrite sources to the one canonical format (--check: only report).", "ksn fmt"),
     ("fix", "ksn fix [--weaken]", "Apply the mechanical fixes for known diagnostics and the canonical-form rewrites (--weaken: also widen `uses` / `panics` for E4001 / E4002).", "ksn fix"),

@@ -313,19 +313,10 @@ pub fn clif_program(last_check: &str) -> String {
     .join(&nl)
 }
 
-/// ネイティブ (LLVM) が作れたか、作れなければ理由 (KIR に下ろせない・clang の失敗) とバンドルへの退避が出ていること。
-/// 以前は Cranelift が「退避なしで作れる」ことを確かめていた試験の置き換え。LLVM が対応を広げたら、
-/// 退避の許容をやめて `assert!(!out.contains("skipped"))` に戻せる。
+/// ネイティブ (LLVM) が作れたか、作れなければ理由 (KIR に下ろせない・clang の失敗) つきの E9040 で止まっていること。
+/// バンドルへの退避は無い (廃止した) ので、`skipped` の表示は出ない。
 pub fn assert_native_or_reasoned_skip(out: &str) {
-    if out.contains("skipped") {
-        assert!(
-            out.contains("native backend skipped: ")
-                && out.contains("the interpreter bundle is used")
-                && (out.contains("KIR に下ろせない") || out.contains("clang が失敗した")),
-            "退避には理由とバンドルへの退避が要る: {}",
-            out
-        );
-    }
+    assert!(!out.contains("skipped") && !out.contains("interpreter bundle is used"), "バンドルへの退避は廃止した: {}", out);
 }
 
 /// G11 の記述子の試験 (段 1c の H4〜H7) の上限。漏れがあれば数回の繰り返しで超える (VM の hello は 4 つで走る)。
@@ -365,41 +356,22 @@ pub fn no_descriptor_leak_in_vm_and_native(name: &str, src: &str, args: &[&str],
     assert_eq!(text(&o.stdout), vm, "VM とネイティブの出力が違う");
 }
 
-/// ネイティブの実行ファイル `p` があればそれ、無ければ (理由付きの退避を確かめたうえで) 同じ名前のバンドルの起動スクリプト。
-/// 判定は存在ではなく、ビルドが書く目印 `target/<kind>/.ksn-artifact` (`native` か `bundle`) で行う。
+/// ネイティブの実行ファイル `p` があるか (ビルドが成功したか)。
 pub fn artifact_is_native(p: &Path) -> bool {
-    let mark = p.parent().map(|d| d.join(".ksn-artifact"));
-    let kind = mark.and_then(|m| fs::read_to_string(m).ok()).unwrap_or_default();
-    p.exists() && kind.trim() == "native"
+    p.exists()
 }
 
 pub fn native_or_launcher(p: PathBuf, out: &str) -> PathBuf {
-    if artifact_is_native(&p) {
-        return p;
-    }
-    assert!(out.contains("skipped"), "ネイティブもバンドルの退避の表示もない: {}", out);
-    assert_native_or_reasoned_skip(out);
-    if cfg!(windows) { p.with_extension("cmd") } else { p }
+    assert!(p.exists(), "ネイティブが作れなかった (バンドルへの退避は廃止した): {}", out);
+    p
 }
 
-/// `ksn build` (既定の LLVM) で作る。ネイティブの実行ファイルが作れなければ、`ksn build` が理由を出して
-/// インタプリタ同梱のバンドルだけにする (`native backend skipped: ...; the interpreter bundle is used`)。
-/// そのときは、理由が出ていることを確かめたうえで、バンドルの起動スクリプトを返す (同じ性質をバンドルで確かめる)。
-/// ネイティブだけを確かめたい試験は `build_native_strict` を使う。
+/// `ksn build` (既定の LLVM) で作る。ネイティブの実行ファイルが作れなければ E9040 で止まる (バンドルへの退避は無い)。
+/// 作れなかったときに `None` を返したい試験は `build_native_strict` を使う (こちらは作れなければ失敗にする)。
 pub fn build_native(name: &str, src: &str, release: bool) -> (Tmp, Option<PathBuf>, String) {
     let (t, found, out) = build_native_strict(name, src, release);
-    if found.is_some() {
-        return (t, found, out);
-    }
-    assert!(
-        out.contains("native backend skipped: ") && out.contains("the interpreter bundle is used"),
-        "ネイティブが作れないときは理由とバンドルへの退避を出す: {}",
-        out
-    );
-    let kind = if release { "release" } else { "debug" };
-    let launcher = t.0.join("target").join(kind).join(if cfg!(windows) { "t.cmd" } else { "t" });
-    assert!(launcher.exists(), "バンドルの起動スクリプトがない: {}", out);
-    (t, Some(launcher), out)
+    assert!(found.is_some(), "ネイティブが作れなかった (バンドルへの退避は廃止した): {}", out);
+    (t, found, out)
 }
 
 pub fn build_native_strict(name: &str, src: &str, release: bool) -> (Tmp, Option<PathBuf>, String) {
@@ -408,7 +380,7 @@ pub fn build_native_strict(name: &str, src: &str, release: bool) -> (Tmp, Option
     let mut c = Command::new(exe());
     c.args(["build"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache);
     if release {
-        c.args(["--release", "--allow-bundle"]);
+        c.arg("--release");
     }
     let o = c.output().unwrap();
     let out = text(&o.stdout) + &text(&o.stderr);

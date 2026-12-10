@@ -14,7 +14,7 @@ fn measure(dir: &std::path::Path, tag: &str, release: bool) -> Option<(std::path
     let mut c = Command::new(exe());
     c.args(["build"]).current_dir(dir).env("KSN_CACHE_DIR", &cache).env("KSN_FRAME_SIZES_OUT", &tab).env("KSN_STACK_PEAK", "1");
     if release {
-        c.args(["--release", "--allow-bundle"]);
+        c.args(["--release"]);
     }
     let o = c.output().unwrap();
     let out = text(&o.stdout) + &text(&o.stderr);

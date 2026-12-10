@@ -393,7 +393,6 @@ fn dep_package_types_in_test_native() {
     let o = run(&["test", "--both"], &app);
     let out = text(&o.stdout) + &text(&o.stderr);
     assert!(out.contains("1 passed; 0 failed"), "test の結果: {}", out);
-    assert!(out.contains("bundle fallback 0"), "バンドル退避が残っている: {}", out);
 }
 
 /// 9. `layout c` 構造体の配列 (`[x; N]`)・`core.mem.size_of`・定数パターン・浮動小数リテラルのパターン。

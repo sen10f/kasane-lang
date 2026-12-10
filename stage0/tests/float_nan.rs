@@ -94,7 +94,7 @@ end t.main
     assert_eq!(interp.status.code(), Some(0), "{}{}", text(&interp.stdout), text(&interp.stderr));
     let want = "fabs=9221120237041090560 sqrt=9221120237041090560\n";
     assert_eq!(text(&interp.stdout), want);
-    let b = run(&["build", "--release", "--allow-bundle"], &t.0);
+    let b = run(&["build", "--release"], &t.0);
     let p = t.0.join("target/release/t");
     if crate::common::artifact_is_native(&p) {
         let n = Command::new(&p).output().unwrap();

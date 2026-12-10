@@ -36,7 +36,7 @@ fn ksn_test_adds_temp_dir_and_loopback_to_the_scope() {
     passed(&o, 8);
     let o = run(&["test", "--both"], &t.0);
     let log = passed(&o, 8);
-    assert!(log.contains("compared with: llvm 8, bundle fallback 0"), "{}", log);
+    assert!(log.contains("compared with: llvm 8"), "{}", log);
 }
 
 /// 範囲を書いていないパッケージの `ksn test` でも、一時ディレクトリと loopback の試験が通る。

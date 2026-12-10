@@ -180,7 +180,7 @@ fn the_llvm_backend_compiles_map_get_mut_and_hashmap_iter() {
         let mut c = Command::new(exe());
         c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache);
         if release {
-            c.args(["--release", "--allow-bundle"]);
+            c.args(["--release"]);
         }
         let o = c.output().unwrap();
         let out = text(&o.stdout) + &text(&o.stderr);
@@ -224,16 +224,14 @@ fn the_llvm_backend_compiles_mutex_lock_and_guard() {
         let mut c = Command::new(exe());
         c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache);
         if release {
-            c.args(["--release", "--allow-bundle"]);
+            c.args(["--release"]);
         }
         let o = c.output().unwrap();
         let out = text(&o.stdout) + &text(&o.stderr);
-        let kind = if release { "release" } else { "debug" };
-        let p = t.0.join("target").join(kind).join(if cfg!(windows) { "t.exe" } else { "t" });
-        let p = native_or_launcher(p, &out);
-        let r = Command::new(&p).output().unwrap();
-        assert_eq!(r.status.code(), Some(0), "{}", text(&r.stderr));
-        assert_eq!(text(&r.stdout), text(&interp.stdout), "native and interpreter outputs differ ({})", kind);
+        // `Mutex.new` はネイティブに下ろせない (退避せず E9040 で止まる)。下ろせるようになったら、
+        // 実行ファイルの出力が `ksn run` と同じことの確認に戻す。
+        assert_eq!(o.status.code(), Some(1), "{}", out);
+        assert!(out.contains("E9040") && out.contains("std.sync.Mutex.new"), "{}", out);
         let _ = fs::remove_dir_all(&cache);
     }
 }
@@ -611,62 +609,9 @@ end t.main
     let _ = fs::remove_dir_all(&cache);
     let all = format!("{}{}", text(&b.stdout), text(&b.stderr));
     assert!(!all.contains("panicked"), "{}", all);
-    assert!((all.contains("native backend skipped: clang が失敗した") || all.contains("native backend skipped: LLVM IR を読めない")) && all.contains("redefinition of function 'abs'"), "{}", all);
-    assert!(all.contains("the interpreter bundle is used"), "{}", all);
-}
-
-/// バンドル (インタプリタ同梱の起動スクリプト) が実行権限を持ち、相対パス・PATH 経由・
-/// 別ディレクトリから起動しても同梱物を exec できること。基本型の `display_fmt` は LLVM 未対応なので
-/// ネイティブ生成が失敗し、バンドルへフォールバックする。
-#[cfg(unix)]
-#[test]
-fn bundle_launcher_is_executable_and_location_independent() {
-    use std::os::unix::fs::PermissionsExt;
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
-    let n = 42u32
-    let mut f = core.fmt.Formatter.new(16usize)
-    core.mem.drop(n.display_fmt(&mut f))
-    match core.str.from_utf8(f.written()) {
-        Ok(s) => std.io.print_line(s)?
-        Err(_e) => std.io.print_line(\"bad\")?
-    }
-    Ok(())
-end t.main
-";
-    let t = Tmp::new("bundle_launcher", src);
-    let cache = scratch::Scratch::at(format!("ksn_bundle_cache_{}", std::process::id()));
-    let _ = fs::remove_dir_all(&cache);
-    let o = Command::new(exe())
-        .args(["build", "--release", "--allow-bundle"])
-        .current_dir(&t.0)
-        .env("KSN_CACHE_DIR", &cache)
-        .output()
-        .unwrap();
-    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    let rel_dir = Path::new("target").join("release");
-    let rel_dir_abs = t.0.join(&rel_dir);
-    let launcher = rel_dir_abs.join("t");
-    let mode = fs::metadata(&launcher).expect("launcher exists").permissions().mode();
-    assert!(mode & 0o111 != 0, "launcher is not executable: mode {:o}", mode);
-
-    let check = |o: Output, how: &str| {
-        assert_eq!(o.status.code(), Some(0), "{}: {}", how, text(&o.stderr));
-        assert_eq!(text(&o.stdout), "42\n", "{}", how);
-    };
-    // 1. パッケージ直下から相対パスで起動
-    check(Command::new(rel_dir.join("t")).current_dir(&t.0).output().unwrap(), "relative path");
-    // 2. 親ディレクトリから、パッケージを含む相対パスで起動
-    let parent = t.0.parent().unwrap().to_path_buf();
-    let pkg_name = t.0.file_name().unwrap().to_os_string();
-    let via_parent = Path::new(&pkg_name).join(&rel_dir).join("t");
-    check(Command::new(&via_parent).current_dir(&parent).output().unwrap(), "relative path from parent");
-    // 3. 無関係なディレクトリから絶対パスで起動
-    check(Command::new(&launcher).current_dir(&cache).output().unwrap(), "absolute path");
-    // 4. PATH 経由 (bare name。$0 にスラッシュが無い場合の解決)
-    let path = format!("{}:{}", rel_dir_abs.display(), std::env::var("PATH").unwrap_or_default());
-    check(Command::new("t").env("PATH", path).current_dir(&cache).output().unwrap(), "PATH lookup");
-
-    let _ = fs::remove_dir_all(&cache);
+    assert_eq!(b.status.code(), Some(1), "{}", all);
+    assert!(all.contains("E9040") && (all.contains("clang が失敗した") || all.contains("LLVM IR を読めない")) && all.contains("redefinition of function 'abs'"), "{}", all);
+    assert!(!all.contains("interpreter bundle is used"), "{}", all);
 }
 
 // ------------------------------------------------------------ ビルドキャッシュ (生成物・キー・バンドル)
@@ -804,9 +749,8 @@ fn build_key_changes_with_ksn_binary_profile_and_backend() {
 }
 
 #[test]
-fn bundle_is_rebuilt_when_sources_change() {
-    // `ksn test --both` のバンドルは、ソースが変われば作り直す。
-    // 以前は target/debug に ksn があるだけで再利用され、追加したテストが "no such test" になった。
+fn test_both_sees_changed_sources() {
+    // `ksn test --both` は、ソースが変われば作り直したものを走らせる (古い成果物を再利用して "no such test" にならない)。
     let t = Tmp::new("bundle_fresh", CACHE_SRC);
     let cache = scratch::Scratch::at(format!("ksn_cache_bundle_{}", std::process::id()));
     let _ = fs::remove_dir_all(&cache);
@@ -834,32 +778,6 @@ fn bundle_is_rebuilt_when_sources_change() {
 }
 
 #[test]
-fn the_bundle_fallback_builds_the_bundle_only_once_for_many_fallback_tests() {
-    // `ksn test --both` でバンドルへ退避するテストが複数あっても、バンドルのビルドは 1 回だけ。
-    // 以前は `run_in_bundle` が backend "c" の鍵で調べていたため `cmd_build` の鍵 (llvm) とずれて毎回作り直していた。
-    let src = format!(
-        "{}\ntest t.one.test_wide\n    core.check.eq(5i128.checked_add(0i128), Some(5i128))\nend t.one.test_wide\n\ntest t.one.test_div\n    let m = core.num.i128.MIN\n    core.check.eq(m.checked_rem(-1i128), None)\nend t.one.test_div\n",
-        CACHE_SRC
-    );
-    let t = Tmp::new("bundle_reuse", &src);
-    let cache = scratch::Scratch::at(format!("ksn_cache_bundle_reuse_{}", std::process::id()));
-    let _ = fs::remove_dir_all(&cache);
-    let o = Command::new(exe())
-        .args(["test", "--both"])
-        .current_dir(&t.0)
-        .env("KSN_CACHE_DIR", &cache)
-        .env("KSN_STDLIB", root().join("spec").join("stdlib"))
-        .output()
-        .unwrap();
-    let out = text(&o.stdout) + &text(&o.stderr);
-    assert_eq!(o.status.code(), Some(0), "{}", out);
-    let n_bundle = out.matches("(both: bundle").count();
-    assert!(n_bundle >= 2, "バンドルへ退避するテストが 2 本以上必要: {}", out);
-    assert_eq!(out.matches("built target").count(), 1, "バンドルのビルドは 1 回だけ (退避 {} 本): {}", n_bundle, out);
-    let _ = fs::remove_dir_all(&cache);
-}
-
-#[test]
 fn fmath_functions_agree_across_backends_and_match_known_values() {
     // 数学関数 (`fmath`) は、インタプリタと LLVM で同じビット列を返し、既知の値に近い。
     // `tests/data/fmath_both.ksn`: 既知値 (f32 は 2〜3 ulp 以内)、特殊値 (atan2 の ±∞ / NaN 組を含む)、9 関数の総和 (ビット列の突き合わせ)。
@@ -878,7 +796,7 @@ fn fmath_functions_agree_across_backends_and_match_known_values() {
     // 6 本とも LLVM (clang が無ければ LLVM) で比べていること (バンドルへ退避した「空振り」を許さない)。
     if clang_available() {
         assert_eq!(out.matches("(both: llvm)").count(), 6, "{}", out);
-        assert!(out.contains("llvm 6, bundle fallback 0"), "{}", out);
+        assert!(out.contains("llvm 6"), "{}", out);
     } else {
         assert_eq!(out.matches("(both: native").count(), 6, "{}", out);
     }
@@ -910,11 +828,11 @@ fn ffi_struct_by_value_works_on_both_backends_with_libc() {
     assert_eq!(text(&r.stdout), "libc struct ok\n");
 }
 
-/// 3-2: `ksn build --release` は、ネイティブ実行ファイルが作れないとき (下ろせない・clang が無い) インタプリタ同梱の
-/// バンドルへ退避せず、E9040 と理由と逃げ道を出して終了コード 1 で止まる。成果物 (`target/release`) を残さない。
-/// デバッグ (`--release` なし) は理由を出して退避する (終了コード 0)。`--allow-bundle` を付けると、リリースでも退避する。
+/// `ksn build` は、ネイティブ実行ファイルが作れないとき (下ろせない・clang が無い) デバッグでもリリースでも
+/// インタプリタ同梱のバンドルへ退避せず、E9040 と理由を出して終了コード 1 で止まる。成果物 (`target/<kind>`) を残さない。
+/// 廃止した旗 `--allow-bundle` は E9040 で拒む (終了コード 2)。
 #[test]
-fn release_build_does_not_fall_back_to_the_bundle_but_debug_does() {
+fn build_stops_with_e9040_instead_of_bundling_in_debug_and_release() {
     let src = "trait t.Speak[E: uses, P: panics]
     fn speak(self: &Self) -> u32 uses [E] panics P
 end t.Speak
@@ -947,27 +865,23 @@ end t.main
         args.extend_from_slice(extra);
         Command::new(exe()).args(&args).current_dir(&t.0).env("KSN_CACHE_DIR", &cache).output().unwrap()
     };
-    // リリース: 失敗し、理由と逃げ道を出し、何も残さない。
-    let r = build(&["--release"]);
-    let err = text(&r.stderr);
-    assert_eq!(r.status.code(), Some(1), "{}{}", text(&r.stdout), err);
-    assert!(err.contains("E9040") && err.contains("t.main を KIR に下ろせない") && err.contains("--allow-bundle"), "{}", err);
-    assert!(!err.contains("interpreter bundle is used") && !text(&r.stdout).contains("built "), "{}", text(&r.stdout));
-    assert!(!t.0.join("target").join("release").exists(), "失敗したリリースは target/release を残さない");
-    // デバッグ: 今のとおり理由を出して退避し、終了コード 0。
-    let d = build(&[]);
-    assert_eq!(d.status.code(), Some(0), "{}{}", text(&d.stdout), text(&d.stderr));
-    assert!(text(&d.stdout).contains("native backend skipped: t.main を KIR に下ろせない") && text(&d.stdout).contains("the interpreter bundle is used"), "{}", text(&d.stdout));
-    assert!(t.0.join("target").join("debug").join("t").exists(), "デバッグはバンドルの起動スクリプトを作る");
-    // リリースでも `--allow-bundle` を付ければ退避する (理由を出し、終了コード 0)。
+    // デバッグもリリースも: 失敗し、理由を出し、何も残さない。
+    for (extra, kind) in [(&["--release"][..], "release"), (&[][..], "debug")] {
+        let r = build(extra);
+        let err = text(&r.stderr);
+        assert_eq!(r.status.code(), Some(1), "{}{}", text(&r.stdout), err);
+        assert!(err.contains("E9040") && err.contains("t.main を KIR に下ろせない"), "{}", err);
+        assert!(!err.contains("interpreter bundle is used") && !text(&r.stdout).contains("built "), "{}", text(&r.stdout));
+        assert!(!t.0.join("target").join(kind).exists(), "失敗したビルドは target/{kind} を残さない");
+    }
+    // 廃止した旗は黙って無視せず止める。
     let a = build(&["--release", "--allow-bundle"]);
-    assert_eq!(a.status.code(), Some(0), "{}{}", text(&a.stdout), text(&a.stderr));
-    assert!(text(&a.stdout).contains("native backend skipped: t.main を KIR に下ろせない") && text(&a.stdout).contains("the interpreter bundle is used"), "{}", text(&a.stdout));
-    assert!(t.0.join("target").join("release").join("t").exists(), "--allow-bundle はリリースのバンドルを作る");
+    assert_eq!(a.status.code(), Some(2), "{}{}", text(&a.stdout), text(&a.stderr));
+    assert!(text(&a.stderr).contains("E9040") && text(&a.stderr).contains("--allow-bundle") && text(&a.stderr).contains("was removed"), "{}", text(&a.stderr));
     let _ = fs::remove_dir_all(&cache);
 }
 
-/// 3-2: clang が無いときも、リリースは退避せず E9040 で止まる (デバッグは理由を出して退避する)。
+/// clang が無いときも、デバッグ・リリースとも退避せず E9040 で止まる。
 #[test]
 fn release_build_without_clang_fails_instead_of_bundling() {
     let t = Tmp::new("release_no_clang", "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")\nend t.main\n");
@@ -987,11 +901,13 @@ fn release_build_without_clang_fails_instead_of_bundling() {
     let r = build(&["--release"]);
     let err = text(&r.stderr);
     assert_eq!(r.status.code(), Some(1), "{}{}", text(&r.stdout), err);
-    assert!(err.contains("E9040") && err.contains("clang を起動できない") && err.contains("--allow-bundle"), "{}", err);
+    assert!(err.contains("E9040") && err.contains("clang を起動できない"), "{}", err);
     assert!(!t.0.join("target").join("release").exists(), "失敗したリリースは target/release を残さない");
     let d = build(&[]);
-    assert_eq!(d.status.code(), Some(0), "{}{}", text(&d.stdout), text(&d.stderr));
-    assert!(text(&d.stdout).contains("native backend skipped: clang を起動できない") && text(&d.stdout).contains("the interpreter bundle is used"), "{}", text(&d.stdout));
+    let derr = text(&d.stderr);
+    assert_eq!(d.status.code(), Some(1), "{}{}", text(&d.stdout), derr);
+    assert!(derr.contains("E9040") && derr.contains("clang を起動できない") && !text(&d.stdout).contains("interpreter bundle"), "{}", derr);
+    assert!(!t.0.join("target").join("debug").exists(), "失敗したデバッグは target/debug を残さない");
     let _ = fs::remove_dir_all(&cache);
 }
 
@@ -1113,7 +1029,7 @@ fn kvapp_test_both_is_llvm_not_bundle() {
     assert_eq!(o.status.code(), Some(0), "kvapp test --both: {}{}", out, text(&o.stderr));
     // kvapp には 2 つのテストがあり、どちらも (both: llvm) で比較され、bundle 退避にはならない。
     assert_eq!(out.matches("(both: llvm)").count(), 2, "{}", out);
-    assert!(out.contains("compared with: llvm 2, bundle fallback 0"), "{}", out);
+    assert!(out.contains("compared with: llvm 2"), "{}", out);
     assert!(!out.contains("both: bundle"), "{}", out);
     assert!(out.contains("2 passed; 0 failed"), "{}", out);
     let _ = fs::remove_dir_all(&base);
@@ -1562,11 +1478,10 @@ fn derive_try_clone_runs_and_builds_alike() {
     c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache);
     let o = c.output().unwrap();
     let out = text(&o.stdout) + &text(&o.stderr);
-    let p = t.0.join("target").join("debug").join(if cfg!(windows) { "t.exe" } else { "t" });
-    let p = native_or_launcher(p, &out);
-    let r = Command::new(&p).output().unwrap();
-    assert_eq!(r.status.code(), Some(0), "{}", text(&r.stderr));
-    assert_eq!(text(&r.stdout), text(&interp.stdout), "build and run outputs differ");
+    // `Vec<W>` の `try_clone` はネイティブに下ろせない (下ろせない形は退避せず E9040 で止まる)。下ろせるようになったら、
+    // 実行ファイルの出力が `ksn run` と同じことの確認に戻す。
+    assert_eq!(o.status.code(), Some(1), "{}", out);
+    assert!(out.contains("E9040") && out.contains("try_clone"), "{}", out);
     let _ = fs::remove_dir_all(&cache);
 }
 
@@ -1788,19 +1703,22 @@ fn derive_json_round_trips_and_builds_alike() {
     assert_eq!(interp.status.code(), Some(0), "{}", text(&interp.stderr));
     let want = "{\"items\":[{\"count\":3,\"id\":-5,\"label\":\"a\\\"b\\n\",\"ok\":true}],\"name\":\"doc\",\"note\":\"n\",\"shape\":{\"Rect\":{\"w\":2,\"h\":3}},\"tags\":[1,null]}\n";
     assert_eq!(text(&interp.stdout), want);
+    // `test_round_trip` はネイティブに下ろせない (E9040 で失敗)。`test_errors` は LLVM で比べる。
     let tb = run(&["test", "--both"], &t.0);
-    assert_eq!(tb.status.code(), Some(0), "{}{}", text(&tb.stdout), text(&tb.stderr));
-    assert!(text(&tb.stdout).contains("2 passed; 0 failed"), "{}", text(&tb.stdout));
+    assert_eq!(tb.status.code(), Some(1), "{}{}", text(&tb.stdout), text(&tb.stderr));
+    assert!(text(&tb.stdout).contains("1 passed; 1 failed"), "{}", text(&tb.stdout));
+    assert!(text(&tb.stdout).contains("test t.main.test_round_trip ... FAILED: E9040: "), "{}", text(&tb.stdout));
+    let vm = run(&["test"], &t.0);
+    assert_eq!(vm.status.code(), Some(0), "{}{}", text(&vm.stdout), text(&vm.stderr));
+    assert!(text(&vm.stdout).contains("2 passed; 0 failed"), "{}", text(&vm.stdout));
     let cache = scratch::Scratch::at(format!("ksn_cache_derive_json_{}", std::process::id()));
     let mut c = Command::new(exe());
     c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache);
     let o = c.output().unwrap();
     let out = text(&o.stdout) + &text(&o.stderr);
-    let p = t.0.join("target").join("debug").join(if cfg!(windows) { "t.exe" } else { "t" });
-    let p = native_or_launcher(p, &out);
-    let r = Command::new(&p).output().unwrap();
-    assert_eq!(r.status.code(), Some(0), "{}", text(&r.stderr));
-    assert_eq!(text(&r.stdout), text(&interp.stdout), "build and run outputs differ");
+    // ネイティブ側に下ろせない形があり、退避せず E9040 で止まる。下ろせるようになったら出力の比較に戻す。
+    assert_eq!(o.status.code(), Some(1), "{}", out);
+    assert!(out.contains("E9040"), "{}", out);
     let _ = fs::remove_dir_all(&cache);
 }
 
@@ -1883,44 +1801,24 @@ fn shared_ksn_of_other_builds_is_bounded_to_the_newest_three() {
     let _ = fs::remove_dir_all(&cache);
 }
 
-fn tree_size(p: &Path, seen: &mut std::collections::HashSet<(u64, u64)>) -> u64 {
-    use std::os::unix::fs::MetadataExt;
-    let Ok(m) = fs::symlink_metadata(p) else { return 0 };
-    if m.is_dir() {
-        return fs::read_dir(p).map(|rd| rd.flatten().map(|e| tree_size(&e.path(), seen)).sum()).unwrap_or(0);
-    }
-    if seen.insert((m.dev(), m.ino())) { m.len() } else { 0 }
-}
-
 #[cfg(unix)]
 #[test]
-fn cache_stays_under_the_cap_and_stores_ksn_once() {
-    // 異なるパッケージを続けてビルドしても、上限 (KSN_CACHE_MAX) を超えない。同梱の ksn はキャッシュに 1 本だけ。
+fn cache_stays_under_the_cap_and_stores_no_ksn_copy() {
+    // 異なるパッケージを続けてビルドしても、上限 (KSN_CACHE_MAX) を超えない。キャッシュに ksn の写し (バンドル) は置かない。
     let cache = scratch::Scratch::at(format!("ksn_cache_cap_{}", std::process::id()));
     let _ = fs::remove_dir_all(&cache);
-    let cap: u64 = 400 * 1024;
     let mut dirs = Vec::new();
     for k in 0..8 {
         let t = Tmp::new(&format!("cache_cap_{}", k), &CACHE_SRC.replace("1u32", &format!("{}u32", k + 1)));
-        let o = build_with_cache(exe(), &t.0, &cache, &[], &[("KSN_CACHE_MAX", &cap.to_string()), ("KSN_CACHE_GRACE", "0")]);
+        let o = build_with_cache(exe(), &t.0, &cache, &[], &[("KSN_CACHE_MAX", "1"), ("KSN_CACHE_GRACE", "0")]);
         assert!(o.status.success(), "{}", text(&o.stderr));
         dirs.push(t);
     }
-    // `ksn-<識別子>.used` (使用の印) は共有実体ではないので除く。
-    let is_shared = |e: &fs::DirEntry| {
-        let n = e.file_name().to_string_lossy().into_owned();
-        n.starts_with("ksn-") && !n.ends_with(".used")
-    };
-    let ksn_copies = fs::read_dir(&cache).unwrap().flatten().filter(|e| is_shared(e)).count();
-    assert_eq!(ksn_copies, 1, "同梱の ksn の共有実体は 1 本");
-    // 上限は共有の ksn も数える。ksn だけで上限を超えるので、残るのは「作ったばかりの最新のエントリ 1 本」だけ (それは消さない)。
+    let ksn_copies = fs::read_dir(&cache).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("ksn-")).count();
+    assert_eq!(ksn_copies, 0, "キャッシュに ksn の写しがある");
+    // 上限を超えているので、残るのは「作ったばかりの最新のエントリ 1 本」だけ (それは消さない)。
     let entries: Vec<PathBuf> = fs::read_dir(&cache).unwrap().flatten().map(|e| e.path()).filter(|p| p.is_dir() && p.file_name().unwrap() != "check" && p.file_name().unwrap() != "hashes" && !p.file_name().unwrap().to_string_lossy().contains(".tmp")).collect();
     assert_eq!(entries.len(), 1, "古いエントリが残った: {:?}", entries);
-    let mut seen = std::collections::HashSet::new();
-    let ksn_len = fs::metadata(exe()).unwrap().len();
-    let entry_len = tree_size(&entries[0], &mut seen);
-    let total = entry_len + fs::read_dir(&cache).unwrap().flatten().filter(|e| is_shared(e)).map(|e| tree_size(&e.path(), &mut seen)).sum::<u64>();
-    assert!(total <= ksn_len + entry_len, "キャッシュ {} B が ksn {} B + 最新のエントリ {} B を超えた", total, ksn_len, entry_len);
     let _ = fs::remove_dir_all(&cache);
 }
 
@@ -1998,40 +1896,6 @@ mod cache_integrity {
         find(&d.join("target"), &|p| p.extension().is_none() && p.file_name().map_or(false, |n| n == "t"), &mut b);
         assert_eq!(b.len(), 1);
         assert!(!String::from_utf8_lossy(&fs::read(&b[0]).unwrap()).contains("ksn_cacheint_pwned"));
-        let _ = fs::remove_dir_all(&cache);
-    }
-
-    #[test]
-    fn a_tampered_shared_ksn_is_not_used() {
-        let t = Tmp::new("cacheint1", CACHE_SRC);
-        let d = t.0.clone();
-        let cache = scratch::Scratch::at(format!("ksn_cacheint_ksn_{}", std::process::id()));
-        let _ = fs::remove_dir_all(&cache);
-        let o = build_with_cache(exe(), &d, &cache, &[], &[]);
-        assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
-        // `ksn-<識別子>.used` (使用の印) は共有実体ではないので除く。
-        let is_shared = |e: &fs::DirEntry| {
-            let n = e.file_name().to_string_lossy().into_owned();
-            n.starts_with("ksn-") && !n.ends_with(".used")
-        };
-        let shared: Vec<_> = fs::read_dir(&cache).unwrap().flatten().filter(|e| is_shared(e)).collect();
-        assert_eq!(shared.len(), 1);
-        // 共有実体は走っている ksn のハードリンクなので、その場で書き足すと試験の ksn 本体まで壊れる
-        // (以前はこれで target/release/ksn の末尾に evil が付き、後の試験が壊れていた)。
-        // 改ざんは別の inode の写しで作って置き換える。
-        let mut bytes = fs::read(shared[0].path()).unwrap();
-        bytes.extend_from_slice(b"evil");
-        fs::remove_file(shared[0].path()).unwrap();
-        fs::write(shared[0].path(), &bytes).unwrap();
-        // 既存のエントリの ksn は元の inode を指したままなので、同じキーのビルドは改ざんした共有実体を見ない。
-        // ソースを変えて新しいエントリを作らせ、そこで共有実体が使われないことを確かめる。
-        let src = d.join("src").join("t.ksn");
-        fs::write(&src, fs::read_to_string(&src).unwrap().replace("1u32", "2u32")).unwrap();
-        let o = build_with_cache(exe(), &d, &cache, &[], &[]);
-        assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
-        assert!(text(&o.stderr).contains("integrity check") || text(&o.stderr).contains("does not match"), "{}", text(&o.stderr));
-        let s = fs::read_dir(&cache).unwrap().flatten().find(|e| is_shared(e)).unwrap();
-        assert_eq!(fs::metadata(s.path()).unwrap().len(), fs::metadata(exe()).unwrap().len());
         let _ = fs::remove_dir_all(&cache);
     }
 

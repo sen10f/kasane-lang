@@ -3271,19 +3271,17 @@ fn cmd_test(args: &[String]) -> i32 {
             return 2;
         }
     };
-    if let Some(msg) = unknown_flag(&args, &["--both", "--json", "--native-required", "--doc"], false) {
+    if let Some(msg) = unknown_flag(&args, &["--both", "--json", "--doc"], false) {
         eprintln!("{}", msg);
         return 2;
     }
     let mut both = false;
     let mut doc_only = false;
-    let mut native_required = false;
     let mut json = false;
     let mut prefix: Option<String> = None;
     for a in &args {
         match a.as_str() {
             "--both" => both = true,
-            "--native-required" => native_required = true,
             "--doc" => doc_only = true,
             "--json" => json = true,
             _ => prefix = Some(a.clone()),
@@ -3311,10 +3309,6 @@ fn cmd_test(args: &[String]) -> i32 {
         return 1;
     }
     rep.flush();
-    if native_required && !both {
-        eprintln!("ksn: `ksn test --native-required` needs `--both` (it checks the native build of each test)");
-        return 2;
-    }
     if doc_only {
         // `--doc`: `src/` の `///` のコード例 (tests/ の仮想ファイル doc_<番号>.ksn) だけを走らせる (3.2)。
         prefix = Some(format!("{}.tests.doc_", l.pkg.name));
@@ -3336,7 +3330,7 @@ fn cmd_test(args: &[String]) -> i32 {
     tests.sort_by(|&a, &b| prog.defs[a].name.cmp(&prog.defs[b].name));
     let mut failed = 0;
     let mut outcomes: Vec<TestResult> = vec![];
-    let (mut n_llvm, mut n_bundle) = (0, 0);
+    let mut n_llvm = 0;
     let (mut n_vm, mut n_vm_skipped) = (0, 0);
     // R5: 自動の範囲は下ろしの前に足す (範囲の表は下ろしの定数)。
     let mut tmp = TestTmp::new();
@@ -3399,11 +3393,10 @@ fn cmd_test(args: &[String]) -> i32 {
         } else if cmp {
             n_vm_skipped += 1;
         }
-        // `--both` の相手は、KIR に下ろせればその LLVM の実行ファイル。下ろせない・clang が無いときは、
-        // 理由を出してバンドル (インタプリタ同梱) で走らせる。
+        // `--both` の相手は、KIR に下ろしてできた LLVM の実行ファイル。下ろせない・clang が無いときは、
+        // 退避せずにそのテストを E9040 で失敗にする。
         let mut other = "";
         let mut label = String::new();
-        // `--native-required`: ネイティブのビルドが飛ばされた (バンドルへ退避する) テストは、退避して走らせずに失敗にする。
         let mut strict_fail: Option<String> = None;
         if both {
             // ネイティブ側も新しい一時ディレクトリで走らせる (VM 側が残したファイルを見せない)。
@@ -3416,18 +3409,14 @@ fn cmd_test(args: &[String]) -> i32 {
                     other = "llvm";
                     label = "both: llvm".into();
                 }
-                // 出した IR の検査の違反 (E9042) は処理系の不具合: `ksn build` と同じく、バンドルへ退避せずに失敗にする。
-                Err(why_llvm) if why_llvm.starts_with("E9042") => {
-                    strict_fail = Some(why_llvm.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" / "));
-                }
-                Err(why_llvm) if native_required => {
-                    let one_line = why_llvm.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" / ");
-                    strict_fail = Some(format!("native build required, but it was skipped: {}", user_reason_text(&one_line)));
-                }
+                // 出した IR の検査の違反 (E9042) は処理系の不具合。下ろせない形 (E9040) と同じく失敗にする。
                 Err(why_llvm) => {
-                    results.push(run_in_bundle(&root, &name, &l));
-                    other = "bundle";
-                    label = format!("both: bundle (llvm skipped: {})", first_line(&why_llvm));
+                    let one_line = why_llvm.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" / ");
+                    strict_fail = Some(if why_llvm.starts_with("E9042") {
+                        one_line
+                    } else {
+                        format!("E9040: cannot make a native executable for this test: {}", user_reason_text(&one_line))
+                    });
                 }
             }
         }
@@ -3446,10 +3435,8 @@ fn cmd_test(args: &[String]) -> i32 {
             label = if label.is_empty() { vm_note.clone() } else { format!("{}; {}", label, vm_note) };
         }
         let suffix = if label.is_empty() { String::new() } else { format!(" ({})", label) };
-        match other {
-            "llvm" => n_llvm += 1,
-            "bundle" => n_bundle += 1,
-            _ => {}
+        if other == "llvm" {
+            n_llvm += 1;
         }
         let disagree = results.len() > 1 && results[1..].iter().any(|r| backends_disagree(&results[0], r));
         let failed_here = disagree || !results.iter().all(|r| r.is_none());
@@ -3483,7 +3470,7 @@ fn cmd_test(args: &[String]) -> i32 {
     } else {
         println!("\n{} passed; {} failed", tests.len() - failed, failed);
         if both {
-            println!("compared with: llvm {}, bundle fallback {}", n_llvm, n_bundle);
+            println!("compared with: llvm {}", n_llvm);
         }
         if cmp {
             println!("compared tree walker with vm: {} (vm skipped {})", n_vm, n_vm_skipped);
@@ -3605,35 +3592,6 @@ fn py_opt_list(rs: &[Option<String>]) -> String {
         "[{}]",
         rs.iter().map(|r| r.as_ref().map_or("None".to_string(), |s| py_repr(s))).collect::<Vec<_>>().join(", ")
     )
-}
-
-fn exe_name() -> &'static str {
-    if cfg!(windows) { "ksn.exe" } else { "ksn" }
-}
-
-fn run_in_bundle(root: &Path, fqn: &str, l: &Loaded) -> Option<String> {
-    let bdir = root.join("target").join("debug");
-    // 既存のバンドルは、今のキー (ksn 本体・ソース) で作られたものだけ使う。
-    // 存在だけで判定すると、ソースや ksn を変えても古いバンドルで走ってしまう。
-    // 鍵は `cmd_build(&[])` が `BUILD_STAMP` に書くものと同じ (既定の backend は llvm)。
-    let want = build_key(l, false, "host", "llvm", &trust_gate_none());
-    let fresh = fs::read_to_string(bdir.join(BUILD_STAMP)).map_or(false, |s| s.trim() == want);
-    if !(fresh && bdir.join(exe_name()).exists()) && cmd_build(&[], Some(l)) != 0 {
-        return Some("build failed".into());
-    }
-    let r = std::process::Command::new(bdir.join(exe_name()))
-        .args(["_exec", "--test", fqn])
-        .env("KSN_STDLIB", bdir.join("stdlib"))
-        .current_dir(bdir.join("pkg"))
-        .output();
-    match r {
-        Ok(o) if o.status.success() => None,
-        Ok(o) => {
-            let e = String::from_utf8_lossy(&o.stderr).trim().to_string();
-            Some(if e.is_empty() { format!("exit {}", o.status.code().unwrap_or(-1)) } else { e })
-        }
-        Err(e) => Some(e.to_string()),
-    }
 }
 
 /// 機械語のテストを 1 プロセスで走らせる。インタプリタと同じ形 (成功は None、失敗は理由) で返す。
@@ -5951,34 +5909,6 @@ pub(crate) fn copy_tree(src: &Path, dst: &Path, skip: &[&str]) {
     }
 }
 
-/// キャッシュ entry (ksn・stdlib・pkg) を `target/<kind>` へ複製する。
-/// 直下の `.used` と生成物ディレクトリは除く (`copy_tree` の skip は再帰するので使わない)。
-fn copy_entry(src: &Path, dst: &Path) {
-    let _ = fs::create_dir_all(dst);
-    let Ok(rd) = fs::read_dir(src) else { return };
-    for e in rd.flatten() {
-        let name = e.file_name().to_string_lossy().to_string();
-        if name == ".used" || name == ".size" || name == ARTIFACT_DIR {
-            continue;
-        }
-        let (s, d) = (e.path(), dst.join(&name));
-        if s.is_dir() {
-            copy_tree(&s, &d, &[]);
-        } else {
-            link_or_copy(&s, &d);
-        }
-    }
-}
-
-/// ハードリンクで済ませ (同じファイルシステムなら)、できなければ複製する。バンドルの `ksn` (LLVM を埋め込んで 100 MB を超える) を、
-/// ビルドのたびに複製しないため。キャッシュのファイルは作った後に書き換えない (置き換えるときは新しい inode) ので共有しても安全。
-fn link_or_copy(src: &Path, dst: &Path) {
-    let _ = fs::remove_file(dst);
-    if fs::hard_link(src, dst).is_err() {
-        let _ = fs::copy(src, dst);
-    }
-}
-
 fn sha_file(p: &Path) -> Option<String> {
     use std::io::Read;
     let mut f = fs::File::open(p).ok()?;
@@ -6038,39 +5968,6 @@ fn self_hash() -> Option<&'static str> {
     H.get_or_init(|| std::env::current_exe().ok().and_then(|e| sha_file_memo(&e))).as_deref()
 }
 
-/// 走っている ksn 自身の同一性 (dev・inode・サイズ・mtime)。プロセスごとに 1 度だけ記録する。
-/// ctime は記録しない (ハードリンクを張るたびに変わるため)。書き換えは mtime が変わるので、
-/// これと一致する間は同じファイルとみなせる。
-#[cfg(unix)]
-fn self_id() -> Option<(u64, u64, u64, i64, i64)> {
-    use std::os::unix::fs::MetadataExt;
-    static S: std::sync::OnceLock<Option<(u64, u64, u64, i64, i64)>> = std::sync::OnceLock::new();
-    *S.get_or_init(|| {
-        let e = std::env::current_exe().ok()?;
-        let m = fs::metadata(&e).ok()?;
-        Some((m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec()))
-    })
-}
-
-/// 共有の `ksn-<識別子>` などが、走っている ksn と同じ中身か。
-fn is_self(p: &Path) -> bool {
-    // 同じ inode なら同じファイルなので、記録済みのメタデータ (サイズ・mtime) が一致するだけでハッシュを省く。
-    // 置き換えは新しい inode になるので必ずハッシュ比較に落ち、改竄はそちらで検出される。
-    #[cfg(unix)]
-    if let Some(id) = self_id() {
-        use std::os::unix::fs::MetadataExt;
-        if let Ok(m) = fs::metadata(p) {
-            if (m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec()) == id {
-                return true;
-            }
-        }
-    }
-    match (self_hash(), sha_file_memo(p)) {
-        (Some(a), Some(b)) => a == b,
-        _ => false,
-    }
-}
-
 /// `dir` の下のファイル (`skip` の名前を除く) の相対パスと SHA-256 を、並びを固定して 1 行ずつ書いた文字列にする。
 fn manifest_text(dir: &Path, skip: &[&str]) -> String {
     fn go(base: &Path, d: &Path, skip: &[&str], out: &mut Vec<String>) {
@@ -6097,22 +5994,17 @@ fn manifest_text(dir: &Path, skip: &[&str]) -> String {
 }
 
 const MANIFEST: &str = ".manifest";
-fn bundle_skip() -> Vec<&'static str> {
-    vec![".used", ".size", MANIFEST, ARTIFACT_DIR, if cfg!(windows) { "ksn.exe" } else { "ksn" }]
+fn entry_skip() -> Vec<&'static str> {
+    vec![".used", ".size", MANIFEST, ARTIFACT_DIR]
 }
 
 fn write_manifest(dir: &Path, skip: &[&str]) {
     let _ = fs::write(dir.join(MANIFEST), manifest_text(dir, skip));
 }
 
-/// エントリのバンドルの中身がマニフェストと一致し、同梱の `ksn` が走っている ksn と同じか。
-fn entry_intact(cached: &Path, check_ksn: bool) -> bool {
-    let Ok(m) = fs::read_to_string(cached.join(MANIFEST)) else { return false };
-    if m != manifest_text(cached, &bundle_skip()) {
-        return false;
-    }
-    let k = cached.join(exe_name());
-    !check_ksn || !k.exists() || is_self(&k)
+/// エントリの中身がマニフェストと一致するか。
+fn entry_intact(cached: &Path) -> bool {
+    fs::read_to_string(cached.join(MANIFEST)).is_ok_and(|m| m == manifest_text(cached, &entry_skip()))
 }
 
 /// 生成物がマニフェストと一致するか。
@@ -6136,7 +6028,7 @@ fn safe_cache_dir() -> (PathBuf, Option<NoCache>) {
     let c = cache_dir();
     #[cfg(unix)]
     {
-        use std::os::unix::ffi::{OsStrExt as _, OsStringExt};
+        use std::os::unix::ffi::OsStringExt;
         use std::os::unix::fs::{DirBuilderExt, MetadataExt};
         let _ = fs::DirBuilder::new().recursive(true).mode(0o700).create(&c);
         let uid = unsafe { libc::geteuid() };
@@ -6275,8 +6167,6 @@ fn prune_hashes(cdir: &Path, grace: std::time::Duration) {
             let n = e.file_name().to_string_lossy().into_owned();
             if n.starts_with("ksn-") {
                 add(&e.path());
-            } else if e.path().is_dir() {
-                add(&e.path().join(exe_name()));
             }
         }
         let now = std::time::SystemTime::now();
@@ -6324,41 +6214,15 @@ fn prune_shared(cdir: &Path, cur: &str) {
 
 /// キャッシュ entry 内で生成物 (ネイティブ実行ファイル) を置く子ディレクトリ名。
 const ARTIFACT_DIR: &str = "artifact";
-/// バンドルの起動スクリプト (`<名前>`)。ネイティブが作れたときはこの名前が実行ファイルになる。
-const LAUNCHER_SH: &str = r#"#!/bin/sh
-case "$0" in
-  */*) p="$0" ;;
-  *) p="$(command -v "$0")" ;;
-esac
-# $0 がシンボリックリンクなら実体を辿ってから場所を特定する。
-# `readlink -f` は macOS などに無いので、`ls -l` のリンク先を辿るループで POSIX 的に解決する。
-while [ -L "$p" ]; do
-  target="$(ls -l "$p")"
-  target="${target#* -> }"
-  case "$target" in
-    /*) p="$target" ;;
-    *) p="$(dirname "$p")/$target" ;;
-  esac
-done
-d="$(cd "$(dirname "$p")" && pwd)"
-KSN_STDLIB="$d/stdlib"
-export KSN_STDLIB
-cd "$d/pkg" && exec "$d/ksn" _exec "$@"
-"#;
-/// `target/<kind>/.ksn-artifact`: 中身は `native` か `bundle`。`<名前>` が実行ファイルか起動スクリプトかを示す。
-const ARTIFACT_MARK: &str = ".ksn-artifact";
-
 /// `target/<kind>/.ksn-trust` (段 1c の T1): 成果物を信頼のビルドとして扱えるか。`trusted = true` は、リリースの
 /// ネイティブを組み込みの道具だけで作り (旗 `--untrusted-toolchain` なし)、wasm でないときだけ。
-/// それ以外は `trusted = false` と理由 (`bundle`・`allow-bundle`・`wasm`・`untrusted-toolchain`・`debug`) を書く。
+/// それ以外は `trusted = false` と理由 (`wasm`・`untrusted-toolchain`・`debug`) を書く。
 /// 旗なしのリリースは外の clang へ退避しない (toolchain::set_strict) ので、外の道具の理由はリリースでは生じない。
-/// 中身は入力 (旗・release・対象・下ろせたか) だけで決まるので、キャッシュを再利用した回も同じ値になる。
+/// 中身は入力 (旗・release・対象) だけで決まるので、キャッシュを再利用した回も同じ値になる。
 const TRUST_MARK: &str = ".ksn-trust";
 
-fn untrusted_reason(native_ok: bool, release: bool, allow_bundle: bool, tgt: Option<crate::kir_llvm::Target>) -> Option<&'static str> {
-    if !native_ok {
-        Some(if release && allow_bundle { "allow-bundle" } else { "bundle" })
-    } else if crate::kir_llvm::is_wasm(tgt) {
+fn untrusted_reason(release: bool, tgt: Option<crate::kir_llvm::Target>) -> Option<&'static str> {
+    if crate::kir_llvm::is_wasm(tgt) {
         Some("wasm")
     } else if crate::toolchain::untrusted() {
         Some("untrusted-toolchain")
@@ -6501,7 +6365,7 @@ fn cert_ctx(l: &Loaded, target: &str, entry: &str, confine: Option<String>, g: &
     }
 }
 
-/// 信頼のビルドなら `kasane.cert` を根に置く。そうでなければ (debug・bundle・wasm・untrusted-toolchain) 作らず、前のビルドの
+/// 信頼のビルドなら `kasane.cert` を根に置く。そうでなければ (debug・wasm・untrusted-toolchain) 作らず、前のビルドの
 /// 生成物が残っていれば消す (古い証明書が今の成果物のものに見えないように。手書きは印で見分けて消さない)。
 fn finish_cert(root: &Path, reason: Option<&str>, job: &Option<CertJob>, exe: &Path) {
     let path = root.join(crate::cert::FILE);
@@ -6545,9 +6409,6 @@ fn write_trust(out: &Path, reason: Option<&str>, confine: &str) {
     };
     let _ = fs::write(out.join(TRUST_MARK), format!("{}{}", body, confine));
 }
-/// `target/<kind>` に置く、そのビルドのキー。バンドルが今の ksn・ソースに対応するかの判定に使う。
-const BUILD_STAMP: &str = ".build-key";
-
 /// ビルドキーの内訳: 生成条件 (ksn 本体・edition・debug/release・ターゲット・バックエンド・clang とそのバージョン・clang の追加引数)、
 /// パッケージと依存のソース、stdlib、ksn 本体のバイト列。
 /// バックエンドは出力が違うので (llvm と c) キーに入れる。clang を差し替えたり引数を変えたりしても前の成果物が `cache hit` で出ないように、
@@ -6620,20 +6481,10 @@ fn clang_version_line(clang: &str) -> String {
     }
 }
 
-/// 実行権限を付ける (Unix のみ。Windows は拡張子 .exe / .cmd で起動されるので不要)。
-#[cfg(unix)]
-fn set_exec(p: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o755));
-}
-
-#[cfg(not(unix))]
-fn set_exec(_p: &Path) {}
-
 fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
     if let Some(msg) = unknown_flag(
         &args,
-        &["--release", "--allow-bundle", "--backend", "--target", "--emit-llvm", "--emit"],
+        &["--release", "--backend", "--target", "--emit-llvm", "--emit"],
         false,
     ) {
         eprintln!("{}", msg);
@@ -6642,9 +6493,6 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
     let release = args.iter().any(|a| a == "--release");
     // リリースは旗なしなら組み込みの道具だけを使う (外の clang へ退避しない。段 1c の U1)。
     crate::toolchain::set_strict(release && !crate::toolchain::untrusted());
-    // 3-2:リリースのネイティブ生成が失敗したとき、インタプリタ同梱のバンドルへ退避するのを明示的に許す。
-    // デバッグ (`--release` なし) は常に退避する (理由を出す) ので、このフラグは効かない。
-    let allow_bundle = args.iter().any(|a| a == "--allow-bundle");
     let backend = args.iter().position(|a| a == "--backend").and_then(|i| args.get(i + 1)).cloned().unwrap_or_else(|| "llvm".into());
     let target_arg = args.iter().position(|a| a == "--target").and_then(|i| args.get(i + 1)).cloned();
     // `--emit-llvm <ファイル>`: ネイティブを作らず、clang に渡す前の LLVM IR (`.ll`) を書き出す。
@@ -6749,7 +6597,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         }
         let roots: Vec<&str> = vec![&entry, crate::kir_lower::debug::ENTRY_DEBUG];
         let m = lo.module.reachable_from(&roots);
-        let ll = match crate::kir_llvm::emit_program(&m, &entry, tgt, untrusted_reason(true, release, false, tgt).is_none()) {
+        let ll = match crate::kir_llvm::emit_program(&m, &entry, tgt, untrusted_reason(release, tgt).is_none()) {
             Ok(ll) => ll,
             Err(e) => {
                 eprintln!("ksn: E9040: `--emit-llvm`: {}", e);
@@ -6786,7 +6634,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         }
         let roots: Vec<&str> = vec![&entry, crate::kir_lower::debug::ENTRY_DEBUG];
         let m = lo.module.reachable_from(&roots);
-        let ll = match crate::kir_llvm::emit_program(&m, &entry, tgt, untrusted_reason(true, release, false, tgt).is_none()) {
+        let ll = match crate::kir_llvm::emit_program(&m, &entry, tgt, untrusted_reason(release, tgt).is_none()) {
             Ok(ll) => ll,
             Err(e) => {
                 eprintln!("ksn: E9040: `--emit obj`: {}", e);
@@ -6820,7 +6668,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
     let kind = if release { "release" } else { "debug" };
     // 信頼のビルドの受理の条件 (証明書の fail-closed、設計 3.2)。満たさなければ証明書も下ろしも出さない。
     let gate = if release { trust_gate(&l) } else { trust_gate_none() };
-    if release && l.pkg.entry().is_some() && untrusted_reason(true, release, allow_bundle, tgt).is_none() && !gate.stop.is_empty() {
+    if release && l.pkg.entry().is_some() && untrusted_reason(release, tgt).is_none() && !gate.stop.is_empty() {
         for w in &gate.stop {
             eprintln!("ksn: E9070: {}", w);
         }
@@ -6837,7 +6685,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
     // 起動のたびに、古い識別子の `ksn` の共有実体を掃除する (ksn を作り直すたびに 1 本ずつ増えないように)。
     prune_shared(&cdir, env!("KSN_BUILD_ID"));
     let cached = cdir.join(&key);
-    if cached.is_dir() && !entry_intact(&cached, !(release && !allow_bundle && l.pkg.entry().is_some())) {
+    if cached.is_dir() && !entry_intact(&cached) {
         eprintln!("ksn: cache entry {} failed its integrity check; rebuilding", cached.display());
         let _ = fs::remove_dir_all(&cached);
     }
@@ -6849,49 +6697,8 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         let tmp = cdir.join(format!("{}.tmp{}", key, std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         fs::create_dir_all(&tmp).unwrap();
-        if let Ok(exe) = std::env::current_exe() {
-            // `ksn` は 1 つの識別子につき 1 本だけキャッシュの直下 (`ksn-<識別子>`) に置き、各エントリはそのハードリンクにする。
-            let shared = cdir.join(format!("ksn-{}", env!("KSN_BUILD_ID")));
-            if shared.exists() && !is_self(&shared) {
-                eprintln!("ksn: shared {} does not match the running ksn; replacing it", shared.display());
-                let _ = fs::remove_file(&shared);
-            }
-            if !shared.exists() {
-                let t = cdir.join(format!("ksn-{}.{}.tmp", env!("KSN_BUILD_ID"), std::process::id()));
-                link_or_copy(&exe, &t);
-                if fs::rename(&t, &shared).is_err() {
-                    let _ = fs::remove_file(&t);
-                }
-            }
-            // 使った印は `ksn-<識別子>.used` に書く (古い識別子の掃除で最近使ったものを残すため)。
-            // 共有実体の mtime は触らない: ハードリンクの ksn は走っている ksn と同じ inode なので、
-            // 触ると実行体のメタデータが変わり、ハッシュのメモが毎回外れて 136 MB を数え直していた。
-            let _ = fs::write(cdir.join(format!("ksn-{}.used", env!("KSN_BUILD_ID"))), "");
-            link_or_copy(if shared.exists() { &shared } else { &exe }, &tmp.join(exe_name()));
-        }
-        copy_tree(&stdlib_dir(), &tmp.join("stdlib"), &[]);
-        let pk = tmp.join("pkg");
-        let mut skip: Vec<&str> = vec!["target", "__pycache__", ".git"];
-        // KSN_CACHE_DIR がパッケージの中を指すと、バンドル時にパッケージと一緒にコピーされて
-        // `pkg/<キャッシュ>/…/pkg/…` と入れ子に膨らむ。最上位の名前を除く。
-        let cdir = cache_dir();
-        if let Ok(rel) = cdir.strip_prefix(&l.pkg.root) {
-            if let Some(top) = rel.iter().next().and_then(|n| n.to_str()) {
-                if !top.starts_with('.') && !skip.contains(&top) {
-                    skip.push(top);
-                }
-            }
-        }
-        copy_tree(&l.pkg.root, &pk, &skip);
-        if release {
-            // 3.2: テストはリリースビルドから除外する (統合テストのファイルも同梱しない)。
-            let _ = fs::remove_dir_all(pk.join("tests"));
-        }
-        for dp in &l.deps {
-            copy_tree(&dp.root, &pk.join("vendor").join(&dp.name), &["target", "__pycache__", ".git"]);
-        }
         let _ = fs::write(tmp.join(".used"), "");
-        write_manifest(&tmp, &bundle_skip());
+        write_manifest(&tmp, &entry_skip());
         if let Err(e) = fs::rename(&tmp, &cached) {
             // 同じキーを並行にビルドした別のプロセスが先に置いた。中身は同じなので、それを使う。
             let _ = fs::remove_dir_all(&tmp);
@@ -6906,23 +6713,13 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
     let out = if explicit { l.pkg.root.join("target").join(&target).join(kind) } else { l.pkg.root.join("target").join(kind) };
     let _ = fs::remove_dir_all(&out);
     let name = l.pkg.name.clone();
-    // リリースで実行ファイルを作るときは、インタプリタ同梱のバンドル (ksn の写しを含む) を `target` に書かない (失敗したら退避せず止まる)。
-    let skip_bundle = release && !allow_bundle && l.pkg.entry().is_some();
-    if runs_here && skip_bundle {
-        let _ = fs::create_dir_all(&out);
-        let _ = fs::write(out.join(BUILD_STAMP), &key);
-    } else if runs_here {
-        copy_entry(&cached, &out);
-        let _ = fs::write(out.join(BUILD_STAMP), &key);
-        // %~dp0 は常に絶対パス。sh 版は $0 (相対パス・PATH 経由の名前) を絶対パスに直してから
-        // pkg へ cd する (cd 後に相対パスの $d/ksn を exec すると失敗するため)。
-        let _ = fs::write(out.join(format!("{}.cmd", name)), "@echo off\r\nset KSN_STDLIB=%~dp0stdlib\r\ncd /d \"%~dp0pkg\"\r\n\"%~dp0ksn.exe\" _exec %*\r\n");
-        let launcher = out.join(&name);
-        let _ = fs::write(&launcher, LAUNCHER_SH);
-        set_exec(&launcher);
-    } else {
-        let _ = fs::create_dir_all(&out);
+    // ライブラリ (entry なし) は実行ファイルを作らない。成果物は無いので、その旨を出して成功する (前のビルドの証明書は消す)。
+    if l.pkg.entry().is_none() {
+        println!("native backend skipped: library package (no executable to build)");
+        finish_cert(&l.pkg.root, Some("library"), &None, &out.join(&name));
+        return 0;
     }
+    let _ = fs::create_dir_all(&out);
     let prog = prog.unwrap();
     // `[native]` の C のライブラリ (3.8)。実行ファイルのリンクにだけ効く (wasm32 は C のライブラリを持てない)。
     let nat = crate::project::native_libs(&l.pkg.manifest);
@@ -6949,7 +6746,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
     // キャッシュに同じキーの生成物があれば複製し、コンパイルとリンクを省く。
     let stored = cached.join(ARTIFACT_DIR).join(exe.file_name().expect("exe has a file name"));
     // 信頼のビルドの証明書は成果物の隣 (`<名前>.cert`) に保存してあり、無ければキャッシュを使わず作り直す。
-    let mut cert_job = (entry.is_some() && untrusted_reason(true, release, allow_bundle, tgt).is_none())
+    let mut cert_job = (entry.is_some() && untrusted_reason(release, tgt).is_none())
         .then(|| CertJob { ctx: cert_ctx(&l, &target, entry.as_deref().unwrap_or(""), confine_target(tgt).then(|| crate::confine::hash(&confine_plan(&l, false))), &gate), out: None });
     let reused = entry.is_some() && artifact_intact(&stored, &stored) && (cert_job.is_none() || stored.with_extension("cert").is_file()) && fs::copy(&stored, &exe).is_ok() && artifact_intact(&stored, &exe);
     let native: Result<(), String> = match &entry {
@@ -7004,62 +6801,28 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
             return 1;
         }
     }
-    if !runs_here {
-        // 対象が今の機械でないときは、バンドル (ホストの ksn) で退避できない。作れなければ理由を出して失敗する。
-        return match native {
-            Ok(()) => {
-                println!("native executable: {}", rel(&norm(&exe)));
-                write_trust(&out, untrusted_reason(true, release, allow_bundle, tgt), &confine_lines(&l, true, tgt));
-                finish_cert(&l.pkg.root, untrusted_reason(true, release, allow_bundle, tgt), &cert_job, &exe);
-                println!("built {} ({}, target {}; cross-compiled, not run here)", rel(&norm(&out)), kind, target);
-                0
-            }
-            Err(why) => {
-                let _ = fs::remove_dir_all(&out);
-                eprintln!("ksn: E9040: cannot make a native executable for target {}: {}", target, why);
-                1
-            }
-        };
-    }
+    // 下ろせない形・clang が無いなどは、バンドルへ退避せず E9040 で止める。作りかけの `target/<kind>` は残さない。
     if let Err(why) = &native {
-        // ライブラリ (entry なし) は実行ファイルを作らないものなので、退避の対象ではなく従来どおり扱う。
-        // 手書きの `Drop` があるパッケージは、バンドル (木走査) が `Drop` を呼ばないので、debug でも退避しない。
-        if entry.is_some() && (has_user_drop(&l, &prog, &user) || (release && !allow_bundle)) {
-            // 3-2: リリースは退避しない。作りかけの target/release を残さず、理由と逃げ道を出して失敗する。
-            let _ = fs::remove_dir_all(&out);
+        let _ = fs::remove_dir_all(&out);
+        if explicit {
+            eprintln!("ksn: E9040: cannot make a native executable for target {}: {}", target, why);
+        } else {
             eprintln!(
-                "ksn: E9040: `ksn build --release` cannot make a native executable: {}. Release builds (and packages with a hand-written `core.ops.Drop`, which the interpreter bundle does not run) do not fall back to the interpreter bundle. Fix the cause, or (without a hand-written Drop) build without `--release` or pass `--allow-bundle` to accept the bundle",
+                "ksn: E9040: `ksn build{}` cannot make a native executable: {}. There is no interpreter bundle to fall back to; fix the cause",
+                if release { " --release" } else { "" },
                 why
             );
-            return 1;
         }
+        return 1;
     }
-    let native_ok = native.is_ok();
-    let unix_bundle = runs_here && !skip_bundle && !crate::kir_llvm::is_windows(tgt) && !crate::kir_llvm::is_wasm(tgt);
-    if !native_ok && unix_bundle {
-        // 失敗した作りかけの `<名前>` を、バンドルの起動スクリプトに戻す。
-        let launcher = out.join(&name);
-        let _ = fs::write(&launcher, LAUNCHER_SH);
-        set_exec(&launcher);
-    }
-    let _ = fs::write(out.join(ARTIFACT_MARK), if native_ok { "native\n" } else { "bundle\n" });
-    match native {
-        Ok(()) => println!("native executable: {}", rel(&norm(&exe))),
-        Err(e) => println!("native backend skipped: {}; the interpreter bundle is used", e),
-    }
-    write_trust(&out, untrusted_reason(native_ok, release, allow_bundle, tgt), &confine_lines(&l, native_ok, tgt));
-    finish_cert(&l.pkg.root, untrusted_reason(native_ok, release, allow_bundle, tgt), &cert_job, &exe);
-    if native_ok && skip_bundle {
-        println!("built {} ({}, target {}; native executable only, no interpreter bundle)", rel(&norm(&out)), kind, target);
-    } else if native_ok {
-        println!("built {} ({}, target {}; native executable + portable interpreter bundle)", rel(&norm(&out)), kind, target);
-    } else {
-        println!("built {} ({}, target {}; portable interpreter bundle)", rel(&norm(&out)), kind, target);
-    }
-    if native_ok {
+    println!("native executable: {}", rel(&norm(&exe)));
+    write_trust(&out, untrusted_reason(release, tgt), &confine_lines(&l, true, tgt));
+    finish_cert(&l.pkg.root, untrusted_reason(release, tgt), &cert_job, &exe);
+    if runs_here {
+        println!("built {} ({}, target {}; native executable only)", rel(&norm(&out)), kind, target);
         println!("built: {} (native)", rel(&norm(&exe)));
     } else {
-        println!("built: {} (interpreter bundle: native build was skipped)", rel(&norm(&out)));
+        println!("built {} ({}, target {}; cross-compiled, not run here)", rel(&norm(&out)), kind, target);
     }
     0
 }
@@ -7154,7 +6917,7 @@ fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: boo
         None => m,
     };
     // 信頼のビルドは深さの検査の省略を使わない (段 3・SOUND-9)。
-    let mut ll = crate::kir_llvm::emit_program(&m, entry, tg.ir, untrusted_reason(true, release, false, tg.ir).is_none()).map_err(|e| BuildFail::Tool(e))?;
+    let mut ll = crate::kir_llvm::emit_program(&m, entry, tg.ir, untrusted_reason(release, tg.ir).is_none()).map_err(|e| BuildFail::Tool(e))?;
     // G10: 証明書の hash・ksn・sysroot の識別子をバイナリに埋める (証明書の本文は埋めない)。
     if let Some(e) = embed {
         ll.push_str(&e);
@@ -7171,7 +6934,7 @@ fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: boo
 /// (ユーザが下ろそうとした入口が最も目立つように)。`max` が `Some(n)` のときは先頭 `n` 件だけ出し、
 /// 超えた分は「... 他 N 件」と件数を出す。
 /// 下ろしの理由 (内部の文言) を利用者向けの文に直す。構文の名前と「行 N」はそのまま残し、
-/// 直し方が決まっている形には回避策を添える (E9040 の本文・`--native-required` の失敗)。
+/// 直し方が決まっている形には回避策を添える (E9040 の本文・`ksn test --both` の失敗)。
 fn user_reason_text(why: &str) -> String {
     let mut s = why
         .replace(" は段階 1 の対象外", " is not supported by native code yet")
@@ -7753,6 +7516,13 @@ pub fn main_cli(args: Vec<String>) -> i32 {
              決まらない型は型注釈を書いて直す (例: `let n: Option<u32> = None`)。詳しくは `ksn explain E2044`。"
         );
         return 2;
+    }
+    // バンドル (インタプリタ同梱の実行体) の廃止で消した旗。黙って無視せず、E9040 の説明つきで止める。
+    for (cmd, flag) in [("build", "--allow-bundle"), ("test", "--native-required")] {
+        if args[0] == cmd && rest[..cut].iter().any(|a| a == flag) {
+            eprintln!("ksn: E9040: `{}` was removed: the interpreter bundle is gone, so a form that does not lower to native code always stops with E9040 (see `ksn explain E9040`)", flag);
+            return 2;
+        }
     }
     let tail = rest.split_off(cut);
     rest.retain(|a| a != "--strict-types");

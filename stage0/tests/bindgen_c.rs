@@ -197,9 +197,12 @@ fn bindgen_c_calls_the_c_library_the_same_in_run_and_native() {
     let _ = fs::remove_dir_all(&cache);
     let out = text(&b.stdout) + &text(&b.stderr);
     let bin = t.0.join("target/debug/sample");
-    let launcher = if crate::common::artifact_is_native(&bin) { bin } else { t.0.join("target/debug/sample") };
-    assert!(launcher.exists(), "ネイティブもバンドルもない: {}", out);
-    let n = Command::new(&launcher).current_dir(&t.0).output().unwrap();
+    if !bin.exists() {
+        // LLVM に下ろせない形なら、退避せず E9040 で止まる (比べる相手が無い)。
+        assert!(out.contains("E9040"), "{}", out);
+        return;
+    }
+    let n = Command::new(&bin).current_dir(&t.0).output().unwrap();
     assert_eq!(n.status.code(), Some(0), "native: {}", text(&n.stderr));
     assert_eq!(text(&n.stdout), text(&i.stdout), "native: {}", text(&n.stderr));
 }

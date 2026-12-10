@@ -27,7 +27,7 @@ fn run_everywhere(name: &str, k: u64) -> (Option<i32>, String, String) {
             let mut c = Command::new(exe());
             c.args(["build", "--backend", "llvm"]).current_dir(&t.0);
             if release {
-                c.args(["--release", "--allow-bundle"]);
+                c.args(["--release"]);
             }
             let o = c.output().unwrap();
             let out = text(&o.stdout) + &text(&o.stderr);
