@@ -81,3 +81,36 @@
 - `tests/engine_compare.py --floor tests/vm_fallback_floor.json`: 不一致 0 (ref_timeout は上限より少ない旨の注記のみ)。
 - `par_test.py --tier fast --profile dev-fast --jobs 4`: 1579 passed, 3 failed。ui_parity は既知 (対象外)。`wrapping_types` は下りるようになって期待の文言 (`bundle fallback 0`) が合わなくなっていたので `both: llvm` に直した (直後 8 passed)。`net_async` の windows_and_wasm は単体で通る (並列時の揺れ)。
 - 対象外の既知の失敗: cache_incremental の kvapp_test_both_is_llvm_not_bundle・llvm_builds_of_real_packages_match_run、packages の two_package_example...、ui_parity (lock E9048・path 依存。この worktree の環境要因)。
+
+## 6. 第 2 次 (w/m6lower の続き。dev 取り込みは済み = 既に最新)
+
+決定 (利用者): E9040 になる形を試験でも 0 にしてから dev へ取り込む。小さい順 (8・4・3・5・7・6) に進めた結果。
+
+### 6.1 形ごとの前 → 後
+
+| 形 | 前 | 後 | 下ろし方 |
+|---|---|---|---|
+| 8. bindgen の `raw_sample_each` (包みが関数引数をコールバックへ転送) | E9040 (`extern raw_sample_each の引数の型が合わない (Unit / FnPtr)`) | 下りる | 原因: 関数項目 `sample.main.cb` を渡された包み `sample.sample_each(r, f, user)` の引数 `f` は、呼び先が静的に決まる局所 (`Kind::Closure`、値は Unit) として単相化されており、`fn_ptr_arg` が局所を値 (`lw.expr`) で読んで Unit になっていた。取り込みが無ければ `Op::FnPtr { callee: key }` を渡す (`kir_lower_ffi.rs` の `fn_ptr_arg`)。取り込みがあれば理由つきで断る |
+| 4. スカラーの `display_fmt(&mut f)` / `debug_fmt(&mut f)` | E9040 (メソッド display_fmt は対象外) | 下りる (整数・bool・char。浮動小数は `need_display` / `need` が許す範囲) | 一時の `String` ヘッダ (24 バイト) へ `push_display` と同じ表示の関数 (`Gen::new_sink`) で書き、`core.fmt.Formatter.push_bytes(&mut f, bytes)` へ渡す。結果は `push_bytes` の `Result<(), core.fmt.Error>` (収まらなければ Err で何も書かない。VM と同じ)。一時のバッファとヘッダは解放。char の Display は `String.push` (`string_push_char` に `own_rt` を足した)。受け手の型 (char と u32 の区別) は呼び先の欄の型表から (`kir_lower_scalar.rs` の `recv_local_src`)。`kir_lower_check.rs` の `scalar_fmt_call` |
+| 3. `Option` / `Result` / 列挙型 / 利用者の型の `cmp`・`partial_cmp`、整数の `partial_cmp` | E9040 | 下りる | `kir_debug.rs` の `Gen::need_cmp`: 型ごとの順序の関数 `(a, b) -> usize` (0 小・1 等・2 大。`ksn.bs.cmp` と同じ表現)。整数・bool・char・`&str`・`String` (`ksn.bs.cmp`)・`Option` / `Result` (タグが偽の枝が小さい。同じ枝ならペイロード)・派生の `Ord` (構造体は欄順、列挙型は宣言順の変種のあと欄順)・手書きの `cmp` (枠のバイトへ値を置いて参照で呼び、戻りの `Ordering` のタグを 0/1/2 へ)。`agg_eq` も手書きの `eq` を呼ぶ形に (入れ子の `Option<t.P>` の `==`)。呼び出し側は `agg_cmp_call` (`kir_lower_check.rs`) が 0/1/2 を `Ordering` (`partial_cmp` は `Some`) にする。所有物を持つ型は値渡しで所有が移るので対象外のまま |
+| 5. `v.iter().count()` と局所の値の反復子 (`let it = v.iter(); it.next(); it.count()`) | E9040 | 下りる | `core.slice.Iter<T>` を「残りの要素の fat `{ptr, len}`」(スライスと同じ表現。`Kind::Slice`) にし、`iter()` は `as_slice` と同じ、`count()` は len、`next()` は先頭の値を `Some` に包んで ptr を要素幅だけ・len を 1 つ進める (`kir_lower_str.rs` の `slice_next`。`Option<&T>` のペイロードは参照先の値 = T のスカラー)。`for` と `core.iter.*` の連なりは従来の経路 (影響なし) |
+| 6. `VecDeque` | E9040 (`alloc.collections.VecDeque.new`) | 下りる | `alloc.vec.Vec` の上に Kasane で書いた (`spec/stdlib/alloc/collections.ksn` / `.ksnr`。型の欄は `items: Vec<T, A>` 1 つに変更、sig の関数宣言を本体へ移した、`natives.rs` の `VecDeque.new` を外した、`stage0/src/kverify/kir_intrinsics.rs` を `spec/tools/gen_intrinsics.py` で作り直した)。先頭の出し入れは O(n) (木走査の組み込みと同じ)。リングバッファ化は性能の話で、必要になってからでよい |
+| 7. 局所の `std.sync.Mutex.new` | E9040 | **残る** (未着手) | 下の 6.2 |
+| 2. `Vec<Box<dyn Trait>>` | E9040 | **残る** (未着手) | 下の 6.2 |
+| 1. 128 ビットの `Option` / `Result` ペイロード | E9040 | **残る** (未着手) | 下の 6.2 |
+
+### 6.2 残る形 (E9040 のまま) と見積もり・設計メモ
+
+- 7. 局所の `Mutex.new` (clif_sync): static の `Mutex` の置き場 (`kir_lower_sync.rs` の大域のバイト列: 旗 + `pthread_mutex_t` (+16) + 値 (+8 または +80)) と同じ並びのブロックを局所に持つ形が自然。設計の分かれ目は置き場: (a) フレーム (`FrameBytes`) ならスレッドへ参照で渡せるが、`m` の値渡し (返す・構造体に入れる) で番地がぶら下がる。(b) ヒープなら Mutex の `Drop` (`pthread_mutex_destroy` + `HeapFree`) を `m` のスコープの終わりへ足す必要がある。局所の型 `std.sync.Mutex<T>` を `conv_t` が `Ty::Ptr` に写す (`Kind::Mutex` 新設) ところから要る。見積もり: 中〜大 (1 日)。(a) を「`m` の使い道が `m.lock()` の受け手と `&m` だけ」に限る走査つきで始めるのが最小。
+- 2. `Vec<Box<dyn Trait>>` (box_dyn の周回 4 本・limit・g35_d、6 入力): `Box<dyn>` は 2 語 (データ番地 + vtable) で、`Vec` の要素の幅 (`elem_size`) が 8 までのスカラー/集成体の前提。`Vec<(ptr, ptr)>` として 16 バイトの要素を持つ道 (`Kind::Vec(Some(Ty::Agg(box_dyn)))`) と、`self.items[i].grow()` / `for b in self.items.iter() { b.tag() }` の dyn 呼び出し (要素の場所から `{data, vtable}` を読んで `kir_lower_dyn.rs` の呼び出しへ) と、`Vec` の drop が各 `Box<dyn>` の drop (vtable の drop スロット) を呼ぶ形が要る。見積もり: 大 (`kir_lower_dyn.rs`・`kir_lower_coll.rs`・drop の生成。1 枝)。
+- 1. 128 ビットのペイロード (9 入力): `Pay` は 64 ビットの枠に tag を 1 bit 入れる表現 (`kir.rs` の `Pay` / `Ty::Opt`・`Res` の配置)。128 ビットを入れるには `Ty::Opt` の表現を「tag バイト + 16 バイトの値 (24 バイト)」のような集成体へ広げ、`kir_llvm.rs`・VM (`vm/compile.rs` の `opt_shape`・`LoadOpt` / `StoreOpt`)・検算器 (`kverify/` の Opt の規則と E9072 の証明)・`kir_exec.rs` を同時に直す必要がある。値の表現を広げるので検算器の証明の見直しを含み、この枝では手を付けない。見積もり: 大 (専用の 1 枝、検算器の再証明つき)。
+- 9. 連鎖した `std.io.stdout().flush()` は意図して残す (E9040 の見本)。`abs` の重複シンボル・clang 無しも設計どおり。
+
+### 6.3 試験の戻し (第 2 次)
+
+- `bindgen_c.rs`: `bindgen_c_calls_the_c_library_the_same_in_run_and_native` を、実行ファイルができて出力が `run` と一致することを必須にした (E9040 を許す緩みを外した)。
+- `fmt_fix.rs` の `formatter_edge_cases_run_natively` と `tooling.rs` の `scalar_display_and_derived_methods_run_in_both`: `test --both` が通り `(both: llvm)`。
+- `tooling.rs`: `str_slice_option_result_sig_methods_run_in_both`・`derived_cmp_and_iter_count_boundaries_run_native`・`derived_comparisons_use_nested_user_impls_and_declared_variant_order` を `(both: llvm)` の一致に戻した。
+- `kir_native.rs` の `the_llvm_backend_runs_vecdeque_like_the_interpreter`: ネイティブの出力が VM と一致することを必須に (debug・release)。
+- まだ E9040 を期待する試験 (残る形の分): `cache_incremental.rs` の `the_llvm_backend_compiles_mutex_lock_and_guard` (局所の Mutex)、box_dyn 系、128 ビット系 (`tooling.rs` の `i128_u128_checked_and_wrapping_native`・`test_both_stops_with_e9040_when_llvm_cannot_build_128_bit_integers`・`test_both_stops_with_e9040_when_llvm_cannot_lower_a_test`・`clif_128_bit_integers_are_native_only_where_supported`、`kir_native.rs` の `test_i128`)、連鎖した `flush` の見本 (`test_both_strict`・`e9040_user_terms`)。
+- `spec/tools/check_all.py` の G8 (`cache_incremental.rs::release_build_does_not_fall_back_to_the_bundle_but_debug_does` が無い) はこの枝の前からの失敗 (w/s5m6 の書き換えで試験名が変わったのに guarantees.toml が古い。取り込み側で直す)。
