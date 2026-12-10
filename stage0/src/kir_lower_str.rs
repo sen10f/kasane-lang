@@ -122,12 +122,8 @@ impl<'a> Lw<'a> {
                 if self.vty(h) != fat || self.vty(sep) != fat || self.ty_of(e).ok() != Some(it) {
                     return Some(self.err(line, "メソッド split の受け手・区切り・結果の型が段階 1 の対象外"));
                 }
-                let rp = self.emit(Ty::Ptr(0), Op::Field { a: h, off: 0 });
-                let rl = self.emit(Ty::Usize, Op::Field { a: h, off: 8 });
-                let sp = self.emit(Ty::Ptr(0), Op::Field { a: sep, off: 0 });
-                let sl = self.emit(Ty::Usize, Op::Field { a: sep, off: 8 });
                 let no = self.emit(Ty::Bool, Op::Const(0));
-                Some(Ok(Some(self.emit(it, Op::Make { variant: None, fields: vec![rp, rl, sp, sl, no] }))))
+                Some(Ok(Some(self.emit(it, Op::Make { variant: None, fields: vec![h, sep, no] }))))
             }
             // `&str` の先頭/末尾から ASCII 空白だけを削る。結果は元の文字列の部分 (ptr, len) の fat 値。
             "trim" | "trim_start" | "trim_end" => {
@@ -813,14 +809,14 @@ impl<'a> Lw<'a> {
             return self.err(line, "split の next の結果が Option<&str> ではない");
         }
         let cur = self.read_slot(s);
-        let rp = self.emit(Ty::Ptr(0), Op::Field { a: cur, off: 0 });
-        let rl = self.emit(Ty::Usize, Op::Field { a: cur, off: 8 });
-        let sp = self.emit(Ty::Ptr(0), Op::Field { a: cur, off: 16 });
-        let sl = self.emit(Ty::Usize, Op::Field { a: cur, off: 24 });
+        let rest = self.emit(fat, Op::Field { a: cur, off: 0 });
+        let sep = self.emit(fat, Op::Field { a: cur, off: 16 });
+        let rp = self.emit(Ty::Ptr(0), Op::Field { a: rest, off: 0 });
+        let rl = self.emit(Ty::Usize, Op::Field { a: rest, off: 8 });
+        let sp = self.emit(Ty::Ptr(0), Op::Field { a: sep, off: 0 });
+        let sl = self.emit(Ty::Usize, Op::Field { a: sep, off: 8 });
         let done = self.emit(Ty::Bool, Op::Field { a: cur, off: 32 });
         let zero = self.emit(Ty::Usize, Op::Const(0));
-        let rest = self.emit(fat, Op::Make { variant: None, fields: vec![rp, rl] });
-        let sep = self.emit(fat, Op::Make { variant: None, fields: vec![sp, sl] });
         let (chk, _) = self.new_block(&[]);
         let (srch, _) = self.new_block(&[]);
         let (last, _) = self.new_block(&[]);
@@ -841,18 +837,18 @@ impl<'a> Lw<'a> {
         // 見つからない: 残り全部が最後の片
         self.cur = Some(last);
         let yes = self.emit(Ty::Bool, Op::Const(1));
-        let st = self.emit(it, Op::Make { variant: None, fields: vec![rp, rl, sp, sl, yes] });
+        let st = self.emit(it, Op::Make { variant: None, fields: vec![rest, sep, yes] });
         let some = self.emit(res, Op::Some(rest));
         self.goto(join, vec![some, st]);
         // 見つかった: 手前が片、区切りの後ろが残り
         self.cur = Some(fnd);
         let i = self.emit(Ty::Usize, Op::Payload(found));
-        let piece = self.emit(fat, Op::Make { variant: None, fields: vec![rp, i] });
+        // 片 `rest[..i]` と残り `rest[i + sep.len..]`: `find` が返す `i + sep.len ≤ rest.len` を分岐で確かめてから切る (外れたら空。`find` の結果では起きない)。
+        let piece = super::for_lower::checked_prefix(self, fat, rp, rl, i);
         let skip = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: sl });
-        let np = self.emit(Ty::Ptr(0), Op::PtrAdd { p: rp, off: skip });
-        let nl = self.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: rl, b: skip });
+        let tail = super::for_lower::checked_slice(self, fat, rp, rl, skip, rl);
         let no = self.emit(Ty::Bool, Op::Const(0));
-        let st2 = self.emit(it, Op::Make { variant: None, fields: vec![np, nl, sp, sl, no] });
+        let st2 = self.emit(it, Op::Make { variant: None, fields: vec![tail, sep, no] });
         let some2 = self.emit(res, Op::Some(piece));
         self.goto(join, vec![some2, st2]);
         self.cur = Some(join);

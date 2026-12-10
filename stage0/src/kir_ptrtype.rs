@@ -119,6 +119,9 @@ pub fn legalize(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::
                             o => format!("{:?}", o).split(|c: char| !c.is_alphanumeric()).next().unwrap_or("?").to_string(),
                         };
                         eprintln!("UOP {} {} {}", if f.full_power { "UserFull".to_string() } else { format!("{:?}", f.origin) }, f.key, k);
+                        if std::env::var("KSN_UNTYPED_IDS").is_ok() {
+                            eprintln!("UID {} %{}", f.key, v);
+                        }
                     }
                 }
                 if f.origin == Origin::User && !f.full_power && mode == "2" {
@@ -358,25 +361,47 @@ fn type_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::A
     // 複数の欄を持つ局所 (タプル・構造体・複数の変数をまとめた枠): 読み書きがすべて定数の位置・スカラーか型なしの ptr で、欄が重ならず枠に収まるなら、見たままの欄の `Rec`。
     let mut recs = false;
     let mut shape: HashMap<VId, Option<Vec<(u32, Ty)>>> = HashMap::new();
+    // 集成体の欄の中のスカラーの読み (欄ごとの順序によらず後で畳む): (番地, 位置, 型)。
+    let mut inner: Vec<(VId, u32, Ty, bool)> = vec![];
     for i in f.blocks.iter().flat_map(|b| b.insts.iter()) {
-        let (p, off, t) = match &i.op {
-            Op::MemLoad { p, off } => (*p, *off, if let Ty::Ptr(_) = i.ty { Ty::Ptr(0) } else { i.ty }),
-            Op::MemStore { ty, p, off, .. } => (*p, *off, if let Ty::Ptr(_) = ty { Ty::Ptr(0) } else { *ty }),
+        let (p, off, t, store) = match &i.op {
+            Op::MemLoad { p, off } => (*p, *off, if let Ty::Ptr(_) = i.ty { Ty::Ptr(0) } else { i.ty }, false),
+            Op::MemStore { ty, p, off, .. } => (*p, *off, if let Ty::Ptr(_) = ty { Ty::Ptr(0) } else { *ty }, true),
             _ => continue,
         };
         if sizes.contains_key(&p) && !hdr.contains_key(&p) && !matches!(acc.get(&p), Some(Some(_))) {
             let e = shape.entry(p).or_insert_with(|| Some(vec![]));
             if let Some(fs) = e {
-                if !(scalar(t) || t == Ty::Ptr(0)) {
+                if scalar(t) || t == Ty::Ptr(0) {
+                    inner.push((p, off, t, store));
+                }
+                if !(scalar(t) || t == Ty::Ptr(0) || matches!(t, Ty::Agg(_))) {
                     *e = None;
-                } else if let Some((_, ot)) = fs.iter().find(|(o, _)| *o == off) {
-                    if *ot != t {
-                        *e = None;
+                } else if let Some((_, ot)) = fs.iter().find(|(o, _)| *o == off).copied() {
+                    if ot != t {
+                        // 同じ位置に集成体と欄が重なる形は集成体の欄に畳む (下で、集成体の中への書きは取り下げる)。
+                        if matches!(ot, Ty::Agg(_)) || matches!(t, Ty::Agg(_)) {
+                            fs.retain(|(o, _)| *o != off);
+                            fs.push((off, if matches!(t, Ty::Agg(_)) { t } else { ot }));
+                        } else {
+                            *e = None;
+                        }
                     }
                 } else {
                     fs.push((off, t));
                 }
             }
+        }
+    }
+    // 集成体の欄の中のスカラーの読みは、その集成体の欄に畳む (書きの形は上の重なりで取り下げる)。
+    for (p, off, t, store) in inner {
+        let Some(e) = shape.get_mut(&p) else { continue };
+        let Some(fs) = e else { continue };
+        let covered = fs.iter().any(|(o, ft)| matches!(ft, Ty::Agg(_)) && off.checked_sub(*o).is_some_and(|rel| ptrcheck::inner_field(&m.aggs, *ft, rel, t).is_some()));
+        if covered && store {
+            *e = None;
+        } else if covered {
+            fs.retain(|(o, ft)| !(*o == off && *ft == t));
         }
     }
     for i in f.blocks.iter_mut().flat_map(|b| b.insts.iter_mut()) {

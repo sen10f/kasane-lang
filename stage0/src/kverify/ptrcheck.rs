@@ -208,6 +208,8 @@ fn field_of(c: &Ctx, k: u32, off: u32, t: Ty, what: &str) -> Result<Ty, String> 
             .iter()
             .find(|(o, ft)| *o == off && erase(*ft) == erase(t))
             .map(|(_, ft)| *ft)
+            // 読みだけ: 集成体の欄の中の欄 (構造体・タプルの入れ子) を読むのは、その集成体の値の欄を読むのと同じ (書きは範囲型などの不変条件を壊すので認めない)。
+            .or_else(|| if what == "load" { fields.iter().find_map(|(o, ft)| inner_field(&c.m.aggs, *ft, off.checked_sub(*o)?, t)) } else { None })
             .ok_or_else(|| format!("{}: 区域 {} に +{} の {} の欄がない", what, k, off, t.name())),
         Area::One(ot) if off == 0 && erase(*ot) == erase(t) => Ok(*ot),
         Area::One(_) => Err(format!("{}: 区域 {} (1 つの値) の位置 0 の {} 以外は読み書きできない", what, k, t.name())),
@@ -222,6 +224,19 @@ fn field_of(c: &Ctx, k: u32, off: u32, t: Ty, what: &str) -> Result<Ty, String> 
         }
         Area::Elems { .. } => Err(format!("{}: 要素の列 (区域 {}) は直には読み書きできない (PtrAdd で 1 つに絞る)", what, k)),
     }
+}
+
+/// 集成体 `ft` (構造体・タプル) の中の、位置 `rel` の型 `t` の欄の型 (入れ子の集成体の中も)。
+pub fn inner_field(aggs: &[AggDef], ft: Ty, rel: u32, t: Ty) -> Option<Ty> {
+    let Ty::Agg(ai) = ft else { return None };
+    let (AggKind::Struct(fs) | AggKind::Tuple(fs)) = &aggs.get(ai as usize)?.kind else { return None };
+    fs.iter().find_map(|f| {
+        if f.off == rel && erase(f.ty) == erase(t) {
+            Some(f.ty)
+        } else {
+            inner_field(aggs, f.ty, rel.checked_sub(f.off)?, t)
+        }
+    })
 }
 
 /// 関数 `f` の番地の命令を区域の表で検算する。成功なら型なしの Ptr の命令の数を返す。

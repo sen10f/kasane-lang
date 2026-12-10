@@ -443,6 +443,15 @@ impl AggTab {
     /// `Option<&T>` のペイロード: 要素の番地 (`ptr`) 1 つの構造体。借用なので `owns_heap` は偽 (解放しない)。名前は `bref`。
     /// 要素 `elem` を指す `bref`。`Box` の中身にできる集成体なら番地の欄を `ptr#One(elem)` にした `bref#N` (参照への bitcast が型なしの命令にならない)、それ以外は型なしの `bref`。
     pub fn bref_to(&mut self, elem: Ty) -> Ty {
+        // 128 ビット以外のスカラー (`Option<&mut i64>` など) を指す番地も、1 つの値の区域 (`ptr#One(スカラー)`) にする。
+        if (elem.is_int() || elem.is_float() || elem == Ty::Bool) && !matches!(elem, Ty::I128 | Ty::U128) {
+            let name = format!("bref#{}", crate::kir::fmt_ty(elem));
+            if let Some(&i) = self.by_name.get(&name) {
+                return Ty::Agg(i);
+            }
+            let pty = Ty::Ptr(self.area(crate::kir::Area::One(elem)));
+            return self.push(name, 8, 8, AggKind::Struct(vec![Field { name: "ptr".to_string(), ty: pty, off: 0 }]));
+        }
         let Ty::Agg(n) = elem else { return self.bref() };
         // `Box` の中身にできる集成体か、`Vec`・`String` のヘッダ (見出しの区域 `Rec` へ見方を移せる)。
         if !(self.typable_box_elem(elem) || (is_vec_name(&self.defs[n as usize].name) && size_of(&self.defs, elem) > 0)) {
@@ -549,11 +558,11 @@ impl AggTab {
         if let Some(&i) = self.by_name.get("split_it") {
             return Ty::Agg(i);
         }
+        // 残りと区切りは `fat` の値 (組の証拠は `fat` を作る所で見る)。配置は ptr・len・ptr・len・done と同じ 40 バイト。
+        let fat = self.fat();
         let fields = vec![
-            Field { name: "rest_ptr".to_string(), ty: Ty::Ptr(0), off: 0 },
-            Field { name: "rest_len".to_string(), ty: Ty::Usize, off: 8 },
-            Field { name: "sep_ptr".to_string(), ty: Ty::Ptr(0), off: 16 },
-            Field { name: "sep_len".to_string(), ty: Ty::Usize, off: 24 },
+            Field { name: "rest".to_string(), ty: fat, off: 0 },
+            Field { name: "sep".to_string(), ty: fat, off: 16 },
             Field { name: "done".to_string(), ty: Ty::Bool, off: 32 },
         ];
         self.push("split_it".to_string(), 40, 8, AggKind::Struct(fields))
@@ -666,11 +675,11 @@ impl AggTab {
         t
     }
 
-    /// `Box<elem>` の ptr の欄を型つきにできる中身か (大きさのある構造体・タプル・列挙型。Vec・配列・fat・Box<dyn> は型なし)。
+    /// `Box<elem>` の ptr の欄を型つきにできる中身か (構造体・タプル・列挙型。再帰する型は作っている途中で大きさが 0 のことがあるので大きさは見ない。Vec・配列・fat・Box<dyn> は型なし)。
     pub fn typable_box_elem(&self, elem: Ty) -> bool {
         let Ty::Agg(i) = elem else { return false };
         let d = &self.defs[i as usize];
-        !matches!(d.kind, AggKind::Array(..)) && !is_fat_name(&d.name) && !is_vec_name(&d.name) && !d.name.starts_with("dynbox<") && !d.name.starts_with("dynref<") && size_of(&self.defs, elem) > 0
+        !matches!(d.kind, AggKind::Array(..)) && !is_fat_name(&d.name) && !is_vec_name(&d.name) && !d.name.starts_with("dynbox<") && !d.name.starts_with("dynref<")
     }
 
     /// `Box<elem>` の ptr の欄の型 (型つきなら `ptr#One(elem)`)。
