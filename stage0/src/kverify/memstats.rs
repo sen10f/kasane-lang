@@ -77,7 +77,7 @@ pub fn count(f: &Func, aggs: &[AggDef]) -> BTreeMap<(&'static str, &'static str)
         };
         for (bi, b) in f.blocks.iter().enumerate() {
             if bi > 0 {
-                for p in b.params.iter().filter(|p| p.1 == Ty::Ptr) {
+                for p in b.params.iter().filter(|p| p.1 == Ty::Ptr(0)) {
                     for a in incoming.get(&p.0).into_iter().flatten() {
                         if let Some(&s) = st.get(a) {
                             set(&mut st, p.0, s);
@@ -85,7 +85,7 @@ pub fn count(f: &Func, aggs: &[AggDef]) -> BTreeMap<(&'static str, &'static str)
                     }
                 }
             }
-            for i in b.insts.iter().filter(|i| i.ty == Ty::Ptr) {
+            for i in b.insts.iter().filter(|i| i.ty == Ty::Ptr(0)) {
                 let s = match &i.op {
                     Op::FrameBytes { size } | Op::GlobalBytes { size, .. } => (Base::Slot(*size), Some(0)),
                     Op::StaticBytes(v) => (Base::Slot(v.len() as u32), Some(0)),
@@ -111,7 +111,7 @@ pub fn count(f: &Func, aggs: &[AggDef]) -> BTreeMap<(&'static str, &'static str)
             Op::MemLoad { p, off } => ("load", classify(get(p), *off as u64, size_of(aggs, i.ty) as u64)),
             Op::MemStore { ty, p, off, .. } => ("store", classify(get(p), *off as u64, size_of(aggs, *ty) as u64)),
             Op::PtrAdd { .. } => ("ptradd", classify(get(&i.dst), 0, 0)),
-            Op::Bitcast { src: Ty::Ptr, a } => match i.ty {
+            Op::Bitcast { src: Ty::Ptr(_), a } => match i.ty {
                 Ty::Ref(_, pt) => ("toref", classify(get(a), 0, size_of(aggs, pt.ty()) as u64)),
                 _ => continue,
             },
@@ -127,7 +127,7 @@ mod tests {
     use super::*;
 
     fn counts(body: &str) -> Vec<(&'static str, &'static str, usize)> {
-        let text = format!("kir 1\n\nfn t.m key=t.m uses=[alloc] panics=may stack=- ret=unit\n{}end t.m\n", body);
+        let text = format!("kir 2\n\nfn t.m key=t.m uses=[alloc] panics=may stack=- ret=unit\n{}end t.m\n", body);
         let m = crate::kir::parse_module(&text).unwrap();
         count(&m.funcs[0], &m.aggs).into_iter().map(|((a, b), n)| (a, b, n)).collect()
     }

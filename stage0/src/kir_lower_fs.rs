@@ -45,7 +45,7 @@ fn fs_fd(lw: &mut Lw, rv: VId, rt: Ty, line: usize) -> LR<VId> {
 /// `&mut [u8]` (fat) のバッファを `(ptr, len)` に分解する。
 pub(super) fn fs_buf_ptr_len(lw: &mut Lw, buf: VId, line: usize) -> LR<(VId, VId)> {
     let buf = match lw.vty(buf) {
-        Ty::Ref(_, Pointee::Agg(ai)) if lw.aggs.borrow().defs[ai as usize].name == "fat" => {
+        Ty::Ref(_, Pointee::Agg(ai)) if lw.aggs.borrow().defs[ai as usize].name.starts_with("fat") => {
             lw.emit(lw.fat_ty(), Op::Load(buf))
         }
         _ => buf,
@@ -53,7 +53,7 @@ pub(super) fn fs_buf_ptr_len(lw: &mut Lw, buf: VId, line: usize) -> LR<(VId, VId
     if lw.vty(buf) != lw.fat_ty() {
         return lw.err(line, "fs のバッファは &[u8] ではない");
     }
-    let ptr = lw.emit(Ty::Ptr, Op::Field { a: buf, off: 0 });
+    let ptr = lw.emit(Ty::Ptr(0), Op::Field { a: buf, off: 0 });
     let len = lw.emit(Ty::Usize, Op::Field { a: buf, off: 8 });
     Ok((ptr, len))
 }
@@ -71,7 +71,7 @@ fn read_to_end(lw: &mut Lw, args: &[V], line: usize) -> LR<Option<VId>> {
     let ft = lw.vty(fv);
     let fd = fs_fd(lw, fv, ft, line)?;
     let Some(h) = lw.expr(&args[1])? else { return Ok(None) };
-    if lw.vty(h) != Ty::Ptr {
+    if !lw.vty(h).is_ptr() {
         return lw.err(line, "std.fs.read_to_end の出力がヘッダのアドレスでない (Vec<u8> の &mut のはず)");
     }
     Ok(Some(read_fd_to_end(lw, fd, h)))
@@ -90,10 +90,10 @@ pub(super) fn read_fd_to_end(lw: &mut Lw, fd: VId, h: VId) -> VId {
     let total = hp[0];
     let chunk = lw.emit(Ty::Usize, Op::Const(4096));
     super::own::reserve(lw, h, chunk);
-    let base = lw.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
+    let base = lw.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
     let len = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
     let cap = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 16 });
-    let dst = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off: len });
+    let dst = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off: len });
     let room = lw.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: cap, b: len });
     let r = lw.emit(res_ty, Op::FsRead { fd, buf: dst, len: room });
     let is_err = lw.emit(Ty::Bool, Op::Tag(r));
@@ -141,7 +141,7 @@ fn read_dir_raw(lw: &mut Lw, args: &[V], line: usize) -> LR<Option<VId>> {
 /// `read_dir_raw` の本体: `kind` (`ReadDir` はパス、`ReadDirAt` は開いている Dir の記述子 `src`) で `v` の末尾へ足す。
 fn read_dir_into(lw: &mut Lw, kind: FsK, path: VId, out: &V, line: usize) -> LR<Option<VId>> {
     let Some(h) = lw.expr(out)? else { return Ok(None) };
-    if lw.vty(h) != Ty::Ptr {
+    if !lw.vty(h).is_ptr() {
         return lw.err(line, "std.fs.read_dir_raw の出力がヘッダのアドレスでない (Vec<u8> の &mut のはず)");
     }
     let res_ty = fs_err_ty(lw, Ty::Usize);
@@ -152,10 +152,10 @@ fn read_dir_into(lw: &mut Lw, kind: FsK, path: VId, out: &V, line: usize) -> LR<
     lw.cur = Some(hd);
     let need = hp[0];
     super::own::reserve(lw, h, need);
-    let base = lw.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
+    let base = lw.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
     let len = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
     let cap = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 16 });
-    let dst = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off: len });
+    let dst = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off: len });
     let room = lw.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: cap, b: len });
     let r = lw.emit(res_ty, Op::FsSys { kind, args: vec![path, dst, room] });
     let is_err = lw.emit(Ty::Bool, Op::Tag(r));
@@ -286,7 +286,7 @@ pub(super) fn fs_call(lw: &mut Lw, _e: &V, name: &str, args: &[V], line: usize) 
         // R1: 範囲の表 (下ろしの定数。kir_lower の `fs_table`)。
         "std.fs.scope_table_raw" => {
             let bytes = super::fs_table().into_bytes();
-            let data = lw.emit(Ty::Ptr, Op::StaticBytes(bytes.clone()));
+            let data = lw.emit(Ty::Ptr(0), Op::StaticBytes(bytes.clone()));
             let n = lw.emit(Ty::Usize, Op::Const(bytes.len() as i128));
             let fat = lw.fat_ty();
             return Ok(Some(lw.emit(fat, Op::Make { variant: None, fields: vec![data, n] })));
@@ -467,7 +467,7 @@ pub(super) fn fs_method(lw: &mut Lw, _e: &V, name: &str, recv: VId, rt: Ty, args
             if name == "temp_beneath" {
                 let v = vs[1];
                 let v = match lw.vty(v) {
-                    Ty::Ref(_, Pointee::Agg(ai)) if lw.aggs.borrow().defs[ai as usize].name == "fat" => lw.emit(lw.fat_ty(), Op::Load(v)),
+                    Ty::Ref(_, Pointee::Agg(ai)) if lw.aggs.borrow().defs[ai as usize].name.starts_with("fat") => lw.emit(lw.fat_ty(), Op::Load(v)),
                     _ => v,
                 };
                 vs[1] = v;

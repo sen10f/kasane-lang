@@ -10,7 +10,7 @@
 use super::coll::{self, Kind};
 use super::{Lw, LR};
 use crate::check::{items, nf, nlineno as nline};
-use crate::kir::{Aop, Cc, Mode, Op, Pay, Pointee, Ty, VId};
+use crate::kir::{Aop, Block, Cc, Func, Mode, Op, Pay, Pointee, Term, Ty, VId};
 use crate::parser::V;
 use crate::types::Ty as Src;
 
@@ -24,6 +24,48 @@ fn arith(lw: &mut Lw, op: Aop, a: VId, b: VId) -> VId {
 
 fn cmp(lw: &mut Lw, cc: Cc, a: VId, b: VId) -> VId {
     lw.emit(Ty::Bool, Op::Cmp { cc, ty: Ty::Usize, a, b })
+}
+
+/// 型の名前を鍵に使える文字だけにする。
+fn tag(t: Ty) -> String {
+    crate::kir::fmt_ty(t).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
+}
+
+/// 補助の関数 `key` (origin = rt。`uses`・`may_panic` は呼び元の関数と同じ) を、まだなければ子の `Lw` で `body` から作り、`args` で呼ぶ。
+/// 見出しの記憶 (`mem.load` / `mem.store` / `ptr.add`) の読み書きは利用者の関数に置かず、補助の中にだけ置く (スレッドの `ksn.thr.fill.*` と同じ)。
+fn aux_call(lw: &mut Lw, key: String, args: &[VId], ret: Ty, body: impl FnOnce(&mut Lw, &[VId]) -> LR<Option<VId>>) -> LR<Option<VId>> {
+    if !lw.coll.extra.iter().any(|(f, _)| f.key == key) {
+        let mut child = Lw::new(lw.p, lw.tys, lw.aggs, lw.def);
+        child.subst = lw.subst.clone();
+        child.mono_done = lw.mono_done.clone();
+        child.mono_shared = lw.mono_shared.clone();
+        child.ret = ret;
+        let ptys: Vec<Ty> = args.iter().map(|a| lw.vty(*a)).collect();
+        let (_, pv) = child.new_block(&ptys);
+        child.cur = Some(0);
+        if let Some(v) = body(&mut child, &pv)? {
+            child.terminate(Term::Ret(v));
+        }
+        child.flush_allocas();
+        let mut blocks: Vec<Block> = child.blocks.into_iter().map(|b| Block { params: b.params, insts: b.insts, term: b.term.unwrap_or(Term::Unreachable) }).collect();
+        coll::finish(&mut blocks, std::mem::take(&mut child.coll.allocas));
+        let func = Func {
+            fqn: key.clone(),
+            key: key.clone(),
+            uses: lw.def.uses.clone(),
+            may_panic: lw.def.panics.as_deref() != Some("never"),
+            stack: None,
+            ret,
+            link: None,
+            origin: crate::kir::Origin::Rt,
+            full_power: false,
+            blocks,
+        };
+        lw.coll.extra.extend(std::mem::take(&mut child.coll.extra));
+        lw.coll.extra.push((func, child.callees));
+    }
+    lw.callees.insert(key.clone());
+    Ok(Some(lw.emit(ret, Op::Call { callee: key, args: args.to_vec() })))
 }
 
 /// `idx` 番目の要素のバイト位置 (`idx * sz`)。
@@ -65,16 +107,16 @@ fn checked_bytes(lw: &mut Lw, n: VId, sz: u32, rt: Ty, join: usize) -> VId {
 
 /// 確保したポインタが null でないことを確かめる (null なら `Err(AllocError)` で `join` へ)。
 fn check_non_null(lw: &mut Lw, p: VId, rt: Ty, join: usize) {
-    let null = lw.emit(Ty::Ptr, Op::Const(0));
-    let ok = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Ne, ty: Ty::Ptr, a: p, b: null });
+    let null = lw.emit(Ty::Ptr(0), Op::Const(0));
+    let ok = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Ne, ty: Ty::Ptr(0), a: p, b: null });
     alloc_check(lw, ok, rt, join);
 }
 
 /// バッファの `idx` 番目の要素のアドレス。
 fn elem_addr(lw: &mut Lw, h: VId, idx: VId, sz: u32) -> VId {
-    let base = lw.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
+    let base = lw.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
     let off = byte_off(lw, idx, sz);
-    lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off })
+    lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off })
 }
 
 /// 要素型 (分かっていて大きさがあるもの) と大きさ。
@@ -119,7 +161,7 @@ pub(super) fn new(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         Ok(t) if lw.aggs.borrow().is_vec(t) => t,
         _ => return lw.err(line, "Buf.new の結果の型が Buf でない"),
     };
-    let null = lw.emit(Ty::Ptr, Op::Const(0));
+    let null = lw.emit(Ty::Ptr(0), Op::Const(0));
     let zero = usize_const(lw, 0);
     Ok(Some(lw.emit(vt, Op::Make { variant: None, fields: vec![null, zero, zero] })))
 }
@@ -159,7 +201,7 @@ pub(super) fn with_capacity(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     };
     let (join, jp) = lw.new_block(&[rt]);
     let bytes = checked_bytes(lw, n, sz, rt, join);
-    let p = lw.emit(Ty::Ptr, Op::HeapAllocL(bytes));
+    let p = lw.emit(Ty::Ptr(0), Op::HeapAllocL(bytes));
     check_non_null(lw, p, rt, join);
     let zero = usize_const(lw, 0);
     let hdr = lw.emit(vt, Op::Make { variant: None, fields: vec![p, zero, n] });
@@ -209,6 +251,13 @@ fn push_within_cap(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args: &
     if lw.vty(x) != elem {
         return lw.err(line, "push_within_cap の引数の型が要素の型と違う");
     }
+    if coll::owns(lw, elem) {
+        return push_core(lw, elem, sz, rt, h, x);
+    }
+    aux_call(lw, format!("ksn.buf.push.{}", tag(elem)), &[h, x], rt, move |lw, p| push_core(lw, elem, sz, rt, p[0], p[1]))
+}
+
+fn push_core(lw: &mut Lw, elem: Ty, sz: u32, rt: Ty, h: VId, x: VId) -> LR<Option<VId>> {
     let len = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
     let cap = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 16 });
     let room = cmp(lw, Cc::Lt, len, cap);
@@ -244,6 +293,13 @@ fn insert_within_cap(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args:
     if lw.vty(i) != Ty::Usize || lw.vty(x) != elem {
         return lw.err(line, "insert_within_cap の引数の型が違う");
     }
+    if coll::owns(lw, elem) {
+        return insert_core(lw, elem, sz, rt, h, i, x);
+    }
+    aux_call(lw, format!("ksn.buf.insert.{}", tag(elem)), &[h, i, x], rt, move |lw, p| insert_core(lw, elem, sz, rt, p[0], p[1], p[2]))
+}
+
+fn insert_core(lw: &mut Lw, elem: Ty, sz: u32, rt: Ty, h: VId, i: VId, x: VId) -> LR<Option<VId>> {
     let len = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
     let cap = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 16 });
     let in_range = cmp(lw, Cc::Le, i, len);
@@ -301,6 +357,14 @@ fn swap_remove(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args: &[V])
     if lw.vty(i) != Ty::Usize {
         return lw.err(line, "swap_remove の添字が usize でない");
     }
+    // 所有物の要素は補助関数にすると KIR の借用検査 (E3010) が通らないので、その場に下ろす。
+    if coll::owns(lw, elem) {
+        return swap_remove_core(lw, elem, sz, opt, h, i);
+    }
+    aux_call(lw, format!("ksn.buf.swap_remove.{}", tag(elem)), &[h, i], opt, move |lw, p| swap_remove_core(lw, elem, sz, opt, p[0], p[1]))
+}
+
+fn swap_remove_core(lw: &mut Lw, elem: Ty, sz: u32, opt: Ty, h: VId, i: VId) -> LR<Option<VId>> {
     let len = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
     let inb = cmp(lw, Cc::Lt, i, len);
     let (yes, _) = lw.new_block(&[]);
@@ -335,6 +399,14 @@ fn truncate(lw: &mut Lw, line: usize, kind: &Kind, h: VId, args: &[V]) -> LR<Opt
     if lw.vty(n) != Ty::Usize {
         return lw.err(line, "truncate の長さが usize でない");
     }
+    // 要素を捨てる (drop を呼ぶ) 形は補助関数にすると KIR の借用検査 (E3010) が通らないので、その場に下ろす。
+    if coll::owns(lw, elem) {
+        return truncate_core(lw, elem, sz, h, n);
+    }
+    aux_call(lw, format!("ksn.buf.truncate.{}", tag(elem)), &[h, n], Ty::Unit, move |lw, p| truncate_core(lw, elem, sz, p[0], p[1]))
+}
+
+fn truncate_core(lw: &mut Lw, elem: Ty, sz: u32, h: VId, n: VId) -> LR<Option<VId>> {
     let len = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
     let shrink = cmp(lw, Cc::Lt, n, len);
     let (yes, _) = lw.new_block(&[]);
@@ -377,6 +449,10 @@ fn grow(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args: &[V]) -> LR<
     if lw.vty(n) != Ty::Usize {
         return lw.err(line, "grow の容量が usize でない");
     }
+    aux_call(lw, format!("ksn.buf.grow.{}", tag(_elem)), &[h, n], rt, move |lw, p| grow_core(lw, sz, rt, p[0], p[1]))
+}
+
+fn grow_core(lw: &mut Lw, sz: u32, rt: Ty, h: VId, n: VId) -> LR<Option<VId>> {
     let cap = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 16 });
     let bigger = cmp(lw, Cc::Gt, n, cap);
     let (yes, _) = lw.new_block(&[]);
@@ -389,11 +465,11 @@ fn grow(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, args: &[V]) -> LR<
     lw.goto(done, vec![ok_res]);
     lw.cur = Some(yes);
     let bytes = checked_bytes(lw, n, sz, rt, done);
-    let old = lw.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
-    let np = lw.emit(Ty::Ptr, Op::HeapReallocL { p: old, size: bytes });
+    let old = lw.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
+    let np = lw.emit(Ty::Ptr(0), Op::HeapReallocL { p: old, size: bytes });
     // 失敗した realloc は元の領域を残すので、ヘッダはそのままでよい。
     check_non_null(lw, np, rt, done);
-    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: h, off: 0, v: np });
+    lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: h, off: 0, v: np });
     lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: h, off: 16, v: n });
     let u = lw.unit();
     let ok_res = lw.emit(rt, Op::Ok(u));
@@ -412,7 +488,11 @@ fn append_str(lw: &mut Lw, e: &V, line: usize, h: VId, args: &[V]) -> LR<Option<
     if lw.vty(text) != lw.fat_ty() {
         return lw.err(line, "append_str_within_cap の引数が &str でない");
     }
-    let src = lw.emit(Ty::Ptr, Op::Field { a: text, off: 0 });
+    aux_call(lw, "ksn.buf.append_str".to_string(), &[h, text], rt, move |lw, p| append_str_core(lw, rt, p[0], p[1]))
+}
+
+fn append_str_core(lw: &mut Lw, rt: Ty, h: VId, text: VId) -> LR<Option<VId>> {
+    let src = lw.emit(Ty::Ptr(0), Op::Field { a: text, off: 0 });
     let tlen = lw.emit(Ty::Usize, Op::Field { a: text, off: 8 });
     let len = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
     let cap = lw.emit(Ty::Usize, Op::MemLoad { p: h, off: 16 });
@@ -430,8 +510,8 @@ fn append_str(lw: &mut Lw, e: &V, line: usize, h: VId, args: &[V]) -> LR<Option<
     let errv = lw.emit(rt, Op::Err(u));
     lw.goto(join, vec![errv]);
     lw.cur = Some(yes);
-    let base = lw.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
-    let dst = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off: len });
+    let base = lw.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
+    let dst = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off: len });
     super::own::copy_bytes(lw, dst, src, tlen);
     lw.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: h, off: 8, v: need });
     let u = lw.unit();
@@ -489,14 +569,14 @@ pub(super) fn system_alloc(lw: &mut Lw, e: &V, m: &str, args: &[V], line: usize)
         let fits = cmp(lw, Cc::Le, size, max);
         alloc_check(lw, fits, rt, join);
         let b = at_least_one(lw, size);
-        (b, lw.emit(Ty::Ptr, Op::HeapAllocL(b)))
+        (b, lw.emit(Ty::Ptr(0), Op::HeapAllocL(b)))
     } else {
         let size = vs[2];
         let max = usize_const(lw, (((1u128 << (crate::ptrwidth::bits() - 1)) - 1) as i128).min(i128::MAX));
         let fits = cmp(lw, Cc::Le, size, max);
         alloc_check(lw, fits, rt, join);
         let b = at_least_one(lw, size);
-        (b, lw.emit(Ty::Ptr, Op::HeapReallocL { p: vs[0], size: b }))
+        (b, lw.emit(Ty::Ptr(0), Op::HeapReallocL { p: vs[0], size: b }))
     };
     let _ = bytes;
     check_non_null(lw, p, rt, join);

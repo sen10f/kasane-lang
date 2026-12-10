@@ -253,6 +253,15 @@ pub fn fn_marks(kir: Option<&crate::kir::Module>, tast: &HashMap<String, BTreeSe
                 match &i.op {
                     Op::Call { callee, .. } | Op::FnPtr { callee } | Op::FnAddr { callee } if !dispatcher => {
                         e.insert(callee.clone());
+                        // スレッドの項目の書き込みの補助 `ksn.thr.fill.<閉包>[.d]` を呼ぶ関数 = spawn した関数。そこから入口への辺を張る。
+                        if let Some(c) = callee.strip_prefix("ksn.thr.fill.") {
+                            for k in [c, c.strip_suffix(".d").unwrap_or(c)] {
+                                let site = format!("{}{}", crate::kir_lower::THREAD_SITE, k);
+                                if keys.contains(site.as_str()) {
+                                    e.insert(site);
+                                }
+                            }
+                        }
                         // `std.task` の閉包の枠の `<閉包>.new` → 閉包の本体 (変換の前は閉包、後は `.poll`)。
                         if let Some(c) = callee.strip_suffix(".new") {
                             for t in [c.to_string(), format!("{}.poll", c)] {

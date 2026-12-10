@@ -57,7 +57,7 @@ impl<'a> Lw<'a> {
             return Some(self.err(line, "unwrap の引数は 0 個のはず"));
         }
         Some(self.expr(&f[0]).and_then(|r| match r {
-            Some(recv) if matches!(self.vty(recv), Ty::Opt(Pay::Agg(bi)) if self.agg_def(bi).name == "bref") => self.unwrap_bref(recv, e),
+            Some(recv) if matches!(self.vty(recv), Ty::Opt(Pay::Agg(bi)) if super::agg::is_bref_name(&self.agg_def(bi).name)) => self.unwrap_bref(recv, e),
             Some(recv) => self.unwrap_on(recv, line, err_src),
             None => Ok(None),
         }))
@@ -106,8 +106,8 @@ impl<'a> Lw<'a> {
         self.cur = Some(yes);
         let Ty::Opt(Pay::Agg(bi)) = self.vty(recv) else { unreachable!("unwrap_bref は bref の Option") };
         let pv = self.emit(Ty::Agg(bi), Op::Payload(recv));
-        let a = self.emit(Ty::Ptr, Op::Field { a: pv, off: 0 });
-        Ok(Some(self.emit(rty, Op::Bitcast { src: Ty::Ptr, a })))
+        let a = self.emit(Ty::Ptr(0), Op::Field { a: pv, off: 0 });
+        Ok(Some(self.emit(rty, Op::Bitcast { src: Ty::Ptr(0), a })))
     }
 
     /// `recv` (`Option` / `Result`) の unwrap。失敗の枝は panic、値の枝はペイロードを返す。
@@ -117,7 +117,7 @@ impl<'a> Lw<'a> {
         // (値を持つ枝の型, 失敗の枝の判定 (真なら値の枝), 文言, Err の値の型 (整数・() は文言に値を続ける))
         let mut dbg: Option<(Src, Ty)> = None;
         let (pay, good, msg, arg_ty) = match rt {
-            Ty::Opt(Pay::Agg(bi)) if self.agg_def(bi).name == "bref" => {
+            Ty::Opt(Pay::Agg(bi)) if super::agg::is_bref_name(&self.agg_def(bi).name) => {
                 return self.err(line, "Option<&T> (T は所有物を持つ型) の unwrap は段階 1 の対象外 (借用として取り出す形は `match` の `Some(x)` で書く)");
             }
             Ty::Opt(p) => {

@@ -56,7 +56,7 @@ fn vbits(aggs: &[AggDef], t: Ty) -> u32 {
         Ty::Bool => 1,
         Ty::F32 => 32,
         Ty::F64 => 64,
-        Ty::Ptr | Ty::FnPtr(_) | Ty::Ref(..) => crate::ptrwidth::bits(),
+        Ty::Ptr(_) | Ty::FnPtr(_) | Ty::Ref(..) => crate::ptrwidth::bits(),
         Ty::Agg(i) => agg_bits(aggs, i),
         Ty::Opt(_) | Ty::Res(..) => 1 + slot_bits(aggs, t),
         t => t.bits(),
@@ -98,7 +98,7 @@ fn lty(aggs: &[AggDef], t: Ty) -> String {
         Ty::F32 => "float".into(),
         Ty::F64 => "double".into(),
         Ty::Bool => "i1".into(),
-        Ty::Ptr | Ty::FnPtr(_) | Ty::Ref(..) => "ptr".into(),
+        Ty::Ptr(_) | Ty::FnPtr(_) | Ty::Ref(..) => "ptr".into(),
         Ty::Opt(_) | Ty::Res(..) => format!("i{}", 1 + slot_bits(aggs, t)),
         Ty::Agg(i) => format!("i{}", agg_bits(aggs, i)),
     }
@@ -1791,7 +1791,7 @@ pub fn needs_runtime(ll: &str) -> bool {
 
 fn emit_main(cx: &mut Ctx, aggs: &[AggDef], f: &Func) -> R<String> {
     // 入口は語 1 つ (128 ビット) で受け渡しするので、枠が 64 ビットの Option / Result と整数・bool・浮動小数だけ扱う。
-    let bad = |t: Ty| matches!(t, Ty::Ptr | Ty::FnPtr(_) | Ty::Ref(..) | Ty::Agg(_)) || (matches!(t, Ty::Opt(_) | Ty::Res(..)) && (has_agg(t) || slot_bits(aggs, t) > 64));
+    let bad = |t: Ty| matches!(t, Ty::Ptr(_) | Ty::FnPtr(_) | Ty::Ref(..) | Ty::Agg(_)) || (matches!(t, Ty::Opt(_) | Ty::Res(..)) && (has_agg(t) || slot_bits(aggs, t) > 64));
     if f.params().iter().any(|(_, t)| bad(*t)) || bad(f.ret) {
         return Err(format!("関数 {} は集成体・参照・ptr を引数か戻り値に持つ (この入口では扱えない)", f.key));
     }
@@ -1821,7 +1821,7 @@ fn emit_main(cx: &mut Ctx, aggs: &[AggDef], f: &Func) -> R<String> {
             Ty::F64 => s.push_str(&format!("  %a{j}b = trunc i128 {w} to i64\n  {v} = bitcast i64 %a{j}b to double\n")),
             // 枠が 64 ビットなら、語の 128 ビットの下位 65 ビットが (タグ, 枠) と一致する (タグは bit 64)。
             Ty::Opt(_) | Ty::Res(..) => s.push_str(&format!("  {v} = trunc i128 {w} to {}\n", lty(aggs, *t))),
-            Ty::Ptr | Ty::FnPtr(_) | Ty::Ref(..) | Ty::Agg(_) => unreachable!(),
+            Ty::Ptr(_) | Ty::FnPtr(_) | Ty::Ref(..) | Ty::Agg(_) => unreachable!(),
         }
         args.push(format!("{} {}", lty(aggs, *t), v));
     }
@@ -1841,7 +1841,7 @@ fn emit_main(cx: &mut Ctx, aggs: &[AggDef], f: &Func) -> R<String> {
         Ty::F32 => s.push_str(&format!("  %rb = bitcast float %r to i32\n  {e} = zext i32 %rb to i128\n")),
         Ty::F64 => s.push_str(&format!("  %rb = bitcast double %r to i64\n  {e} = zext i64 %rb to i128\n")),
         Ty::Opt(_) | Ty::Res(..) => s.push_str(&format!("  {e} = zext {rt} %r to i128\n")),
-        Ty::Ptr | Ty::FnPtr(_) | Ty::Ref(..) | Ty::Agg(_) => unreachable!(),
+        Ty::Ptr(_) | Ty::FnPtr(_) | Ty::Ref(..) | Ty::Agg(_) => unreachable!(),
     }
     s.push_str(
         "  %elo = trunc i128 %e to i64\n  %eh0 = lshr i128 %e, 64\n  %ehi = trunc i128 %eh0 to i64\n  %pr = call i32 (ptr, ...) @printf(ptr @ksn.fmt.res, i64 %elo, i64 %ehi)\n  ret i32 0\n}\n",
@@ -2165,7 +2165,7 @@ impl<'a> Fe<'a> {
             Ty::F32 | Ty::F64 => {
                 self.canon_i(t, v)
             }
-            Ty::Ptr | Ty::FnPtr(_) | Ty::Ref(..) => self.t(format!("ptrtoint ptr {} to {}", v, pty())),
+            Ty::Ptr(_) | Ty::FnPtr(_) | Ty::Ref(..) => self.t(format!("ptrtoint ptr {} to {}", v, pty())),
             _ => v.to_string(),
         };
         if w > s {
@@ -2188,7 +2188,7 @@ impl<'a> Fe<'a> {
         match t {
             Ty::F32 => self.t(format!("bitcast i32 {} to float", x)),
             Ty::F64 => self.t(format!("bitcast i64 {} to double", x)),
-            Ty::Ptr | Ty::FnPtr(_) | Ty::Ref(..) => self.t(format!("inttoptr {} {} to ptr", pty(), x)),
+            Ty::Ptr(_) | Ty::FnPtr(_) | Ty::Ref(..) => self.t(format!("inttoptr {} {} to ptr", pty(), x)),
             _ => x,
         }
     }
@@ -2355,7 +2355,7 @@ impl<'a> Fe<'a> {
             Ty::F32 | Ty::F64 => {
                 self.canon_i(t, v)
             }
-            Ty::Ptr | Ty::FnPtr(_) | Ty::Ref(..) => self.t(format!("ptrtoint ptr {} to {}", v, pty())),
+            Ty::Ptr(_) | Ty::FnPtr(_) | Ty::Ref(..) => self.t(format!("ptrtoint ptr {} to {}", v, pty())),
             Ty::Opt(_) => {
                 let w = self.field_w(t)?;
                 let src = self.lt(t);
@@ -2373,7 +2373,7 @@ impl<'a> Fe<'a> {
             Ty::Bool => self.line(format!("{} = icmp ne i8 {}, 0", dst, b)),
             Ty::F32 => self.line(format!("{} = bitcast i32 {} to float", dst, b)),
             Ty::F64 => self.line(format!("{} = bitcast i64 {} to double", dst, b)),
-            Ty::Ptr | Ty::FnPtr(_) | Ty::Ref(..) => self.line(format!("{} = inttoptr {} {} to ptr", dst, pty(), b)),
+            Ty::Ptr(_) | Ty::FnPtr(_) | Ty::Ref(..) => self.line(format!("{} = inttoptr {} {} to ptr", dst, pty(), b)),
             Ty::Opt(_) => {
                 // フィールドの幅 (上のバイトは 0) から、枠とタグの幅 (`1 + 枠`) へ切り詰める。
                 let ty = self.lt(t);
@@ -3860,7 +3860,7 @@ impl<'a> Fe<'a> {
                     let s = match i.ty {
                         Ty::Bool => (if *v != 0 { "true" } else { "false" }).to_string(),
                         Ty::F32 | Ty::F64 => float_lit(i.ty, *v),
-                        Ty::Ptr | Ty::FnPtr(_) => "null".into(),
+                        Ty::Ptr(_) | Ty::FnPtr(_) => "null".into(),
                         Ty::Opt(_) => "0".into(),
                         t => int_lit(t, *v),
                     };
@@ -4049,7 +4049,9 @@ mod tests {
 
     #[test]
     fn emission_is_deterministic_and_has_the_entry() {
-        let m = crate::kir::parse_module(crate::kir::MEM_TEXT).expect("parse");
+        let mut m = crate::kir::parse_module(crate::kir::MEM_TEXT).expect("parse");
+        // 型なしの番地の命令を試す手書きの KIR (下ろしの出力ではない): 全権の印を付けて検算を通す。
+        m.funcs.iter_mut().for_each(|f| f.full_power = true);
         let a = emit(&m, "t.mem").expect("emit");
         let b = emit(&m, "t.mem").expect("emit");
         assert_eq!(a, b);
@@ -4070,7 +4072,7 @@ mod tests {
 
     #[test]
     fn aggregates_with_non_scalar_entries_are_refused_with_a_reason() {
-        let text = "kir 1\n\nfn t.r key=t.r uses=[] panics=never stack=- ret=ref<i32>\n  b0(%0: ref<i32>):\n    ret %0\nend t.r\n";
+        let text = "kir 2\n\nfn t.r key=t.r uses=[] panics=never stack=- ret=ref<i32>\n  b0(%0: ref<i32>):\n    ret %0\nend t.r\n";
         let m = crate::kir::parse_module(text).expect("parse");
         assert!(emit(&m, "t.r").unwrap_err().contains("入口では扱えない"));
     }
@@ -4081,7 +4083,7 @@ mod tests {
         let f = |k: &str, body: &str| format!("fn {k} key={k} uses=[] panics=never stack=- ret=i64\n  b0():\n{body}end {k}\n\n");
         let call = |k: &str| format!("    %0: i64 = call {k}()\n    ret %0\n");
         let text = format!(
-            "kir 1\n\n{}{}{}{}",
+            "kir 2\n\n{}{}{}{}",
             f("alloc.vec.Vec.a", &call("alloc.vec.Vec.b")),
             f("alloc.vec.Vec.b", &call("alloc.vec.Vec.a")),
             f("alloc.vec.Vec.c", &call("alloc.vec.Vec.a")),

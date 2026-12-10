@@ -122,12 +122,8 @@ impl<'a> Lw<'a> {
                 if self.vty(h) != fat || self.vty(sep) != fat || self.ty_of(e).ok() != Some(it) {
                     return Some(self.err(line, "メソッド split の受け手・区切り・結果の型が段階 1 の対象外"));
                 }
-                let rp = self.emit(Ty::Ptr, Op::Field { a: h, off: 0 });
-                let rl = self.emit(Ty::Usize, Op::Field { a: h, off: 8 });
-                let sp = self.emit(Ty::Ptr, Op::Field { a: sep, off: 0 });
-                let sl = self.emit(Ty::Usize, Op::Field { a: sep, off: 8 });
                 let no = self.emit(Ty::Bool, Op::Const(0));
-                Some(Ok(Some(self.emit(it, Op::Make { variant: None, fields: vec![rp, rl, sp, sl, no] }))))
+                Some(Ok(Some(self.emit(it, Op::Make { variant: None, fields: vec![h, sep, no] }))))
             }
             // `&str` の先頭/末尾から ASCII 空白だけを削る。結果は元の文字列の部分 (ptr, len) の fat 値。
             "trim" | "trim_start" | "trim_end" => {
@@ -261,7 +257,7 @@ impl<'a> Lw<'a> {
 
     /// `self.trim()` / `trim_start()` / `trim_end()`。結果は元の `self` の部分 (ptr, len) の fat 値。
     fn trim_call(&mut self, line: usize, s: VId, m: &str) -> LR<VId> {
-        let sp = self.emit(Ty::Ptr, Op::Field { a: s, off: 0 });
+        let sp = self.emit(Ty::Ptr(0), Op::Field { a: s, off: 0 });
         let sl = self.emit(Ty::Usize, Op::Field { a: s, off: 8 });
         let zero = self.emit(Ty::Usize, Op::Const(0));
         let one = self.emit(Ty::Usize, Op::Const(1));
@@ -280,7 +276,7 @@ impl<'a> Lw<'a> {
         let i_lt = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: i, b: sl });
         self.branch(i_lt, (ss, vec![]), (sd, vec![i]));
         self.cur = Some(ss);
-        let bp = self.emit(Ty::Ptr, Op::PtrAdd { p: sp, off: i });
+        let bp = self.emit(Ty::Ptr(0), Op::PtrAdd { p: sp, off: i });
         let bc = self.emit(Ty::U8, Op::MemLoad { p: bp, off: 0 });
         let spc = self.is_ascii_space(bc)?;
         let ni = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: one });
@@ -290,9 +286,7 @@ impl<'a> Lw<'a> {
 
         // trim_start ならここで結果を作る。
         if m == "trim_start" {
-            let new_ptr = self.emit(Ty::Ptr, Op::PtrAdd { p: sp, off: start });
-            let new_len = self.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: sl, b: start });
-            return Ok(self.emit(fat, Op::Make { variant: None, fields: vec![new_ptr, new_len] }));
+            return Ok(super::for_lower::checked_slice(self, fat, sp, sl, start, sl));
         }
 
         // ---- 末尾の空白をスキップして end を求める (j > start && space(s[j-1]) なら j-1) ----
@@ -306,25 +300,23 @@ impl<'a> Lw<'a> {
         self.branch(j_gt, (es, vec![]), (ed, vec![j]));
         self.cur = Some(es);
         let jm1 = self.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: j, b: one });
-        let bp = self.emit(Ty::Ptr, Op::PtrAdd { p: sp, off: jm1 });
-        let bc = self.emit(Ty::U8, Op::MemLoad { p: bp, off: 0 });
+        // `j - 1 < sl` は帰納でしか言えないので、確かめて読む (外れたら 0 = 空白でない)。
+        let bc = super::for_lower::load_byte_checked(self, sp, jm1, sl);
         let spc = self.is_ascii_space(bc)?;
         let nj = self.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: j, b: one });
         self.branch(spc, (eh, vec![nj]), (ed, vec![j]));
         self.cur = Some(ed);
         let end = edp[0];
 
-        let new_ptr = if m == "trim_end" { sp } else { self.emit(Ty::Ptr, Op::PtrAdd { p: sp, off: start }) };
-        let new_len = match m {
-            "trim_end" => end,
-            _ => self.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: end, b: start }),
-        };
-        Ok(self.emit(fat, Op::Make { variant: None, fields: vec![new_ptr, new_len] }))
+        if m == "trim_end" {
+            return Ok(super::for_lower::checked_prefix(self, fat, sp, sl, end));
+        }
+        Ok(super::for_lower::checked_slice(self, fat, sp, sl, start, end))
     }
 
     /// `self.strip_prefix(pat)` / `strip_suffix(pat)`。マッチすれば `Some(部分)`、そうでなければ `None`。
     fn strip_call(&mut self, line: usize, s: VId, pat: VId, is_prefix: bool) -> LR<VId> {
-        let sp = self.emit(Ty::Ptr, Op::Field { a: s, off: 0 });
+        let sp = self.emit(Ty::Ptr(0), Op::Field { a: s, off: 0 });
         let sl = self.emit(Ty::Usize, Op::Field { a: s, off: 8 });
         let pl = self.emit(Ty::Usize, Op::Field { a: pat, off: 8 });
         let fat = self.fat_ty();
@@ -341,13 +333,12 @@ impl<'a> Lw<'a> {
         let none = self.emit(opt_ty, Op::Const(0));
         self.branch(is_match, (yesb, vec![]), (nob, vec![]));
         self.cur = Some(yesb);
-        let new_ptr = if is_prefix {
-            self.emit(Ty::Ptr, Op::PtrAdd { p: sp, off: pl })
+        let rest_len = self.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: sl, b: pl });
+        let fat_val = if is_prefix {
+            super::for_lower::checked_slice(self, fat, sp, sl, pl, sl)
         } else {
-            sp
+            super::for_lower::checked_prefix(self, fat, sp, sl, rest_len)
         };
-        let new_len = self.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: sl, b: pl });
-        let fat_val = self.emit(fat, Op::Make { variant: None, fields: vec![new_ptr, new_len] });
         let some = self.emit(opt_ty, Op::Some(fat_val));
         self.goto(join, vec![some]);
         self.cur = Some(nob);
@@ -359,9 +350,9 @@ impl<'a> Lw<'a> {
     /// `self.split_once(sep)`。空の区切りは None。見つかれば `Option<(&str, &str)>` で、
     /// タプル `{ptr1, len1, ptr2, len2}` を Option のペイロードにする。
     fn split_once_call(&mut self, e: &V, line: usize, s: VId, sep: VId) -> LR<VId> {
-        let sp = self.emit(Ty::Ptr, Op::Field { a: s, off: 0 });
+        let sp = self.emit(Ty::Ptr(0), Op::Field { a: s, off: 0 });
         let sl = self.emit(Ty::Usize, Op::Field { a: s, off: 8 });
-        let spp = self.emit(Ty::Ptr, Op::Field { a: sep, off: 0 });
+        let spp = self.emit(Ty::Ptr(0), Op::Field { a: sep, off: 0 });
         let spl = self.emit(Ty::Usize, Op::Field { a: sep, off: 8 });
         let zero = self.emit(Ty::Usize, Op::Const(0));
         let one = self.emit(Ty::Usize, Op::Const(1));
@@ -399,10 +390,8 @@ impl<'a> Lw<'a> {
         let t1i = cdp[0];
         let t1k = cdp[1];
         let ck = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: t1i, b: t1k });
-        let sp_ = self.emit(Ty::Ptr, Op::PtrAdd { p: sp, off: ck });
-        let sb = self.emit(Ty::U8, Op::MemLoad { p: sp_, off: 0 });
-        let cp = self.emit(Ty::Ptr, Op::PtrAdd { p: spp, off: t1k });
-        let cb = self.emit(Ty::U8, Op::MemLoad { p: cp, off: 0 });
+        let sb = super::for_lower::load_byte_checked(self, sp, ck, sl);
+        let cb = super::for_lower::load_byte_checked(self, spp, t1k, spl);
         let diff = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Ne, ty: Ty::U8, a: sb, b: cb });
         let ni = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: t1i, b: one });
         let k1 = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: t1k, b: one });
@@ -412,10 +401,8 @@ impl<'a> Lw<'a> {
         let fi = fp[0];
         let fat = self.fat_ty();
         let right_start = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: fi, b: spl });
-        let right_ptr = self.emit(Ty::Ptr, Op::PtrAdd { p: sp, off: right_start });
-        let right_len = self.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: sl, b: right_start });
-        let left_fat = self.emit(fat, Op::Make { variant: None, fields: vec![sp, fi] });
-        let right_fat = self.emit(fat, Op::Make { variant: None, fields: vec![right_ptr, right_len] });
+        let left_fat = super::for_lower::checked_prefix(self, fat, sp, sl, fi);
+        let right_fat = super::for_lower::checked_slice(self, fat, sp, sl, right_start, sl);
         let tuple = self.emit(tuple_ty, Op::Make { variant: None, fields: vec![left_fat, right_fat] });
         let some = self.emit(opt_ty, Op::Some(tuple));
         self.goto(join, vec![some]);
@@ -429,9 +416,9 @@ impl<'a> Lw<'a> {
 
     /// `self.starts_with(pat)` / `self.ends_with(pat)`。`self` と `pat` は `fat` (`{ptr, len}`)。
     fn str_starts_or_ends_with(&mut self, s: VId, pat: VId, is_start: bool) -> LR<VId> {
-        let sp = self.emit(Ty::Ptr, Op::Field { a: s, off: 0 });
+        let sp = self.emit(Ty::Ptr(0), Op::Field { a: s, off: 0 });
         let sl = self.emit(Ty::Usize, Op::Field { a: s, off: 8 });
-        let pp = self.emit(Ty::Ptr, Op::Field { a: pat, off: 0 });
+        let pp = self.emit(Ty::Ptr(0), Op::Field { a: pat, off: 0 });
         let pl = self.emit(Ty::Usize, Op::Field { a: pat, off: 8 });
         let zero = self.emit(Ty::Usize, Op::Const(0));
         let one = self.emit(Ty::Usize, Op::Const(1));
@@ -444,7 +431,6 @@ impl<'a> Lw<'a> {
         } else {
             self.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: sl, b: pl })
         };
-        let sp2 = self.emit(Ty::Ptr, Op::PtrAdd { p: sp, off: start });
 
         let (chk, _) = self.new_block(&[]);
         let (hd, hp) = self.new_block(&[Ty::Usize]);
@@ -462,9 +448,10 @@ impl<'a> Lw<'a> {
         let done = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Ge, ty: Ty::Usize, a: i, b: pl });
         self.branch(done, (okb, vec![]), (body, vec![]));
         self.cur = Some(body);
-        let ba = self.emit(Ty::Ptr, Op::PtrAdd { p: sp2, off: i });
-        let bb = self.emit(Ty::Ptr, Op::PtrAdd { p: pp, off: i });
-        let ca = self.emit(Ty::U8, Op::MemLoad { p: ba, off: 0 });
+        // `start + i < sl` は算術なので、確かめて読む (外れたら 0。起きない)。
+        let si = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: start, b: i });
+        let ca = super::for_lower::load_byte_checked(self, sp, si, sl);
+        let bb = self.emit(Ty::Ptr(0), Op::PtrAdd { p: pp, off: i });
         let cb = self.emit(Ty::U8, Op::MemLoad { p: bb, off: 0 });
         let eq = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::U8, a: ca, b: cb });
         let ni = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: one });
@@ -481,9 +468,9 @@ impl<'a> Lw<'a> {
     /// `s.find(pat)` (`&str` のパターン)。空のパターンは `Some(0)`、`pat` が `s` より長ければ `None`。
     /// 外側は開始位置 `i` (0..=len-plen)、内側は `k` (0..plen) で `s[i+k] == pat[k]` を比べる。
     pub(super) fn find_call(&mut self, s: VId, pat: VId) -> LR<VId> {
-        let sp = self.emit(Ty::Ptr, Op::Field { a: s, off: 0 });
+        let sp = self.emit(Ty::Ptr(0), Op::Field { a: s, off: 0 });
         let sl = self.emit(Ty::Usize, Op::Field { a: s, off: 8 });
-        let pp = self.emit(Ty::Ptr, Op::Field { a: pat, off: 0 });
+        let pp = self.emit(Ty::Ptr(0), Op::Field { a: pat, off: 0 });
         let pl = self.emit(Ty::Usize, Op::Field { a: pat, off: 8 });
         let zero = self.emit(Ty::Usize, Op::Const(0));
         let one = self.emit(Ty::Usize, Op::Const(1));
@@ -516,9 +503,9 @@ impl<'a> Lw<'a> {
         self.branch(done, (foundb, vec![]), (cmpb, vec![]));
         self.cur = Some(cmpb);
         let ik = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: k });
-        let ap = self.emit(Ty::Ptr, Op::PtrAdd { p: sp, off: ik });
-        let bp = self.emit(Ty::Ptr, Op::PtrAdd { p: pp, off: k });
-        let ca = self.emit(Ty::U8, Op::MemLoad { p: ap, off: 0 });
+        // `i + k < sl` は `i ≤ sl - pl` と `k < pl` からの算術なので、確かめて読む (外れたら 0。起きない)。
+        let ca = super::for_lower::load_byte_checked(self, sp, ik, sl);
+        let bp = self.emit(Ty::Ptr(0), Op::PtrAdd { p: pp, off: k });
         let cb = self.emit(Ty::U8, Op::MemLoad { p: bp, off: 0 });
         let eq = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::U8, a: ca, b: cb });
         let nk = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: k, b: one });
@@ -563,7 +550,7 @@ impl<'a> Lw<'a> {
 
     /// `s.split_at(m)` (`&str` / スライス)。`m <= len` (`&str` は `m` が文字の境界) なら `Some((前, 後))`、外なら `None`。
     fn split_at_call(&mut self, e: &V, line: usize, s: VId, m: VId, is_str: bool) -> LR<VId> {
-        let sp = self.emit(Ty::Ptr, Op::Field { a: s, off: 0 });
+        let sp = self.emit(Ty::Ptr(0), Op::Field { a: s, off: 0 });
         let sl = self.emit(Ty::Usize, Op::Field { a: s, off: 8 });
         let opt_ty = self.ty_of(e)?;
         let Ty::Opt(p) = opt_ty else {
@@ -587,8 +574,7 @@ impl<'a> Lw<'a> {
             let at_end = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Usize, a: m, b: sl });
             self.branch(at_end, (ok, vec![]), (bnd, vec![]));
             self.cur = Some(bnd);
-            let bp = self.emit(Ty::Ptr, Op::PtrAdd { p: sp, off: m });
-            let byte = self.emit(Ty::U8, Op::MemLoad { p: bp, off: 0 });
+            let byte = super::for_lower::load_byte_checked(self, sp, m, sl);
             let lo = self.emit(Ty::U8, Op::Const(0x80));
             let hi = self.emit(Ty::U8, Op::Const(0xBF));
             let ge = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Ge, ty: Ty::U8, a: byte, b: lo });
@@ -600,10 +586,8 @@ impl<'a> Lw<'a> {
         }
 
         self.cur = Some(ok);
-        let left = self.emit(fat, Op::Make { variant: None, fields: vec![sp, m] });
-        let right_ptr = self.emit(Ty::Ptr, Op::PtrAdd { p: sp, off: m });
-        let right_len = self.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: sl, b: m });
-        let right = self.emit(fat, Op::Make { variant: None, fields: vec![right_ptr, right_len] });
+        let left = super::for_lower::checked_prefix(self, fat, sp, sl, m);
+        let right = super::for_lower::checked_slice(self, fat, sp, sl, m, sl);
         let tuple = self.emit(tuple_ty, Op::Make { variant: None, fields: vec![left, right] });
         let some = self.emit(opt_ty, Op::Some(tuple));
         self.goto(join, vec![some]);
@@ -622,9 +606,9 @@ impl<'a> Lw<'a> {
 
     /// `&str` の等しさ。`fold` なら ASCII の A-Z を小文字にして比べる (`eq_ignore_ascii_case`)。
     fn str_eq_with(&mut self, a: VId, b: VId, fold: bool) -> LR<VId> {
-        let pa = self.emit(Ty::Ptr, Op::Field { a, off: 0 });
+        let pa = self.emit(Ty::Ptr(0), Op::Field { a, off: 0 });
         let la = self.emit(Ty::Usize, Op::Field { a, off: 8 });
-        let pb = self.emit(Ty::Ptr, Op::Field { a: b, off: 0 });
+        let pb = self.emit(Ty::Ptr(0), Op::Field { a: b, off: 0 });
         let lb = self.emit(Ty::Usize, Op::Field { a: b, off: 8 });
         let zero = self.emit(Ty::Usize, Op::Const(0));
         let one = self.emit(Ty::Usize, Op::Const(1));
@@ -643,8 +627,8 @@ impl<'a> Lw<'a> {
         let done = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Ge, ty: Ty::Usize, a: i, b: la });
         self.branch(done, (okb, vec![]), (body, vec![]));
         self.cur = Some(body);
-        let ba = self.emit(Ty::Ptr, Op::PtrAdd { p: pa, off: i });
-        let bb = self.emit(Ty::Ptr, Op::PtrAdd { p: pb, off: i });
+        let ba = self.emit(Ty::Ptr(0), Op::PtrAdd { p: pa, off: i });
+        let bb = self.emit(Ty::Ptr(0), Op::PtrAdd { p: pb, off: i });
         let ca = self.emit(Ty::U8, Op::MemLoad { p: ba, off: 0 });
         let cb = self.emit(Ty::U8, Op::MemLoad { p: bb, off: 0 });
         let eq = if fold {
@@ -680,7 +664,7 @@ impl<'a> Lw<'a> {
             }
             bytes.push(v as u8);
         }
-        let data = self.emit(Ty::Ptr, Op::StaticBytes(bytes.clone()));
+        let data = self.emit(Ty::Ptr(0), Op::StaticBytes(bytes.clone()));
         let n = self.emit(Ty::Usize, Op::Const(bytes.len() as i128));
         let fat = self.fat_ty();
         Ok(self.emit(fat, Op::Make { variant: None, fields: vec![data, n] }))
@@ -704,9 +688,9 @@ impl<'a> Lw<'a> {
             return self.err(line, "alloc.string.String.from_str の第 2 引数が &str ではない");
         };
         let _ = fat_idx;
-        let ptr = self.emit(Ty::Ptr, Op::Field { a: text, off: 0 });
+        let ptr = self.emit(Ty::Ptr(0), Op::Field { a: text, off: 0 });
         let len = self.emit(Ty::Usize, Op::Field { a: text, off: 8 });
-        let buf = self.emit(Ty::Ptr, Op::HeapAlloc(len));
+        let buf = self.emit(Ty::Ptr(0), Op::HeapAlloc(len));
         // バイト列をコピーするループ。
         let zero = self.emit(Ty::Usize, Op::Const(0));
         let one = self.emit(Ty::Usize, Op::Const(1));
@@ -719,9 +703,9 @@ impl<'a> Lw<'a> {
         let done_cmp = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Ge, ty: Ty::Usize, a: i, b: len });
         self.branch(done_cmp, (done, vec![]), (body, vec![]));
         self.cur = Some(body);
-        let bp = self.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: i });
+        let bp = self.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off: i });
         let bc = self.emit(Ty::U8, Op::MemLoad { p: bp, off: 0 });
-        let dp = self.emit(Ty::Ptr, Op::PtrAdd { p: buf, off: i });
+        let dp = self.emit(Ty::Ptr(0), Op::PtrAdd { p: buf, off: i });
         self.emit(Ty::Unit, Op::MemStore { ty: Ty::U8, p: dp, off: 0, v: bc });
         let ni = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: one });
         self.goto(hd, vec![ni]);
@@ -730,7 +714,7 @@ impl<'a> Lw<'a> {
         let vec_idx = match vt { Ty::Agg(i) => i, _ => return self.err(line, "vec の型が集成体でない") };
         let et = self.aggs.borrow_mut().alloc_err();
         let err_idx = match et { Ty::Agg(i) => i, _ => return self.err(line, "AllocError の型が集成体でない") };
-        let null = self.emit(Ty::Ptr, Op::Const(0));
+        let null = self.emit(Ty::Ptr(0), Op::Const(0));
         let cap = len;
         let str_val = self.emit(vt, Op::Make { variant: None, fields: vec![buf, len, cap] });
         let vec_pay = Pay::of(vt).expect("vec は集成体");
@@ -751,7 +735,7 @@ impl<'a> Lw<'a> {
         let a0 = &args[0];
         let bytes = if nname(a0) == "Unary" && st(&nf(a0)[0]) == "&" && nname(&nf(a0)[1]) == "ArrayE" {
             if items(&nf(&nf(a0)[1])[0]).is_empty() {
-                self.empty_array()
+                self.empty_array(None, None)
             } else {
                 let Some((v, _)) = self.array_lit(&nf(a0)[1])? else { return Ok(None) };
                 v
@@ -790,7 +774,7 @@ impl<'a> Lw<'a> {
         };
         // 検証は命令 `utf8.valid` (正しい接頭辞の長さ) に任せる。参照実行器は Rust の `str::from_utf8`、
         // 機械語は `kir_rt.c` の `ksn_utf8_valid` (設計_KIR.md 17.12)。長さが全体と同じなら Ok。
-        let ptr = self.emit(Ty::Ptr, Op::Field { a: bytes, off: 0 });
+        let ptr = self.emit(Ty::Ptr(0), Op::Field { a: bytes, off: 0 });
         let len = self.emit(Ty::Usize, Op::Field { a: bytes, off: 8 });
         let vu = self.emit(Ty::Usize, Op::Utf8Valid { p: ptr, len });
         let all = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Usize, a: vu, b: len });
@@ -825,14 +809,14 @@ impl<'a> Lw<'a> {
             return self.err(line, "split の next の結果が Option<&str> ではない");
         }
         let cur = self.read_slot(s);
-        let rp = self.emit(Ty::Ptr, Op::Field { a: cur, off: 0 });
-        let rl = self.emit(Ty::Usize, Op::Field { a: cur, off: 8 });
-        let sp = self.emit(Ty::Ptr, Op::Field { a: cur, off: 16 });
-        let sl = self.emit(Ty::Usize, Op::Field { a: cur, off: 24 });
+        let rest = self.emit(fat, Op::Field { a: cur, off: 0 });
+        let sep = self.emit(fat, Op::Field { a: cur, off: 16 });
+        let rp = self.emit(Ty::Ptr(0), Op::Field { a: rest, off: 0 });
+        let rl = self.emit(Ty::Usize, Op::Field { a: rest, off: 8 });
+        let sp = self.emit(Ty::Ptr(0), Op::Field { a: sep, off: 0 });
+        let sl = self.emit(Ty::Usize, Op::Field { a: sep, off: 8 });
         let done = self.emit(Ty::Bool, Op::Field { a: cur, off: 32 });
         let zero = self.emit(Ty::Usize, Op::Const(0));
-        let rest = self.emit(fat, Op::Make { variant: None, fields: vec![rp, rl] });
-        let sep = self.emit(fat, Op::Make { variant: None, fields: vec![sp, sl] });
         let (chk, _) = self.new_block(&[]);
         let (srch, _) = self.new_block(&[]);
         let (last, _) = self.new_block(&[]);
@@ -853,18 +837,18 @@ impl<'a> Lw<'a> {
         // 見つからない: 残り全部が最後の片
         self.cur = Some(last);
         let yes = self.emit(Ty::Bool, Op::Const(1));
-        let st = self.emit(it, Op::Make { variant: None, fields: vec![rp, rl, sp, sl, yes] });
+        let st = self.emit(it, Op::Make { variant: None, fields: vec![rest, sep, yes] });
         let some = self.emit(res, Op::Some(rest));
         self.goto(join, vec![some, st]);
         // 見つかった: 手前が片、区切りの後ろが残り
         self.cur = Some(fnd);
         let i = self.emit(Ty::Usize, Op::Payload(found));
-        let piece = self.emit(fat, Op::Make { variant: None, fields: vec![rp, i] });
+        // 片 `rest[..i]` と残り `rest[i + sep.len..]`: `find` が返す `i + sep.len ≤ rest.len` を分岐で確かめてから切る (外れたら空。`find` の結果では起きない)。
+        let piece = super::for_lower::checked_prefix(self, fat, rp, rl, i);
         let skip = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: sl });
-        let np = self.emit(Ty::Ptr, Op::PtrAdd { p: rp, off: skip });
-        let nl = self.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: rl, b: skip });
+        let tail = super::for_lower::checked_slice(self, fat, rp, rl, skip, rl);
         let no = self.emit(Ty::Bool, Op::Const(0));
-        let st2 = self.emit(it, Op::Make { variant: None, fields: vec![np, nl, sp, sl, no] });
+        let st2 = self.emit(it, Op::Make { variant: None, fields: vec![tail, sep, no] });
         let some2 = self.emit(res, Op::Some(piece));
         self.goto(join, vec![some2, st2]);
         self.cur = Some(join);
@@ -882,7 +866,7 @@ impl<'a> Lw<'a> {
         }
         let fat = self.fat_ty();
         let cur = self.read_slot(s);
-        let ptr = self.emit(Ty::Ptr, Op::Field { a: cur, off: 0 });
+        let ptr = self.emit(Ty::Ptr(0), Op::Field { a: cur, off: 0 });
         let len = self.emit(Ty::Usize, Op::Field { a: cur, off: 8 });
         let zero = self.emit(Ty::Usize, Op::Const(0));
         let (some_b, _) = self.new_block(&[]);
@@ -893,12 +877,12 @@ impl<'a> Lw<'a> {
         let (w3, _) = self.new_block(&[]);
         let (w4, _) = self.new_block(&[]);
         // join(結果, 残りの ptr, 残りの len)
-        let (join, jp) = self.new_block(&[res, Ty::Ptr, Ty::Usize]);
+        let (join, jp) = self.new_block(&[res, Ty::Ptr(0), Ty::Usize]);
         let empty = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Usize, a: len, b: zero });
         let none = self.emit(res, Op::Const(0));
         self.branch(empty, (join, vec![none, ptr, len]), (some_b, vec![]));
         self.cur = Some(some_b);
-        let b0 = self.emit(Ty::U8, Op::MemLoad { p: ptr, off: 0 });
+        let b0 = super::for_lower::load_byte_checked(self, ptr, zero, len);
         let b0u = self.emit(Ty::U32, Op::Conv { src: Ty::U8, a: b0 });
         let c80 = self.emit(Ty::U32, Op::Const(0x80));
         let lt80 = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::U32, a: b0u, b: c80 });
@@ -919,8 +903,7 @@ impl<'a> Lw<'a> {
                     b0u
                 } else {
                     let kc = self.emit(Ty::Usize, Op::Const(k as i128));
-                    let p = self.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: kc });
-                    let b = self.emit(Ty::U8, Op::MemLoad { p, off: 0 });
+                    let b = super::for_lower::load_byte_checked(self, ptr, kc, len);
                     self.emit(Ty::U32, Op::Conv { src: Ty::U8, a: b })
                 };
                 let m = self.emit(Ty::U32, Op::Const(if k == 0 { mask } else { 0x3F }));
@@ -939,8 +922,9 @@ impl<'a> Lw<'a> {
             }
             let w = self.emit(Ty::Usize, Op::Const(n as i128));
             // 不正な長さ (残りが幅より短い) は `&str` の不変条件 (UTF-8) で起きない。
-            let np = self.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: w });
-            let nl = self.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: len, b: w });
+            let rest = super::for_lower::checked_slice(self, fat, ptr, len, w, len);
+            let np = self.emit(Ty::Ptr(0), Op::Field { a: rest, off: 0 });
+            let nl = self.emit(Ty::Usize, Op::Field { a: rest, off: 8 });
             let some = self.emit(res, Op::Some(acc.expect("n >= 1")));
             self.goto(join, vec![some, np, nl]);
         }
@@ -960,11 +944,11 @@ impl<'a> Lw<'a> {
         };
         let fat = self.fat_ty();
         let cur = self.read_slot(s);
-        let ptr = self.emit(Ty::Ptr, Op::Field { a: cur, off: 0 });
+        let ptr = self.emit(Ty::Ptr(0), Op::Field { a: cur, off: 0 });
         let len = self.emit(Ty::Usize, Op::Field { a: cur, off: 8 });
         let zero = self.emit(Ty::Usize, Op::Const(0));
         let (some_b, _) = self.new_block(&[]);
-        let (join, jp) = self.new_block(&[res, Ty::Ptr, Ty::Usize]);
+        let (join, jp) = self.new_block(&[res, Ty::Ptr(0), Ty::Usize]);
         let empty = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Usize, a: len, b: zero });
         let none = self.emit(res, Op::Const(0));
         self.branch(empty, (join, vec![none, ptr, len]), (some_b, vec![]));
@@ -974,7 +958,7 @@ impl<'a> Lw<'a> {
         let some = self.emit(res, Op::Some(r));
         let sz = crate::kir::size_of(&self.aggs.borrow().defs, elem);
         let w = self.emit(Ty::Usize, Op::Const(sz as i128));
-        let np = self.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: w });
+        let np = self.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off: w });
         let one = self.emit(Ty::Usize, Op::Const(1));
         let nl = self.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: len, b: one });
         self.goto(join, vec![some, np, nl]);

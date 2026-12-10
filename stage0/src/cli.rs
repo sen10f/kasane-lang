@@ -2054,6 +2054,12 @@ fn lowering_report(rep: &mut Report, p: &Program, user: &[usize], lo: &crate::ki
                 rep.add("E9072", &text, Some(&file), line.max(1), 1, true);
                 continue;
             }
+            // 利用者の関数の型なしの Ptr の命令 (`DENY_UNTYPED_IN_USER` が true のとき検算器が出す)。処理系の下ろしが型を付けていない所なので、報告を求める。
+            if msg.contains(crate::kverify::ptrcheck::UNTYPED_MARK) {
+                let text = format!("{} (処理系の不具合: 下ろしが番地に型を付けておらず、検算器が区域の表で範囲を確かめられない。報告してください)", msg);
+                rep.add("E9073", &text, Some(&file), line.max(1), 1, true);
+                continue;
+            }
             let row = crate::d3_table::classify(msg).filter(|r| r.class != crate::d3_table::Class::Lower);
             let (code, text) = match row {
                 Some(r) if !allow => ("E9041", format!("ネイティブに下ろせない ({}): {}。この形は書き換える: {}", k, msg, r.to)),

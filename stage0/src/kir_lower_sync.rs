@@ -172,7 +172,7 @@ fn atomic_field_call(lw: &mut Lw, e: &V, segs: &[String], args: &[V], line: usiz
             Err(m) => return Some(Err(m)),
         };
     }
-    let addr = lw.emit(Ty::Ptr, Op::Bitcast { src: lw.vty(cur), a: cur });
+    let addr = lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(cur), a: cur });
     Some(atomic_method(lw, e, &addr, cell, sfx, meth, args, line))
 }
 
@@ -199,7 +199,7 @@ pub(super) fn atomic_mcall(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
         Ok(a) => a,
         Err(m) => return Some(Err(m)),
     };
-    let addr = lw.emit(Ty::Ptr, Op::Bitcast { src: lw.vty(a), a });
+    let addr = lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(a), a });
     Some(atomic_method(lw, e, &addr, cell, sfx, &meth, &args, line))
 }
 
@@ -221,7 +221,7 @@ fn atomic_kind(name: &str) -> Option<(Ty, &'static str)> {
 /// 値 `v` (Atomic の集成体の値またはその参照) が指すセルのアドレス。
 fn atomic_addr_of(lw: &mut Lw, v: VId) -> Option<VId> {
     match lw.vty(v) {
-        Ty::Ref(_, Pointee::Agg(_)) => Some(lw.emit(Ty::Ptr, Op::Bitcast { src: lw.vty(v), a: v })),
+        Ty::Ref(_, Pointee::Agg(_)) => Some(lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(v), a: v })),
         Ty::Agg(ai) => {
             let sz = lw.aggs.borrow().defs[ai as usize].size;
             let p = super::coll::emit_alloca(lw, sz);
@@ -301,16 +301,16 @@ fn atomic_local_call(lw: &mut Lw, e: &V, s: usize, meth: &str, args: &[V], line:
     let Some(name) = atomic_name_of(lw, st) else { return None };
     let Some((cell, sfx)) = atomic_kind(&name) else { return None };
     let addr = if matches!(st, Ty::Ref(_, Pointee::Agg(_))) {
-        lw.emit(Ty::Ptr, Op::Bitcast { src: st, a: sv })
+        lw.emit(Ty::Ptr(0), Op::Bitcast { src: st, a: sv })
     } else if lw.is_mem_val(sv) {
-        lw.emit(Ty::Ptr, Op::Bitcast { src: lw.vty(sv), a: sv })
+        lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(sv), a: sv })
     } else {
         // SSA のスロットはここで一度スタックスロットに移す (以後の呼び出しも同じアドレスを指すように)。
         let Ty::Agg(ai) = st else { return None };
         let p = lw.alloca(Pointee::Agg(ai));
         lw.mark_mem(p);
         let v = lw.read_slot(s);
-        let pp = lw.emit(Ty::Ptr, Op::Bitcast { src: Ty::Ref(true, Pointee::Agg(ai)), a: p });
+        let pp = lw.emit(Ty::Ptr(0), Op::Bitcast { src: Ty::Ref(true, Pointee::Agg(ai)), a: p });
         lw.emit(Ty::Unit, Op::MemStore { ty: st, p: pp, off: 0, v });
         lw.slots[s] = (p, st);
         pp
@@ -406,7 +406,7 @@ fn from_entropy(lw: &mut Lw, args: &[V], line: usize) -> LR<Option<VId>> {
         return lw.err(line, "Rng.from_entropy の引数は 0 個のはず");
     }
     let Some(ty) = rng_ty(lw) else { return lw.err(line, "std.rand.Rng が型表に入らない") };
-    let buf = lw.emit(Ty::Ptr, Op::FrameBytes { size: 8 });
+    let buf = lw.emit(Ty::Ptr(0), Op::FrameBytes { size: 8 });
     let len = lw.emit(Ty::Usize, Op::Const(8));
     // 失敗は文言を出して終了する (`fatal`。ランタイムが `ENTROPY_FAILED` を出す)。
     lw.emit(Ty::Unit, Op::RandFill { buf, len, fatal: true });
@@ -589,7 +589,7 @@ pub(super) fn static_atomic_ptr(lw: &mut Lw, di: usize, line: usize) -> LR<Optio
         Some(v) if nname(v) == "Call" && items(&nf(v)[1]).len() == 1 && strs(&nf(&nf(v)[0])[0]).last().map(|s| s.as_str()) == Some("new") => items(&nf(v)[1])[0].clone(),
         _ => return lw.err(line, format!("static {} の初期化が Atomic.new(値) の形でない", name)),
     };
-    let g = lw.emit(Ty::Ptr, Op::GlobalBytes { name, size: 16 });
+    let g = lw.emit(Ty::Ptr(0), Op::GlobalBytes { name, size: 16 });
     let flag = atm(lw, "load", Ty::U8, "u8", vec![g], Ty::U8);
     let zero = lw.emit(Ty::U8, Op::Const(0));
     let fresh = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::U8, a: flag, b: zero });
@@ -624,7 +624,7 @@ pub(super) fn static_atomic_ptr(lw: &mut Lw, di: usize, line: usize) -> LR<Optio
     lw.goto(cont, vec![]);
     lw.cur = Some(cont);
     let off = lw.emit(Ty::Usize, Op::Const(8));
-    Ok(Some(lw.emit(Ty::Ptr, Op::PtrAdd { p: g, off })))
+    Ok(Some(lw.emit(Ty::Ptr(0), Op::PtrAdd { p: g, off })))
 }
 
 /// `static` の `Mutex<T>` の `lock()`。値の場所を指す `&mut T` を返す。
@@ -655,7 +655,7 @@ fn static_lock(lw: &mut Lw, di: usize, meth: &str, line: usize) -> LR<Option<VId
         Some(v) if nname(v) == "Call" && strs(&nf(&nf(v)[0])[0]).join(".") == format!("{}.new", want) && items(&nf(v)[1]).len() == 1 => items(&nf(v)[1])[0].clone(),
         _ => return lw.err(line, format!("static {} の初期化が std.sync.Mutex.new(値) の形でない", name)),
     };
-    let g = lw.emit(Ty::Ptr, Op::GlobalBytes { name: name.clone(), size: gsize });
+    let g = lw.emit(Ty::Ptr(0), Op::GlobalBytes { name: name.clone(), size: gsize });
     // 初期化済みなら (旗の読みはアトミック) 大域のロックを取らずに進む。初期化の判定は大域のロックの下 (実スレッドで 2 重に初期化しない)。
     let f0 = atm(lw, "load", Ty::U8, "u8", vec![g], Ty::U8);
     let z0 = lw.emit(Ty::U8, Op::Const(0));
@@ -696,7 +696,7 @@ fn static_lock(lw: &mut Lw, di: usize, meth: &str, line: usize) -> LR<Option<VId
     };
     lw.emit(Ty::Unit, Op::MemStore { ty: elem, p: g, off: val_off, v: iv });
     let mo = lw.emit(Ty::Usize, Op::Const(MUTEX_OFF as i128));
-    let mp = lw.emit(Ty::Ptr, Op::PtrAdd { p: g, off: mo });
+    let mp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: g, off: mo });
     rt_call(lw, MINIT, vec![mp], Ty::Unit);
     let one = lw.emit(Ty::U8, Op::Const(1));
     atm(lw, "store", Ty::U8, "u8", vec![g, one], Ty::Unit);
@@ -706,7 +706,7 @@ fn static_lock(lw: &mut Lw, di: usize, meth: &str, line: usize) -> LR<Option<VId
     lw.goto(skip, vec![]);
     lw.cur = Some(skip);
     let mo = lw.emit(Ty::Usize, Op::Const(MUTEX_OFF as i128));
-    let mp = lw.emit(Ty::Ptr, Op::PtrAdd { p: g, off: mo });
+    let mp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: g, off: mo });
     if rw {
         let f = match meth {
             "read" => RWRD,
@@ -714,8 +714,8 @@ fn static_lock(lw: &mut Lw, di: usize, meth: &str, line: usize) -> LR<Option<VId
         };
         rt_call(lw, f, vec![mp], Ty::Unit);
         let off = lw.emit(Ty::Usize, Op::Const(val_off as i128));
-        let vp = lw.emit(Ty::Ptr, Op::PtrAdd { p: g, off });
-        let r = lw.emit(Ty::Ref(true, p), Op::Bitcast { src: Ty::Ptr, a: vp });
+        let vp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: g, off });
+        let r = lw.emit(Ty::Ref(true, p), Op::Bitcast { src: Ty::Ptr(0), a: vp });
         super::coll::register_unlock_kind(lw, mp, r, true);
         return Ok(Some(r));
     }
@@ -724,8 +724,8 @@ fn static_lock(lw: &mut Lw, di: usize, meth: &str, line: usize) -> LR<Option<VId
     // 協調実行では何もしない。
     rt_call(lw, MLOCK, vec![mp], Ty::Unit);
     let off = lw.emit(Ty::Usize, Op::Const(val_off as i128));
-    let vp = lw.emit(Ty::Ptr, Op::PtrAdd { p: g, off });
-    let r = lw.emit(Ty::Ref(true, p), Op::Bitcast { src: Ty::Ptr, a: vp });
+    let vp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: g, off });
+    let r = lw.emit(Ty::Ref(true, p), Op::Bitcast { src: Ty::Ptr(0), a: vp });
     super::coll::register_unlock(lw, mp, r);
     Ok(Some(r))
 }
@@ -787,27 +787,27 @@ fn atm_fn(name: &str) -> Option<Func> {
     };
     match op {
         "load" => {
-            let mut b = Fb::new(&[Ty::Ptr]);
+            let mut b = Fb::new(&[Ty::Ptr(0)]);
             let v = b.load(cell, 0, 0);
             b.term(Term::Ret(v));
             Some(b.build(name, &[], cell))
         }
         "store" => {
-            let mut b = Fb::new(&[Ty::Ptr, cell]);
+            let mut b = Fb::new(&[Ty::Ptr(0), cell]);
             b.store(cell, 0, 0, 1);
             let u = b.emit(Ty::Unit, Op::Const(0));
             b.term(Term::Ret(u));
             Some(b.build(name, &[], Ty::Unit))
         }
         "swap" => {
-            let mut b = Fb::new(&[Ty::Ptr, cell]);
+            let mut b = Fb::new(&[Ty::Ptr(0), cell]);
             let old = b.load(cell, 0, 0);
             b.store(cell, 0, 0, 1);
             b.term(Term::Ret(old));
             Some(b.build(name, &[], cell))
         }
         "add" => {
-            let mut b = Fb::new(&[Ty::Ptr, cell]);
+            let mut b = Fb::new(&[Ty::Ptr(0), cell]);
             let old = b.load(cell, 0, 0);
             let nv = b.emit(cell, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: old, b: 1 });
             b.store(cell, 0, 0, nv);
@@ -815,7 +815,7 @@ fn atm_fn(name: &str) -> Option<Func> {
             Some(b.build(name, &[], cell))
         }
         "cas" => {
-            let mut b = Fb::new(&[Ty::Ptr, cell, cell]);
+            let mut b = Fb::new(&[Ty::Ptr(0), cell, cell]);
             let old = b.load(cell, 0, 0);
             let eq = b.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: cell, a: old, b: 1 });
             let (yes, _) = b.block(&[]);

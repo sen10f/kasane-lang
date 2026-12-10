@@ -574,7 +574,7 @@ fn kir_lower_prints_a_module_that_reads_back() {
     let o = run(&["kir", "t.gcd"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let out = text(&o.stdout);
-    assert!(out.starts_with("kir 1\n\nfn t.gcd key=t.gcd uses=[] panics=may stack=- ret=u64\n"), "{}", out);
+    assert!(out.starts_with("kir 2\n") && out.contains("\nfn t.gcd key=t.gcd uses=[] panics=may stack=- ret=u64\n"), "{}", out);
     assert!(out.contains("br_if %") && out.contains("end t.gcd\n"), "{}", out);
     // 呼び先を含む関数は、呼び先も同じ部分モジュールに入る
     let o = run(&["kir", "t.fact"], &t.0);
@@ -615,9 +615,9 @@ fn kir_lower_dump_on_check_is_hidden_behind_the_env_var() {
     assert_eq!(dumped.status.code(), plain.status.code());
     assert_eq!(dumped.stdout, plain.stdout);
     let err = text(&dumped.stderr);
-    assert!(err.contains("kir 1\n") && err.contains("fn t.gcd key=t.gcd"), "{}", err);
+    assert!(err.contains("kir 2\n") && err.contains("fn t.gcd key=t.gcd"), "{}", err);
     assert!(err.contains("kir: 未対応 t.main"), "{}", err);
-    assert!(!text(&plain.stderr).contains("kir 1"));
+    assert!(!text(&plain.stderr).contains("kir 2"));
 }
 
 #[test]

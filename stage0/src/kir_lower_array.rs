@@ -34,10 +34,18 @@ fn frame_bytes(size: u32, n: u64) -> Option<u32> {
 
 impl<'a> Lw<'a> {
     /// `[]` の値 (`{ptr, len=0}`)。長さ 0 なので読まれない。要素の型は値に出ない (文脈の型は検査が持つ)。
-    pub(super) fn empty_array(&mut self) -> VId {
-        let base = self.emit(Ty::Ptr, Op::FrameBytes { size: 1 });
+    pub(super) fn empty_array(&mut self, e: Option<&V>, want: Option<Ty>) -> VId {
+        let base = self.emit(Ty::Ptr(0), Op::FrameBytes { size: 1 });
         let n = self.emit(Ty::Usize, Op::Const(0));
-        let fat = self.fat_ty();
+        // 要素の型は文脈の型 (検査の結果) から取る。決まらなければ u8 の列。
+        let fat = want
+            .or_else(|| e.and_then(|e| self.ty_of(e).ok()))
+            .filter(|t| self.is_fat(*t))
+            .or_else(|| match e.and_then(|e| self.src_ty(e).ok()) {
+                Some(t @ Src::Array(..)) => Some(self.fat_of_elem_src(&t)),
+                _ => None,
+            })
+            .unwrap_or_else(|| self.fat_ty());
         self.emit(fat, Op::Make { variant: None, fields: vec![base, n] })
     }
 
@@ -68,16 +76,16 @@ impl<'a> Lw<'a> {
         let Some(total) = frame_bytes(size, vs.len() as u64) else {
             return self.err(line, "配列が大きすぎる (段階 1 の対象外)");
         };
-        let base = self.emit(Ty::Ptr, Op::FrameBytes { size: total });
+        let base = self.emit(Ty::Ptr(0), Op::FrameBytes { size: total });
         for (i, v) in vs.iter().enumerate() {
             let p = if i == 0 { base } else {
                 let off = self.emit(Ty::Usize, Op::Const((size * i as u32) as i128));
-                self.emit(Ty::Ptr, Op::PtrAdd { p: base, off })
+                self.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off })
             };
             store_elem(self, p, et, *v);
         }
         let n = self.emit(Ty::Usize, Op::Const(vs.len() as i128));
-        let fat = self.fat_ty();
+        let fat = self.fat_of_elem(et);
         Ok(Some((self.emit(fat, Op::Make { variant: None, fields: vec![base, n] }), et)))
     }
 
@@ -105,10 +113,10 @@ impl<'a> Lw<'a> {
         if matches!(et, Ty::Agg(ei) if matches!(self.agg_def(ei).kind, AggKind::Array(..))) {
             return self.err(line, "配列の配列の写しは段階 1 の対象外 (局所の配列は要素を {ptr, len} で並べ、写すと中の配列を共有する)");
         }
-        let base = self.emit(Ty::Ptr, Op::Field { a: fat, off: 0 });
-        let dst = if fresh { self.emit(Ty::Ptr, Op::FrameBytes { size: d.size.max(1) }) } else { super::coll::emit_alloca(self, d.size.max(1)) };
+        let base = self.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 });
+        let dst = if fresh { self.emit(Ty::Ptr(0), Op::FrameBytes { size: d.size.max(1) }) } else { super::coll::emit_alloca(self, d.size.max(1)) };
         if d.size <= SMALL_COPY {
-            let r = self.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: base });
+            let r = self.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: base });
             let v = self.emit(Ty::Agg(ai), Op::Load(r));
             store_elem(self, dst, Ty::Agg(ai), v);
         } else {
@@ -137,9 +145,9 @@ impl<'a> Lw<'a> {
             self.cur = Some(bb);
             let k = self.emit(Ty::Usize, Op::Const(w as i128));
             let off = self.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: hp[0], b: k });
-            let sp = self.emit(Ty::Ptr, Op::PtrAdd { p: base, off });
+            let sp = self.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off });
             let x = self.emit(ut, Op::MemLoad { p: sp, off: 0 });
-            let dp = self.emit(Ty::Ptr, Op::PtrAdd { p: dst, off });
+            let dp = self.emit(Ty::Ptr(0), Op::PtrAdd { p: dst, off });
             self.emit(Ty::Unit, Op::MemStore { ty: ut, p: dp, off: 0, v: x });
             let one = self.emit(Ty::Usize, Op::Const(1));
             let next = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: hp[0], b: one });
@@ -147,7 +155,7 @@ impl<'a> Lw<'a> {
             self.cur = Some(xb);
         }
         let len = self.emit(Ty::Usize, Op::Const(n as i128));
-        let fat_t = self.fat_ty();
+        let fat_t = self.fat_of_elem(et);
         Ok(self.emit(fat_t, Op::Make { variant: None, fields: vec![dst, len] }))
     }
 
@@ -170,7 +178,7 @@ impl<'a> Lw<'a> {
         let dst = super::coll::emit_alloca(self, d.size.max(1));
         store_elem(self, dst, Ty::Agg(ai), v);
         let len = self.emit(Ty::Usize, Op::Const(n as i128));
-        let fat_t = self.fat_ty();
+        let fat_t = self.fat_of_elem(et);
         self.emit(fat_t, Op::Make { variant: None, fields: vec![dst, len] })
     }
 
@@ -199,7 +207,7 @@ impl<'a> Lw<'a> {
             return self.err(line, "配列が大きすぎる (段階 1 の対象外)");
         };
         // 空の配列 (`[x; 0]`) も領域は 1 バイト確保する (`frame.bytes` は 1 以上のはず。長さ 0 なので読まれない)。
-        let base = self.emit(Ty::Ptr, Op::FrameBytes { size: total.max(1) });
+        let base = self.emit(Ty::Ptr(0), Op::FrameBytes { size: total.max(1) });
         let zero = self.emit(Ty::Usize, Op::Const(0));
         let (hb, hp) = self.new_block(&[Ty::Usize]);
         self.goto(hb, vec![zero]);
@@ -218,7 +226,7 @@ impl<'a> Lw<'a> {
             let k = self.emit(Ty::Usize, Op::Const(size as i128));
             self.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: hp[0], b: k })
         };
-        let p = self.emit(Ty::Ptr, Op::PtrAdd { p: base, off });
+        let p = self.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off });
         super::coll::store_elem(self, p, et, x);
         let one = self.emit(Ty::Usize, Op::Const(1));
         let next = self.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: hp[0], b: one });
@@ -226,7 +234,7 @@ impl<'a> Lw<'a> {
 
         self.cur = Some(xb);
         let len = self.emit(Ty::Usize, Op::Const(n as i128));
-        let fat = self.fat_ty();
+        let fat = self.fat_of_elem(et);
         Ok(Some(self.emit(fat, Op::Make { variant: None, fields: vec![base, len] })))
     }
 }

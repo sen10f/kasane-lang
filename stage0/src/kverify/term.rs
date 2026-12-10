@@ -223,7 +223,7 @@ mod tests {
     use crate::kir::{Block, Inst, Origin, Ty};
 
     fn func(key: &str, blocks: Vec<Block>) -> Func {
-        Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic: false, stack: None, ret: Ty::U64, link: None, origin: Origin::User, blocks }
+        Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic: false, stack: None, ret: Ty::U64, link: None, origin: Origin::User, full_power: false, blocks }
     }
 
     fn blk(params: Vec<VId>, insts: Vec<(VId, Op)>, term: Term) -> Block {

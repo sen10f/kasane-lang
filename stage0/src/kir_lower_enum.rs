@@ -673,8 +673,13 @@ impl<'a> Lw<'a> {
             _ => None,
         };
         let a = match bref_pay {
-            Some(Pay::Agg(bi)) if self.agg_def(bi).name == "bref" && matches!(self.vty(a), Ty::Ptr | Ty::Ref(..)) => {
-                let p = if self.vty(a) == Ty::Ptr { a } else { self.emit(Ty::Ptr, Op::Bitcast { src: self.vty(a), a }) };
+            Some(Pay::Agg(bi)) if super::agg::is_bref_name(&self.agg_def(bi).name) && matches!(self.vty(a), Ty::Ptr(_) | Ty::Ref(..)) => {
+                // 型つきの bref (`bref#N`) の欄へは、参照から直に欄の型へ (型なしの ptr を経由しない)。
+                let fty = match &self.agg_def(bi).kind {
+                    AggKind::Struct(fs) => fs[0].ty,
+                    _ => Ty::Ptr(0),
+                };
+                let p = if matches!(self.vty(a), Ty::Ptr(_)) { a } else { self.emit(fty, Op::Bitcast { src: self.vty(a), a }) };
                 self.emit(Ty::Agg(bi), Op::Make { variant: None, fields: vec![p] })
             }
             _ => a,
@@ -795,7 +800,8 @@ impl<'a> Lw<'a> {
             _ => return self.err(line, "&Option の対象の値の型が分からない"),
         };
         let ot = Ty::Opt(pay);
-        let bt = self.aggs.borrow_mut().bref();
+        // ペイロードが集成体で `bref#N` にできるなら、番地の欄を型つきにする (`Some` の辺の中で参照から欄の型へ直に bitcast する。検算器が tag を見る)。
+        let bt = self.aggs.borrow_mut().bref_to(pay.ty());
         let Some(bp) = Pay::of(bt) else { return self.err(line, "bref を Option のペイロードにできない") };
         let opt = Ty::Opt(bp);
         let tag = self.emit(Ty::Bool, Op::Tag(ov));
@@ -804,7 +810,11 @@ impl<'a> Lw<'a> {
         let (jb, jp) = self.new_block(&[opt]);
         self.branch(tag, (yb, vec![]), (nb, vec![]));
         self.cur = Some(yb);
-        let addr = self.emit(Ty::Ptr, Op::Bitcast { src: self.vty(r), a: r });
+        let aty = match &self.agg_def(match bt { Ty::Agg(i) => i, _ => unreachable!("bref は集成体") }).kind {
+            AggKind::Struct(fs) => fs[0].ty,
+            _ => Ty::Ptr(0),
+        };
+        let addr = self.emit(aty, Op::Bitcast { src: self.vty(r), a: r });
         let b = self.emit(bt, Op::Make { variant: None, fields: vec![addr] });
         let some = self.emit(opt, Op::Some(b));
         self.goto(jb, vec![some]);
@@ -886,7 +896,17 @@ impl<'a> Lw<'a> {
             self.coll.pat_srcs.clear();
             let (bb, _) = self.new_block(&[]);
             if i + 1 == n {
-                self.goto(bb, vec![]);
+                // 最後の腕は網羅性に頼って判定しない (定数でない判定は、偽の辺を到達しない先へ向ける。検算器が腕の並びによらず
+                // 列挙型のペイロードの番地に tag の事実を言えるようにする。定数の判定 (`_` など) は従来どおり)。
+                let is_const = self.blocks.iter().any(|b| b.insts.iter().any(|x| x.dst == c && matches!(x.op, Op::Const(_))));
+                if is_const {
+                    self.goto(bb, vec![]);
+                } else {
+                    let (nb, _) = self.new_block(&[]);
+                    self.branch(c, (bb, vec![]), (nb, vec![]));
+                    self.cur = Some(nb);
+                    self.terminate(Term::Unreachable);
+                }
             } else {
                 let (nb, _) = self.new_block(&[]);
                 self.branch(c, (bb, vec![]), (nb, vec![]));
@@ -965,13 +985,13 @@ impl<'a> Lw<'a> {
                         let Some(fp) = Pointee::of(fd.ty) else {
                             return self.err(line, "参照越しの列挙子のペイロードの型は段階 1 の対象外");
                         };
-                        let base = self.emit(Ty::Ptr, Op::Bitcast { src: Ty::Ref(m, Pointee::Agg(ai)), a: v });
+                        let base = self.emit(Ty::Ptr(0), Op::Bitcast { src: Ty::Ref(m, Pointee::Agg(ai)), a: v });
                         let k = self.emit(Ty::Usize, Op::Const(fd.off as i128));
-                        let pa = self.emit(Ty::Ptr, Op::PtrAdd { p: base, off: k });
+                        let pa = self.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off: k });
                         if self.bind_vec_payload(sp, pa, fd.ty) {
                             continue;
                         }
-                        let addr = self.emit(Ty::Ref(m, fp), Op::Bitcast { src: Ty::Ptr, a: pa });
+                        let addr = self.emit(Ty::Ref(m, fp), Op::Bitcast { src: Ty::Ptr(0), a: pa });
                         self.bind(&name, addr, Ty::Ref(m, fp));
                     }
                 }
@@ -1101,7 +1121,7 @@ impl<'a> Lw<'a> {
                 let pv = self.emit(pay_ty, Op::Payload(v));
                 // `Option<&T>` (T は所有物を持つ型): ペイロードは要素の番地。腕では借用として束縛する (17.18)。
                 if let (Ty::Agg(bi), "Some" | "Ok") = (pay_ty, segs[0].as_str()) {
-                    if self.agg_def(bi).name == "bref" {
+                    if super::agg::is_bref_name(&self.agg_def(bi).name) {
                         let c = self.bref_pat(sub, pv, t, tag_ok, line)?;
                         return Ok(self.emit(Ty::Bool, Op::Bool(BoolOp::And, tag_ok, c)));
                     }
@@ -1168,13 +1188,13 @@ impl<'a> Lw<'a> {
 
     /// 借用の番地 `pv` (`bref`) の指す要素を、値として読む (判定・束縛の補助。読むのは `Some` の枝の中だけ)。
     fn bref_load(&mut self, pv: VId, elem: Ty, _line: usize) -> LR<VId> {
-        let addr = self.emit(Ty::Ptr, Op::Field { a: pv, off: 0 });
+        let addr = self.emit(Ty::Ptr(0), Op::Field { a: pv, off: 0 });
         let Ty::Agg(ai) = elem else {
             let p = crate::kir::Pointee::of(elem).expect("bref_elem がスカラーを確かめている");
-            let r = self.emit(Ty::Ref(false, p), Op::Bitcast { src: Ty::Ptr, a: addr });
+            let r = self.emit(Ty::Ref(false, p), Op::Bitcast { src: Ty::Ptr(0), a: addr });
             return Ok(self.emit(elem, Op::Load(r)));
         };
-        let r = self.emit(Ty::Ref(false, crate::kir::Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: addr });
+        let r = self.emit(Ty::Ref(false, crate::kir::Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: addr });
         Ok(self.emit(elem, Op::Load(r)))
     }
 
@@ -1189,7 +1209,7 @@ impl<'a> Lw<'a> {
             let (elem_src, elem) = self.bref_elem(t, line)?;
             match nname(&sub) {
                 "PBind" => {
-                    let addr = self.emit(Ty::Ptr, Op::Field { a: pv, off: 0 });
+                    let addr = self.emit(Ty::Ptr(0), Op::Field { a: pv, off: 0 });
                     let name = st(&nf(&sub)[0]);
                     if let Ty::Agg(_) = elem {
                         super::own::bind_elem_ref(self, line, &name, addr, elem, Some(&elem_src), mutable)?;
@@ -1197,23 +1217,23 @@ impl<'a> Lw<'a> {
                         // スカラーの番地 (`&mut u32` など): 指す先への参照として束縛する。
                         let p = crate::kir::Pointee::of(elem).expect("bref_elem がスカラーを確かめている");
                         let rt = Ty::Ref(mutable, p);
-                        let r = self.emit(rt, Op::Bitcast { src: Ty::Ptr, a: addr });
+                        let r = self.emit(rt, Op::Bitcast { src: Ty::Ptr(0), a: addr });
                         self.bind(&name, r, rt);
                     }
                 }
                 "PStruct" => {
-                    let addr = self.emit(Ty::Ptr, Op::Field { a: pv, off: 0 });
+                    let addr = self.emit(Ty::Ptr(0), Op::Field { a: pv, off: 0 });
                     let Ty::Agg(ai) = elem else { return self.err(line, "構造体のパターンの対象が集成体でない") };
-                    let r = self.emit(Ty::Ref(false, crate::kir::Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: addr });
+                    let r = self.emit(Ty::Ref(false, crate::kir::Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: addr });
                     super::own::bind_struct_pat(self, line, &sub, r, Some(&elem_src))?;
                 }
                 "PVariant" | "PPath" => {
-                    let addr = self.emit(Ty::Ptr, Op::Field { a: pv, off: 0 });
+                    let addr = self.emit(Ty::Ptr(0), Op::Field { a: pv, off: 0 });
                     self.bind_variant_fields(line, &sub, addr, elem)?;
                 }
                 // 組 (`Some((k, v))` の `&(K, V)` など): 欄を番地から読んで束縛する (所有物は借用、スカラーと fat は値)。
                 "PTuple" => {
-                    let addr = self.emit(Ty::Ptr, Op::Field { a: pv, off: 0 });
+                    let addr = self.emit(Ty::Ptr(0), Op::Field { a: pv, off: 0 });
                     let Ty::Agg(ai) = elem else { return self.err(line, "組のパターンの対象が集成体でない") };
                     let AggKind::Tuple(fs) = self.agg_def(ai).kind.clone() else {
                         return self.err(line, "組のパターンの対象が組でない");
@@ -1233,7 +1253,7 @@ impl<'a> Lw<'a> {
                             addr
                         } else {
                             let k = self.emit(Ty::Usize, Op::Const(fd.off as i128));
-                            self.emit(Ty::Ptr, Op::PtrAdd { p: addr, off: k })
+                            self.emit(Ty::Ptr(0), Op::PtrAdd { p: addr, off: k })
                         };
                         if super::coll::owns(self, fd.ty) {
                             super::own::bind_elem_ref(self, line, &name, fp, fd.ty, None, mutable)?;
@@ -1241,7 +1261,7 @@ impl<'a> Lw<'a> {
                             let Some(pt) = Pointee::of(fd.ty) else {
                                 return self.err(line, "借用の組の欄の型は段階 1 の対象外");
                             };
-                            let r = self.emit(Ty::Ref(false, pt), Op::Bitcast { src: Ty::Ptr, a: fp });
+                            let r = self.emit(Ty::Ref(false, pt), Op::Bitcast { src: Ty::Ptr(0), a: fp });
                             let v = self.emit(fd.ty, Op::Load(r));
                             self.bind(&name, v, fd.ty);
                         }
@@ -1429,7 +1449,7 @@ impl<'a> Lw<'a> {
                         addr
                     } else {
                         let k = self.emit(Ty::Usize, Op::Const(fd.off as i128));
-                        self.emit(Ty::Ptr, Op::PtrAdd { p: addr, off: k })
+                        self.emit(Ty::Ptr(0), Op::PtrAdd { p: addr, off: k })
                     };
                     if super::coll::owns(self, fd.ty) {
                         super::own::bind_elem_ref(self, line, &name, fp, fd.ty, fsrcs.get(i), false)?;
@@ -1437,7 +1457,7 @@ impl<'a> Lw<'a> {
                         let Some(pt) = Pointee::of(fd.ty) else {
                             return self.err(line, format!("列挙子のフィールドの型 {} は借用の対象として段階 1 の対象外", crate::kir::fmt_ty(fd.ty)));
                         };
-                        let r = self.emit(Ty::Ref(false, pt), Op::Bitcast { src: Ty::Ptr, a: fp });
+                        let r = self.emit(Ty::Ref(false, pt), Op::Bitcast { src: Ty::Ptr(0), a: fp });
                         let v = self.emit(fd.ty, Op::Load(r));
                         self.bind(&name, v, fd.ty);
                     }
@@ -1452,7 +1472,7 @@ impl<'a> Lw<'a> {
     /// 借用の `&T` (`ref<T>`) に直す。`operand` はその値の式 (型は `src_ty` で `&T` の T を知る)。`bref` でなければ `pv` のまま。
     fn bref_out(&mut self, pv: VId, operand: &V, line: usize) -> LR<VId> {
         let Ty::Agg(bi) = self.vty(pv) else { return Ok(pv) };
-        if self.agg_def(bi).name != "bref" {
+        if !super::agg::is_bref_name(&self.agg_def(bi).name) {
             return Ok(pv);
         }
         let src = self.src_ty(operand)?;
@@ -1466,8 +1486,8 @@ impl<'a> Lw<'a> {
         let Some(Ty::Agg(ai)) = self.conv_t(&inner) else {
             return self.err(line, format!("型 {} は借用の対象として段階 1 の対象外", show(&inner)));
         };
-        let addr = self.emit(Ty::Ptr, Op::Field { a: pv, off: 0 });
-        Ok(self.emit(Ty::Ref(false, crate::kir::Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: addr }))
+        let addr = self.emit(Ty::Ptr(0), Op::Field { a: pv, off: 0 });
+        Ok(self.emit(Ty::Ref(false, crate::kir::Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: addr }))
     }
 }
 

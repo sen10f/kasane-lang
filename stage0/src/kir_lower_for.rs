@@ -76,9 +76,9 @@ pub(super) fn try_str_for(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
 fn split_for(lw: &mut Lw, _line: usize, s: VId, sep: VId, name: Option<String>, body: &V) -> LR<Option<VId>> {
     let slots = lw.assigned(&[body]);
     let slot_tys: Vec<Ty> = slots.iter().map(|s| lw.slots[*s].1).collect();
-    let s_ptr = lw.emit(Ty::Ptr, Op::Field { a: s, off: 0 });
+    let s_ptr = lw.emit(Ty::Ptr(0), Op::Field { a: s, off: 0 });
     let s_len = lw.emit(Ty::Usize, Op::Field { a: s, off: 8 });
-    let sep_ptr = lw.emit(Ty::Ptr, Op::Field { a: sep, off: 0 });
+    let sep_ptr = lw.emit(Ty::Ptr(0), Op::Field { a: sep, off: 0 });
     let sep_len = lw.emit(Ty::Usize, Op::Field { a: sep, off: 8 });
     let zero = lw.emit(Ty::Usize, Op::Const(0));
     let one = lw.emit(Ty::Usize, Op::Const(1));
@@ -145,10 +145,9 @@ fn split_for(lw: &mut Lw, _line: usize, s: VId, sep: VId, name: Option<String>, 
         lw.rebind_slot(*s, chp[k2 + 3], slot_tys[k2]);
     }
     let ck = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: t1i, b: t1k });
-    let sp = lw.emit(Ty::Ptr, Op::PtrAdd { p: s_ptr, off: ck });
-    let sb = lw.emit(Ty::U8, Op::MemLoad { p: sp, off: 0 });
-    let cp = lw.emit(Ty::Ptr, Op::PtrAdd { p: sep_ptr, off: t1k });
-    let cb = lw.emit(Ty::U8, Op::MemLoad { p: cp, off: 0 });
+    // `i + k < s_len` と `k < sep_len` は算術・等値の分岐からは言えないので、確かめて読む (外れたら 0。起きない)。
+    let sb = load_byte_checked(lw, s_ptr, ck, s_len);
+    let cb = load_byte_checked(lw, sep_ptr, t1k, sep_len);
     let diff = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Ne, ty: Ty::U8, a: sb, b: cb });
     let ni = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: t1i, b: one });
     let k1 = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: t1k, b: one });
@@ -162,10 +161,8 @@ fn split_for(lw: &mut Lw, _line: usize, s: VId, sep: VId, name: Option<String>, 
     for (k, s) in slots.iter().enumerate() {
         lw.rebind_slot(*s, bp[k + 2], slot_tys[k]);
     }
-    let piece_ptr = lw.emit(Ty::Ptr, Op::PtrAdd { p: s_ptr, off: bfrom });
-    let piece_len = lw.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: bend, b: bfrom });
     let fat = lw.fat_ty();
-    let piece = lw.emit(fat, Op::Make { variant: None, fields: vec![piece_ptr, piece_len] });
+    let piece = checked_slice(lw, fat, s_ptr, s_len, bfrom, bend);
     lw.scopes.push(vec![]);
     let depth = lw.scopes.len() - 1;
     if let Some(n) = &name {
@@ -234,7 +231,7 @@ fn slot_vals(lw: &Lw, slots: &[usize]) -> Vec<VId> {
 fn chars_for(lw: &mut Lw, _line: usize, s: VId, name: Option<String>, body: &V) -> LR<Option<VId>> {
     let slots = lw.assigned(&[body]);
     let slot_tys: Vec<Ty> = slots.iter().map(|s| lw.slots[*s].1).collect();
-    let s_ptr = lw.emit(Ty::Ptr, Op::Field { a: s, off: 0 });
+    let s_ptr = lw.emit(Ty::Ptr(0), Op::Field { a: s, off: 0 });
     let s_len = lw.emit(Ty::Usize, Op::Field { a: s, off: 8 });
     let zero = lw.emit(Ty::Usize, Op::Const(0));
     let one = lw.emit(Ty::Usize, Op::Const(1));
@@ -260,11 +257,12 @@ fn chars_for(lw: &mut Lw, _line: usize, s: VId, name: Option<String>, body: &V) 
     for (k, s) in slots.iter().enumerate() {
         lw.rebind_slot(*s, hp[k + 1], slot_tys[k]);
     }
-    let i_eq = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Usize, a: i, b: s_len });
-    lw.branch(i_eq, (xb, slot_vals(lw, &slots)), (hb2, head_args(lw, &[i], &slots)));
+    // `i < s_len` で続ける (`i == s_len` で抜ける形では添字 < 長さが辺の事実にならず、検算器が番地を型つきにできない)。
+    let i_lt = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: i, b: s_len });
+    lw.branch(i_lt, (hb2, head_args(lw, &[i], &slots)), (xb, slot_vals(lw, &slots)));
     // hb2 は i < s_len の continuation。i とスロットを再受け取りし、先に読み出しと分岐を行う。
     lw.cur = Some(hb2);
-    let off = lw.emit(Ty::Ptr, Op::PtrAdd { p: s_ptr, off: i });
+    let off = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: s_ptr, off: i });
     let b0 = lw.emit(Ty::U8, Op::MemLoad { p: off, off: 0 });
     let b0u32 = lw.emit(Ty::U32, Op::Conv { src: Ty::U8, a: b0 });
     let c80 = lw.emit(Ty::U32, Op::Const(128));
@@ -277,7 +275,7 @@ fn chars_for(lw: &mut Lw, _line: usize, s: VId, name: Option<String>, body: &V) 
     for (k, s) in slots.iter().enumerate() {
         lw.rebind_slot(*s, hp[k + 1], slot_tys[k]);
     }
-    let off = lw.emit(Ty::Ptr, Op::PtrAdd { p: s_ptr, off: t1i });
+    let off = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: s_ptr, off: t1i });
     let b0 = lw.emit(Ty::U8, Op::MemLoad { p: off, off: 0 });
     let b0u32 = lw.emit(Ty::U32, Op::Conv { src: Ty::U8, a: b0 });
     let c_e0 = lw.emit(Ty::U32, Op::Const(224));
@@ -290,7 +288,7 @@ fn chars_for(lw: &mut Lw, _line: usize, s: VId, name: Option<String>, body: &V) 
     for (k, s) in slots.iter().enumerate() {
         lw.rebind_slot(*s, hp[k + 1], slot_tys[k]);
     }
-    let off = lw.emit(Ty::Ptr, Op::PtrAdd { p: s_ptr, off: t2i });
+    let off = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: s_ptr, off: t2i });
     let b0 = lw.emit(Ty::U8, Op::MemLoad { p: off, off: 0 });
     let b0u32 = lw.emit(Ty::U32, Op::Conv { src: Ty::U8, a: b0 });
     let c_f0 = lw.emit(Ty::U32, Op::Const(240));
@@ -298,11 +296,11 @@ fn chars_for(lw: &mut Lw, _line: usize, s: VId, name: Option<String>, body: &V) 
     lw.branch(lt_f0, (w3, head_args(lw, &[t2i], &slots)), (w4, head_args(lw, &[t2i], &slots)));
 
     // ---- w2(i, slots): 2 バイト ----
-    width_block(lw, 2, 0x1F, 6, w2, db, &s_ptr, &slots, &slot_tys)?;
+    width_block(lw, 2, 0x1F, 6, w2, db, &s_ptr, s_len, &slots, &slot_tys)?;
     // ---- w3(i, slots): 3 バイト ----
-    width_block(lw, 3, 0x0F, 12, w3, db, &s_ptr, &slots, &slot_tys)?;
+    width_block(lw, 3, 0x0F, 12, w3, db, &s_ptr, s_len, &slots, &slot_tys)?;
     // ---- w4(i, slots): 4 バイト ----
-    width_block(lw, 4, 0x07, 18, w4, db, &s_ptr, &slots, &slot_tys)?;
+    width_block(lw, 4, 0x07, 18, w4, db, &s_ptr, s_len, &slots, &slot_tys)?;
 
     // ---- done(ch:u32, width:usize, i, slots) ----
     lw.cur = Some(db);
@@ -336,7 +334,7 @@ fn chars_for(lw: &mut Lw, _line: usize, s: VId, name: Option<String>, body: &V) 
 /// 幅 `n` バイトの UTF-8 復号ブロック。`lead_mask` は先頭バイトのマスク、`lead_shift` は
 /// 先頭バイトのシフト量。復号した `ch` と `width=n` を `done` へ渡す。
 fn width_block(lw: &mut Lw, n: u32, lead_mask: u32, lead_shift: u32,
-    blk: usize, db: usize, s_ptr: &VId, slots: &[usize], slot_tys: &[Ty]) -> LR<()> {
+    blk: usize, db: usize, s_ptr: &VId, s_len: VId, slots: &[usize], slot_tys: &[Ty]) -> LR<()> {
     lw.cur = Some(blk);
     let i = lw.blocks[blk].params[0].0;
     for (k, s) in slots.iter().enumerate() {
@@ -347,8 +345,7 @@ fn width_block(lw: &mut Lw, n: u32, lead_mask: u32, lead_shift: u32,
     for k in 0..n {
         let kc = lw.emit(Ty::Usize, Op::Const(k as i128));
         let ik = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: i, b: kc });
-        let off = lw.emit(Ty::Ptr, Op::PtrAdd { p: *s_ptr, off: ik });
-        let b = lw.emit(Ty::U8, Op::MemLoad { p: off, off: 0 });
+        let b = load_byte_checked(lw, *s_ptr, ik, s_len);
         let bu32 = lw.emit(Ty::U32, Op::Conv { src: Ty::U8, a: b });
         let masked = if k == 0 {
             let cm = lw.emit(Ty::U32, Op::Const(lead_mask as i128));
@@ -374,6 +371,65 @@ fn width_block(lw: &mut Lw, n: u32, lead_mask: u32, lead_shift: u32,
     let w = lw.emit(Ty::Usize, Op::Const(n as i128));
     lw.goto(db, done_args(lw, ch, w, i, slots));
     Ok(())
+}
+
+/// `ptr[idx]` を `idx < len` を確かめて読む (外れたら 0。正しい UTF-8 では起きない)。確かめる辺の事実が、検算器に添字 < 長さを言わせる。呼び出し後の `lw.cur` は合流のブロック。
+pub(super) fn load_byte_checked(lw: &mut Lw, ptr: VId, idx: VId, len: VId) -> VId {
+    let lt = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: idx, b: len });
+    let (okb, _) = lw.new_block(&[]);
+    let (badb, _) = lw.new_block(&[]);
+    let (mb, mp) = lw.new_block(&[Ty::U8]);
+    lw.branch(lt, (okb, vec![]), (badb, vec![]));
+    lw.cur = Some(okb);
+    let off = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off: idx });
+    let b = lw.emit(Ty::U8, Op::MemLoad { p: off, off: 0 });
+    lw.goto(mb, vec![b]);
+    lw.cur = Some(badb);
+    let z = lw.emit(Ty::U8, Op::Const(0));
+    lw.goto(mb, vec![z]);
+    lw.cur = Some(mb);
+    mp[0]
+}
+
+/// `s[from..end]` (`s` = {sp, sl}) を作る。`from ≤ end ≤ sl` を分岐で確かめてから切る (外れたら空。下ろしの作りでは起きない)。
+/// 確かめる分岐の辺の事実が、検算器に切り出しの範囲 (`ptr.add(from)` と長さ `end - from`) を言わせる。呼び出し後の `lw.cur` は合流のブロック。
+pub(super) fn checked_slice(lw: &mut Lw, fat: Ty, sp: VId, sl: VId, from: VId, end: VId) -> VId {
+    let c1 = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Le, ty: Ty::Usize, a: from, b: end });
+    let c2 = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Le, ty: Ty::Usize, a: end, b: sl });
+    let both = lw.emit(Ty::Bool, Op::Bool(BoolOp::And, c1, c2));
+    let (okb, _) = lw.new_block(&[]);
+    let (badb, _) = lw.new_block(&[]);
+    let (mb, mp) = lw.new_block(&[fat]);
+    lw.branch(both, (okb, vec![]), (badb, vec![]));
+    lw.cur = Some(okb);
+    let np = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: sp, off: from });
+    let nl = lw.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: end, b: from });
+    let v = lw.emit(fat, Op::Make { variant: None, fields: vec![np, nl] });
+    lw.goto(mb, vec![v]);
+    lw.cur = Some(badb);
+    let z = lw.emit(Ty::Usize, Op::Const(0));
+    let v = lw.emit(fat, Op::Make { variant: None, fields: vec![sp, z] });
+    lw.goto(mb, vec![v]);
+    lw.cur = Some(mb);
+    mp[0]
+}
+
+/// `s[..end]` (`s` = {sp, sl}) を作る。`end ≤ sl` を分岐で確かめてから、同じ ptr と長さ `end` の組にする (外れたら空)。
+pub(super) fn checked_prefix(lw: &mut Lw, fat: Ty, sp: VId, sl: VId, end: VId) -> VId {
+    let ok = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Le, ty: Ty::Usize, a: end, b: sl });
+    let (okb, _) = lw.new_block(&[]);
+    let (badb, _) = lw.new_block(&[]);
+    let (mb, mp) = lw.new_block(&[fat]);
+    lw.branch(ok, (okb, vec![]), (badb, vec![]));
+    lw.cur = Some(okb);
+    let v = lw.emit(fat, Op::Make { variant: None, fields: vec![sp, end] });
+    lw.goto(mb, vec![v]);
+    lw.cur = Some(badb);
+    let z = lw.emit(Ty::Usize, Op::Const(0));
+    let v = lw.emit(fat, Op::Make { variant: None, fields: vec![sp, z] });
+    lw.goto(mb, vec![v]);
+    lw.cur = Some(mb);
+    mp[0]
 }
 
 fn done_args(lw: &Lw, ch: VId, width: VId, i: VId, slots: &[usize]) -> Vec<VId> {

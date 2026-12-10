@@ -278,7 +278,7 @@ fn from_bytes(aggs: &[crate::kir::AggDef], t: Ty, b: &[u8], depth: usize) -> DV 
         Ty::Bool => DV::Bool(b.first().copied().unwrap_or(0) & 1 != 0),
         Ty::F64 => DV::F64(f64::from_bits(le(b, 8) as u64)),
         Ty::F32 => DV::F32(f32::from_bits(le(b, 4) as u32)),
-        Ty::Ptr => {
+        Ty::Ptr(_) => {
             // 局所の `Vec` / `String` はフレームのヘッダを指す `ptr` で持つ (型は配置に無い)。
             // 指す先が {ptr, len, cap} の形 (len <= cap、中身が読める) ならヘッダとして中身を出す。
             let a = le(b, 8) as u64;
@@ -315,7 +315,7 @@ fn from_bytes(aggs: &[crate::kir::AggDef], t: Ty, b: &[u8], depth: usize) -> DV 
         Ty::Agg(i) => {
             let d = &aggs[i as usize];
             let fld = |f: &crate::kir::Field| from_bytes(aggs, f.ty, b.get(f.off as usize..).unwrap_or(&[]), depth + 1);
-            if d.name == "fat" {
+            if d.name.starts_with("fat") {
                 let (p, n) = (le(b, 8) as u64, le(b.get(8..).unwrap_or(&[]), 8) as usize);
                 return match read_mem(p, n.min(4096)) {
                     Some(m) => DV::Str(String::from_utf8_lossy(&m).to_string()),
@@ -324,7 +324,7 @@ fn from_bytes(aggs: &[crate::kir::AggDef], t: Ty, b: &[u8], depth: usize) -> DV 
             }
             match &d.kind {
                 AggKind::Struct(fs) => {
-                    if d.name == "vec" || d.name.starts_with("vec<#") {
+                    if d.name == "vec" || d.name.starts_with("vec<") {
                         return vec_value(aggs, &d.name, b);
                     }
                     if let Some(v) = hash_map_value(aggs, &d.name, fs, b) {
@@ -532,7 +532,7 @@ impl<'a> Vm<'a> {
     fn var_value(&self, f: &Fr, ty: Ty, slot: u32, mem: bool, elem: Option<Ty>) -> DV {
         let aggs = &self.prog_of(f.vi).aggs;
         // 要素の型が分かっている `Vec<T>` は、ヘッダ {ptr, len, cap} から T の列として読む (String の見分けに頼らない)。
-        if let (Ty::Ptr, Some(et)) = (ty, elem) {
+        if let (Ty::Ptr(_), Some(et)) = (ty, elem) {
             let a = self.regs_for(f)[f.base + slot as usize];
             if let Some(h) = read_mem(a, 24) {
                 return vec_typed(aggs, et, &h);

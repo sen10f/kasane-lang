@@ -71,7 +71,7 @@ impl Fb {
         self.emit(Ty::Unit, Op::MemStore { ty, p, off: off as u32, v });
     }
     pub(super) fn padd(&mut self, p: VId, off: VId) -> VId {
-        self.emit(Ty::Ptr, Op::PtrAdd { p, off })
+        self.emit(Ty::Ptr(0), Op::PtrAdd { p, off })
     }
     pub(super) fn build(self, key: &str, uses: &[&str], ret: Ty) -> Func {
         Func {
@@ -82,7 +82,7 @@ impl Fb {
             stack: None,
             ret,
             link: None,
-            origin: crate::kir::Origin::Rt,
+            origin: crate::kir::Origin::Rt, full_power: false,
             blocks: self.blocks.into_iter().map(|(params, insts, t)| Block { params, insts, term: t.unwrap_or(Term::Unreachable) }).collect(),
         }
     }

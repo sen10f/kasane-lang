@@ -67,7 +67,7 @@ mod tests {
     use super::*;
     use crate::kir::{parse_module, print_module};
 
-    const SRC: &str = "kir 1\nunlowered t.bad 引数の型が対象外\n\nfn t.ok key=t.ok uses=[] panics=never stack=- ret=u64\nb0(%0: u64):\n  ret %0\nend t.ok\n\nfn t.root key=t.root uses=[] panics=never stack=- ret=u64\nb0(%0: u64):\n  %1: u64 = call t.bad(%0)\n  ret %1\nend t.root\n";
+    const SRC: &str = "kir 2\nunlowered t.bad 引数の型が対象外\n\nfn t.ok key=t.ok uses=[] panics=never stack=- ret=u64\nb0(%0: u64):\n  ret %0\nend t.ok\n\nfn t.root key=t.root uses=[] panics=never stack=- ret=u64\nb0(%0: u64):\n  %1: u64 = call t.bad(%0)\n  ret %1\nend t.root\n";
 
     fn no(_: &str) -> bool {
         false
@@ -94,8 +94,8 @@ mod tests {
 
     #[test]
     fn malformed_marks_are_refused() {
-        assert!(parse_module("kir 1\nunlowered t.b\n").is_err());
-        assert!(parse_module("kir 1\nunlowered t.b x\nunlowered t.a y\n").is_err());
-        assert!(parse_module("kir 1\nunlowered t.a x\nunlowered t.a y\n").is_err());
+        assert!(parse_module("kir 2\nunlowered t.b\n").is_err());
+        assert!(parse_module("kir 2\nunlowered t.b x\nunlowered t.a y\n").is_err());
+        assert!(parse_module("kir 2\nunlowered t.a x\nunlowered t.a y\n").is_err());
     }
 }

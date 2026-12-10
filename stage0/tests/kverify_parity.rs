@@ -29,7 +29,7 @@ fn scope_line_matches_serde_json() {
 
 #[test]
 fn scope_reader_accepts_what_serde_json_accepts() {
-    let body = |j: &str| format!("kir 1\n\nscope leaf {j}\n");
+    let body = |j: &str| format!("kir 2\n\nscope leaf {j}\n");
     for j in [r#" [ "a" , "b" ] "#, r#"["é😀\/"]"#, "[]", "[ ]"] {
         let want: Vec<String> = serde_json::from_str(j.trim()).unwrap();
         assert_eq!(parse_module(&body(j)).unwrap().scope, vec![("leaf".to_string(), want)], "{j}");

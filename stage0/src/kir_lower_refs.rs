@@ -146,7 +146,7 @@ impl<'a> Lw<'a> {
     /// 局所変数 (let と引数) を束縛する。アドレスを取られる変数はスタックスロットに置く。
     pub(super) fn bind_let(&mut self, name: &str, v: VId, t: Ty) {
         match Pointee::of(t) {
-            Some(p) if self.rf.addr.contains(name) || (self.rf.recv.contains(name) && !matches!(t, Ty::Ptr | Ty::Ref(..)) && !super::coll::owns(self, t)) => {
+            Some(p) if self.rf.addr.contains(name) || (self.rf.recv.contains(name) && !matches!(t, Ty::Ptr(_) | Ty::Ref(..)) && !super::coll::owns(self, t)) => {
                 let ptr = self.alloca(p);
                 self.emit(Ty::Unit, Op::Store { ptr, val: v });
                 self.rf.mem.insert(ptr);
@@ -247,7 +247,7 @@ impl<'a> Lw<'a> {
                 return v;
             }
             let code = self.emit(Ty::FnPtr(a), Op::Field { a: v, off: 0 });
-            let env = self.emit(Ty::Ptr, Op::Field { a: v, off: 8 });
+            let env = self.emit(Ty::Ptr(0), Op::Field { a: v, off: 8 });
             let code = self.coerce_fn(code, Ty::FnPtr(b));
             return self.emit(want, Op::Make { variant: None, fields: vec![code, env] });
         }
@@ -310,15 +310,15 @@ impl<'a> Lw<'a> {
                     super::dyn_lower::coerce_dynref(self, v, pt, 0).unwrap_or(v)
                 }
                 // `&[T; N]` / `&mut [T; N]` のローカル (ref<fat> / mutref<fat>) を、要素の先頭 ptr に調整する。
-                Ty::Ptr => match self.vty(v) {
+                Ty::Ptr(_) => match self.vty(v) {
                     // `Vec` / `String` のヘッダへの参照 (列挙型のペイロードを `match` で束縛した `&String` など): ヘッダのアドレスそのもの
                     // (読んで先頭を取ると、中身のバッファへの ptr を渡してしまう)。
                     Ty::Ref(_, Pointee::Agg(agg_ai)) if super::agg::is_vec_name(&self.agg_def(agg_ai).name) => {
-                        self.emit(Ty::Ptr, Op::Bitcast { src: self.vty(v), a: v })
+                        self.emit(Ty::Ptr(0), Op::Bitcast { src: self.vty(v), a: v })
                     }
                     Ty::Ref(_, Pointee::Agg(agg_ai)) => {
                         let fat_val = self.emit(Ty::Agg(agg_ai), Op::Load(v));
-                        self.emit(Ty::Ptr, Op::Field { a: fat_val, off: 0 })
+                        self.emit(Ty::Ptr(0), Op::Field { a: fat_val, off: 0 })
                     },
                     _ => v,
                 },
@@ -368,36 +368,35 @@ impl<'a> Lw<'a> {
             if super::coll::is_hdr_named(&inner) {
                 let h = super::coll::borrow_header(self, operand, line)?;
                 // 借用の開始の注釈 (設計_KIR.md 24 章): 実行では `h` の複製。借用検査が、この値の生きている間を借用の区間と読む。
-                if self.cur.is_some() && self.vty(h) == Ty::Ptr {
-                    return Ok(Some(self.emit(Ty::Ptr, Op::Borrow { a: h, mutable: !shared })));
+                if self.cur.is_some() && self.vty(h).is_ptr() {
+                    return Ok(Some(self.emit(self.vty(h), Op::Borrow { a: h, mutable: !shared })));
                 }
                 return Ok(Some(h));
             }
         }
         // `&*s` (`s: &mut [T]` / `&str`): スライスの値 (`fat`) は参照そのものなので、そのまま渡す (借用の付け替え)。
-        if nname(operand) == "Unary" && st(&nf(operand)[0]) == "*" && self.ty_of(e).is_ok_and(|t| t == self.fat_ty()) {
+        if nname(operand) == "Unary" && st(&nf(operand)[0]) == "*" && self.ty_of(e).is_ok_and(|t| self.is_fat(t)) {
             return self.expr(&nf(operand)[1]);
         }
         // `&x.buf` / `&mut x.buf` (`buf` は配列の欄): 欄の先頭の番地と長さ N から、求められた形 (スライスの値 `fat` か `&[T; N]` の `ptr`) を作る。
         if matches!(nname(operand), "Path" | "Field") {
             if let Some((super::coll::Seq::Ptr(pp, n), _)) = super::coll::array_field_place(self, operand, line)? {
                 let want = self.ty_of(e).ok();
-                if want == Some(self.fat_ty()) {
+                if let Some(fat) = want.filter(|t| self.is_fat(*t)) {
                     let len = self.emit(Ty::Usize, Op::Const(n as i128));
-                    let fat = self.fat_ty();
                     return Ok(Some(self.emit(fat, Op::Make { variant: None, fields: vec![pp, len] })));
                 }
-                if want == Some(Ty::Ptr) {
+                if want == Some(Ty::Ptr(0)) {
                     return Ok(Some(pp));
                 }
                 // `&[T; N]` (配列の値は `fat` なので参照は `ref<fat>`): `fat` を枠の領域に置いてそのアドレスを参照にする。
                 if let Some(Ty::Ref(m, Pointee::Agg(fi))) = want {
-                    if Ty::Agg(fi) == self.fat_ty() {
+                    if self.is_fat(Ty::Agg(fi)) {
                         let len = self.emit(Ty::Usize, Op::Const(n as i128));
-                        let fat = self.fat_ty();
+                        let fat = Ty::Agg(fi);
                         let v = self.emit(fat, Op::Make { variant: None, fields: vec![pp, len] });
-                        let buf = self.emit(Ty::Ptr, Op::FrameBytes { size: 16 });
-                        let r = self.emit(Ty::Ref(true, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr, a: buf });
+                        let buf = self.emit(Ty::Ptr(0), Op::FrameBytes { size: 16 });
+                        let r = self.emit(Ty::Ref(true, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr(0), a: buf });
                         self.emit(Ty::Unit, Op::Store { ptr: r, val: v });
                         return Ok(Some(self.ref_value(r, Pointee::Agg(fi), !m)));
                     }
@@ -474,12 +473,19 @@ impl<'a> Lw<'a> {
             return Ok(Some(v));
         }
         // 3. 式のままの値: 一時のスロットに入れて、そのアドレスを取る
-        let Some(v) = self.expr(operand)? else { return Ok(None) };
+        let empty = nname(operand) == "ArrayE" && crate::check::items(&nf(operand)[0]).is_empty();
+        let v = match (empty, p) {
+            (true, Pointee::Agg(ai)) if self.is_fat(Ty::Agg(ai)) => self.empty_array(None, Some(Ty::Agg(ai))),
+            _ => {
+                let Some(v) = self.expr(operand)? else { return Ok(None) };
+                v
+            }
+        };
         if let Ok(t) = self.src_ty(operand) {
             self.own_temp(&t);
         }
         if Pointee::of(self.vty(v)) != Some(p) {
-            return self.err(line, "参照の指す先の型が合わない");
+            return self.err(line, format!("参照の指す先の型が合わない ({:?} / {:?})", self.vty(v), p));
         }
         // 定数のスカラーへの共有参照 (`&10u32`、仕様の静的な昇格) は、静的な領域に置く。関数の枠 (`alloca`) に置くと、
         // `let r: &'static u32 = &10u32` を返した後にぶら下がる。
@@ -495,8 +501,8 @@ impl<'a> Lw<'a> {
                 };
                 if w > 0 {
                     let bytes = c.to_le_bytes()[..w].to_vec();
-                    let sp = self.emit(Ty::Ptr, Op::StaticBytes(bytes));
-                    let mr = self.emit(Ty::Ref(true, p), Op::Bitcast { src: Ty::Ptr, a: sp });
+                    let sp = self.emit(Ty::Ptr(0), Op::StaticBytes(bytes));
+                    let mr = self.emit(Ty::Ref(true, p), Op::Bitcast { src: Ty::Ptr(0), a: sp });
                     return Ok(Some(self.ref_value(mr, p, true)));
                 }
             }
@@ -582,12 +588,12 @@ impl<'a> Lw<'a> {
         };
         // 借用のヘッダの番地 (Ptr) で束縛した Vec / String (`match ev { E.V(s) => *s = .. }`、ev: &mut E) は、
         // ヘッダへの可変参照として下の腕で扱う (古いヘッダを解放してから書く)。
-        if let (Ty::Ptr, Ty::Agg(vi)) = (self.vty(r), self.vty(v)) {
+        if let (Ty::Ptr(_), Ty::Agg(vi)) = (self.vty(r), self.vty(v)) {
             let slot = super::coll::local_slot(self, &tf[1]);
             if super::agg::is_vec_name(&self.agg_def(vi).name)
                 && slot.is_some_and(|s| self.coll.borrowed.contains(&s) && matches!(self.coll.kinds.get(&s), Some(super::coll::Kind::Vec(_) | super::coll::Kind::String)))
             {
-                r = self.emit(Ty::Ref(true, Pointee::Agg(vi)), Op::Bitcast { src: Ty::Ptr, a: r });
+                r = self.emit(Ty::Ref(true, Pointee::Agg(vi)), Op::Bitcast { src: Ty::Ptr(0), a: r });
             }
         }
         match self.vty(r) {

@@ -1374,7 +1374,7 @@ fn kir_refs_panics_match_tree_walker() {
 
 #[test]
 fn kir_refs_text_shows_slots_and_reference_types() {
-    // 出力は `kir 1` の形で、読み直して検査が通る (cli の内部検査)。スタックスロット・参照の複製・参照の型が見える。
+    // 出力は `kir 2` の形で、読み直して検査が通る (cli の内部検査)。スタックスロット・参照の複製・参照の型が見える。
     let t = refs_pkg("kir_refs_text", "    let _ = t.twice(1i32)\n");
     let o = run(&["kir", "t.assign_branch"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
@@ -1656,7 +1656,7 @@ fn kir_agg_refs_text_shows_field_addresses_and_fat_values() {
     let o = run(&["kir", "t.lit_byte"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let s = text(&o.stdout);
-    assert!(s.contains("fat size=16 align=8 {ptr:ptr@0 len:usize@8}") && s.contains("static.bytes 68c3a96c6c6f"), "{}", s);
+    assert!(s.contains("fat size=16 align=8 {ptr:ptr#1@0 len:usize@8}") && s.contains("static.bytes 68c3a96c6c6f"), "{}", s);
 }
 
 #[test]
@@ -1670,7 +1670,7 @@ fn kir_agg_refs_vec_fields_are_read_through_references() {
     let o = run(&["kir", "t.doc_by_ref"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let s = text(&o.stdout);
-    assert!(s.contains("struct vec size=24 align=8 {ptr:ptr@0 len:usize@8 cap:usize@16}") && s.contains("call t.doc_bump(%0)"), "{}", s);
+    assert!(s.contains("struct vec size=24 align=8 {ptr:ptr#") && s.contains("@0 len:usize@8 cap:usize@16}") && s.contains("call t.doc_bump(%0)"), "{}", s);
     // 組み立て (所有の移動) と `core.mem.drop` も下ろせる。値は木走査と同じで、漏れも二重解放もない。
     let o = kir_run(&["kir", "t.doc_run", "--run", "3"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));

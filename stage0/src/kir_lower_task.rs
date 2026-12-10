@@ -67,7 +67,7 @@ pub(super) fn pre_finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
     if !MT_USED.with(|u| *u.borrow()) {
         return;
     }
-    let mut b = Fb::new(&[Ty::Ptr]);
+    let mut b = Fb::new(&[Ty::Ptr(0)]);
     b.emit(Ty::Unit, Op::Call { callee: ks::WORKER.to_string(), args: vec![] });
     let u = b.emit(Ty::Unit, Op::Const(0));
     b.term(Term::Ret(u));
@@ -114,30 +114,42 @@ fn new_frame(lw: &mut Lw, key: &str, caps: &[VId]) -> VId {
     let mut uses = lw.def.uses.clone();
     uses.sort();
     lw.emit(Ty::Unit, Op::EffNote { uses, may: lw.def.panics.as_deref() != Some("never") });
-    lw.emit(Ty::Ptr, Op::Call { callee: format!("{}.new", key), args: caps.to_vec() })
+    lw.emit(Ty::Ptr(0), Op::Call { callee: format!("{}.new", key), args: caps.to_vec() })
 }
 
-/// 枠 `base` の結果 (オフセット 8) を型 `t` で読む。単位型は単位の値。
-fn result_of(lw: &mut Lw, base: VId, t: Ty, line: usize) -> LR<VId> {
-    match t {
-        Ty::Unit => Ok(lw.unit()),
-        Ty::Agg(_) => {
-            let pt = Pointee::of(t).ok_or_else(|| format!("{}行: 結果の型が参照できない", line))?;
-            let c = lw.emit(Ty::Usize, Op::Const(8));
-            let pa = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off: c });
-            let r = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr, a: pa });
-            Ok(lw.emit(t, Op::Load(r)))
-        }
-        _ if crate::kir::memable(t) => Ok(lw.emit(t, Op::MemLoad { p: base, off: 8 })),
-        // `Result` は枠の補助関数 (`kir_suspend::res_helpers`、変換が作る) で読む。
-        Ty::Res(..) => {
-            let c = lw.emit(Ty::Usize, Op::Const(8));
-            let pa = lw.emit(Ty::Ptr, Op::PtrAdd { p: base, off: c });
-            let (_, get) = crate::kir_suspend::res_fn_names(t);
-            Ok(lw.emit(t, Op::Call { callee: get, args: vec![pa] }))
-        }
-        _ => Err(format!("{}行: std.task の結果の型 {} は段階 1 の対象外", line, crate::kir::fmt_ty(t))),
+/// 枠の結果 (オフセット 8) を型 `t` で読む補助 `ksn.task.res.<型>(id) -> t` (origin = rt) を (まだなら) 足し、呼んで結果を得る。
+/// 枠の読みは利用者の関数に置かず、補助の中にだけ置く (スレッドの `ksn.thr.res.*` と同じ)。単位型は単位の値。
+fn result_of(lw: &mut Lw, id: VId, t: Ty, line: usize) -> LR<VId> {
+    let tag: String = crate::kir::fmt_ty(t).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+    let key = format!("ksn.task.res.{}", tag);
+    if !lw.coll.extra.iter().any(|(f, _)| f.key == key) {
+        let mut b = Fb::new(&[Ty::Usize]);
+        let base = b.emit(Ty::Ptr(0), Op::Call { callee: ks::FP.to_string(), args: vec![0] });
+        let v = match t {
+            Ty::Unit => b.emit(Ty::Unit, Op::Const(0)),
+            Ty::Agg(_) => {
+                let pt = Pointee::of(t).ok_or_else(|| format!("{}行: 結果の型が参照できない", line))?;
+                let c = b.c(Ty::Usize, 8);
+                let pa = b.padd(base, c);
+                let r = b.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: pa });
+                b.emit(t, Op::Load(r))
+            }
+            _ if crate::kir::memable(t) => b.load(t, base, 8),
+            // `Result` は枠の補助関数 (`kir_suspend::res_helpers`、変換が作る) で読む。
+            Ty::Res(..) => {
+                let c = b.c(Ty::Usize, 8);
+                let pa = b.padd(base, c);
+                let (_, get) = crate::kir_suspend::res_fn_names(t);
+                b.emit(t, Op::Call { callee: get, args: vec![pa] })
+            }
+            _ => return Err(format!("{}行: std.task の結果の型 {} は段階 1 の対象外", line, crate::kir::fmt_ty(t))),
+        };
+        b.term(Term::Ret(v));
+        let f = b.build(&key, &[], t);
+        let callees = BTreeSet::from([ks::FP.to_string()]);
+        lw.coll.extra.push((f, callees));
     }
+    Ok(rt_call(lw, &key, vec![id], t))
 }
 
 /// `std.task.*` の関数の呼び出し (パスの形)。対象外なら `None` (親へ戻す)。
@@ -182,8 +194,7 @@ fn block_on(lw: &mut Lw, args: &[V], line: usize) -> LR<Option<VId>> {
     let tagv = lw.emit(Ty::U32, Op::Const(tag as i128));
     rt_call(lw, ks::RUN, vec![tagv, root], Ty::Unit);
     let zero = lw.emit(Ty::Usize, Op::Const(0));
-    let rfp = rt_call(lw, ks::FP, vec![zero], Ty::Ptr);
-    let v = result_of(lw, rfp, ret, line)?;
+    let v = result_of(lw, zero, ret, line)?;
     rt_call(lw, ks::FINISH, vec![], Ty::Unit);
     Ok(Some(v))
 }
@@ -206,8 +217,7 @@ fn block_on_threads(lw: &mut Lw, args: &[V], line: usize) -> LR<Option<VId>> {
     rt_call(lw, ks::MT_BEGIN, vec![n], Ty::Unit);
     rt_call(lw, ks::RUN, vec![tagv, root], Ty::Unit);
     let zero = lw.emit(Ty::Usize, Op::Const(0));
-    let rfp = rt_call(lw, ks::FP, vec![zero], Ty::Ptr);
-    let v = result_of(lw, rfp, ret, line)?;
+    let v = result_of(lw, zero, ret, line)?;
     rt_call(lw, ks::MT_END, vec![], Ty::Unit);
     rt_call(lw, ks::FINISH, vec![], Ty::Unit);
     Ok(Some(v))
@@ -221,12 +231,22 @@ fn spawn_local(lw: &mut Lw, args: &[V], line: usize, spawn_fn: &str) -> LR<Optio
     let tag = task_no(&key);
     let root = new_frame(lw, &key, &caps);
     let tagv = lw.emit(Ty::U32, Op::Const(tag as i128));
-    let ptr = rt_call(lw, spawn_fn, vec![tagv, root], Ty::Ptr);
-    let id = lw.emit(Ty::Usize, Op::MemLoad { p: ptr, off: 0 });
-    let gen = lw.emit(Ty::Usize, Op::MemLoad { p: ptr, off: 8 });
-    lw.emit(Ty::Unit, Op::HeapFree(ptr));
     let hty = lw.aggs.borrow_mut().task_handle(ret);
-    Ok(Some(lw.emit(hty, Op::Make { variant: None, fields: vec![id, gen] })))
+    // 登録の戻り値 (番号と世代の 16 バイト) を読んで解放し、`Task<T>` にする作業は補助に置く (利用者の関数に型なしの記憶域の命令を置かない)。
+    let key = format!("ksn.task.hdl.{}.{}", spawn_fn, crate::kir::fmt_ty(hty).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect::<String>());
+    if !lw.coll.extra.iter().any(|(f, _)| f.key == key) {
+        let mut b = Fb::new(&[Ty::U32, Ty::Ptr(0)]);
+        let ptr = b.emit(Ty::Ptr(0), Op::Call { callee: spawn_fn.to_string(), args: vec![0, 1] });
+        let id = b.load(Ty::Usize, ptr, 0);
+        let gen = b.load(Ty::Usize, ptr, 8);
+        b.emit(Ty::Unit, Op::HeapFree(ptr));
+        let h = b.emit(hty, Op::Make { variant: None, fields: vec![id, gen] });
+        b.term(Term::Ret(h));
+        let mut f = b.build(&key, &[crate::effects::ALLOC], hty);
+        f.may_panic = true;
+        lw.coll.extra.push((f, BTreeSet::from([spawn_fn.to_string()])));
+    }
+    Ok(Some(rt_call(lw, &key, vec![tagv, root], hty)))
 }
 
 /// `std.task.yield_now()`: 中断点 (実行器の外では何もしない)。
@@ -304,8 +324,7 @@ pub(super) fn join_call(lw: &mut Lw, recv: VId, recv_ty: Ty, line: usize) -> Opt
     let gen = lw.emit(Ty::Usize, Op::Field { a: recv, off: 8 });
     lw.callees.insert(ks::WAIT.to_string());
     lw.emit(Ty::Unit, Op::Call { callee: ks::WAIT.to_string(), args: vec![id, gen] });
-    let fp = rt_call(lw, ks::FP, vec![id], Ty::Ptr);
-    let r = result_of(lw, fp, elem, line);
+    let r = result_of(lw, id, elem, line);
     // 結果を読み終えた枠は空き枠の連結へ戻す (`Task` は move で 1 回しか join できないので、この後に枠を見る者はいない)。
     rt_call(lw, "ksn.task.release", vec![id], Ty::Unit);
     Some(r.map(Some))

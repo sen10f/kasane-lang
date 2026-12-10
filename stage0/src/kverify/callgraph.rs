@@ -96,7 +96,7 @@ mod tests {
 
     fn func(key: &str, callees: &[&str]) -> Func {
         let insts = callees.iter().enumerate().map(|(i, c)| Inst { dst: i as u32 + 1, ty: Ty::U64, op: Op::Call { callee: (*c).into(), args: vec![0] } }).collect();
-        Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic: false, stack: None, ret: Ty::U64, link: None, origin: Origin::User, blocks: vec![Block { params: vec![(0, Ty::U64)], insts, term: Term::Ret(0) }] }
+        Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic: false, stack: None, ret: Ty::U64, link: None, origin: Origin::User, full_power: false, blocks: vec![Block { params: vec![(0, Ty::U64)], insts, term: Term::Ret(0) }] }
     }
 
     fn rec(funcs: Vec<Func>) -> Vec<String> {

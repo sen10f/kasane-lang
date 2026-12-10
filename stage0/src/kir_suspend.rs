@@ -90,7 +90,7 @@ impl Gen<'_> {
     fn slot_size(&self, t: Ty) -> Result<u32, String> {
         Ok(match t {
             Ty::Unit => 0,
-            Ty::Ref(..) | Ty::Ptr | Ty::FnPtr(_) => 8,
+            Ty::Ref(..) | Ty::Ptr(_) | Ty::FnPtr(_) => 8,
             Ty::Agg(_) | Ty::Opt(_) => kir::size_of(self.aggs, t),
             // `Result` は枠の中ではタグ (1 バイト、0 = Ok) と、Ok / Err の 2 つのペイロードの欄に分ける (`res_helpers`)。
             Ty::Res(p, e) => res_layout(self.aggs, p.ty(), e.ty())?.1,
@@ -106,7 +106,7 @@ fn res_layout(aggs: &[AggDef], t: Ty, e: Ty) -> Result<(u32, u32), String> {
     let slot = |x: Ty| -> Result<u32, String> {
         Ok(match x {
             Ty::Unit => 0,
-            Ty::Ref(..) | Ty::Ptr | Ty::FnPtr(_) => 8,
+            Ty::Ref(..) | Ty::Ptr(_) | Ty::FnPtr(_) => 8,
             Ty::Agg(_) | Ty::Opt(_) | Ty::Res(..) => kir::size_of(aggs, x),
             _ if kir::memable(x) => kir::size_of(aggs, x),
             _ => return Err(format!("中断をまたぐ値の型 {} は枠に置けない", kir::fmt_ty(x))),
@@ -140,11 +140,11 @@ pub fn res_helpers(t: Ty, aggs: &[AggDef], boxes: &[(Ty, Ty)]) -> Result<(Func, 
         stack: None,
         ret,
         link: None,
-        origin: kir::Origin::Rt,
+        origin: kir::Origin::Rt, full_power: false,
         blocks,
     };
     // 書く: %0 = 枠の番地、%1 = 値。
-    let mut g = Gen { next: 2, tys: HashMap::from([(0, Ty::Ptr), (1, t)]), aggs, boxes };
+    let mut g = Gen { next: 2, tys: HashMap::from([(0, Ty::Ptr(0)), (1, t)]), aggs, boxes };
     let mut b0 = vec![];
     let tag = g.inst(&mut b0, Ty::Bool, Op::Tag(1));
     let mut b1 = vec![];
@@ -163,13 +163,13 @@ pub fn res_helpers(t: Ty, aggs: &[AggDef], boxes: &[(Ty, Ty)]) -> Result<(Func, 
         put_name.clone(),
         Ty::Unit,
         vec![
-            Block { params: vec![(0, Ty::Ptr), (1, t)], insts: b0, term: Term::BrIf(tag, (2, vec![]), (1, vec![])) },
+            Block { params: vec![(0, Ty::Ptr(0)), (1, t)], insts: b0, term: Term::BrIf(tag, (2, vec![]), (1, vec![])) },
             Block { params: vec![], insts: b1, term: Term::Ret(u1) },
             Block { params: vec![], insts: b2, term: Term::Ret(u2) },
         ],
     );
     // 読む: %0 = 枠の番地。
-    let mut g = Gen { next: 1, tys: HashMap::from([(0, Ty::Ptr)]), aggs, boxes };
+    let mut g = Gen { next: 1, tys: HashMap::from([(0, Ty::Ptr(0))]), aggs, boxes };
     let mut b0 = vec![];
     let tg = g.inst(&mut b0, Ty::Bool, Op::MemLoad { p: 0, off: 0 });
     let mut b1 = vec![];
@@ -182,7 +182,7 @@ pub fn res_helpers(t: Ty, aggs: &[AggDef], boxes: &[(Ty, Ty)]) -> Result<(Func, 
         get_name,
         t,
         vec![
-            Block { params: vec![(0, Ty::Ptr)], insts: b0, term: Term::BrIf(tg, (2, vec![]), (1, vec![])) },
+            Block { params: vec![(0, Ty::Ptr(0))], insts: b0, term: Term::BrIf(tg, (2, vec![]), (1, vec![])) },
             Block { params: vec![], insts: b1, term: Term::Ret(ok) },
             Block { params: vec![], insts: b2, term: Term::Ret(er) },
         ],
@@ -199,8 +199,8 @@ fn box_of(g: &Gen, t: Ty) -> Result<Ty, String> {
 fn addr_ref(g: &mut Gen, out: &mut Vec<Inst>, base: VId, off: u32, t: Ty) -> Result<VId, String> {
     let pt = Pointee::of(t).ok_or_else(|| format!("型 {} の参照は作れない", kir::fmt_ty(t)))?;
     let c = g.konst(out, Ty::Usize, off as i128);
-    let pa = g.inst(out, Ty::Ptr, Op::PtrAdd { p: base, off: c });
-    Ok(g.inst(out, Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr, a: pa }))
+    let pa = g.inst(out, Ty::Ptr(0), Op::PtrAdd { p: base, off: c });
+    Ok(g.inst(out, Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: pa }))
 }
 
 /// 枠 `base` の `off` に値 `v` (型 `t`) を書く。単位型は何もしない。
@@ -208,8 +208,8 @@ fn put(g: &mut Gen, out: &mut Vec<Inst>, base: VId, off: u32, v: VId, t: Ty) -> 
     match t {
         Ty::Unit => {}
         Ty::Ref(..) => {
-            let p = g.inst(out, Ty::Ptr, Op::Bitcast { src: t, a: v });
-            g.inst(out, Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: base, off, v: p });
+            let p = g.inst(out, Ty::Ptr(0), Op::Bitcast { src: t, a: v });
+            g.inst(out, Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: base, off, v: p });
         }
         _ if kir::memable(t) => {
             g.inst(out, Ty::Unit, Op::MemStore { ty: t, p: base, off, v });
@@ -237,7 +237,7 @@ fn put(g: &mut Gen, out: &mut Vec<Inst>, base: VId, off: u32, v: VId, t: Ty) -> 
 /// 枠 `base` + `off` の番地 (ポインタ)。
 fn ptr_at(g: &mut Gen, out: &mut Vec<Inst>, base: VId, off: u32) -> VId {
     let c = g.konst(out, Ty::Usize, off as i128);
-    g.inst(out, Ty::Ptr, Op::PtrAdd { p: base, off: c })
+    g.inst(out, Ty::Ptr(0), Op::PtrAdd { p: base, off: c })
 }
 
 /// 枠 `base` の `off` から型 `t` の値を読む。単位型は単位の定数。
@@ -245,8 +245,8 @@ fn get(g: &mut Gen, out: &mut Vec<Inst>, base: VId, off: u32, t: Ty) -> Result<V
     Ok(match t {
         Ty::Unit => g.konst(out, Ty::Unit, 0),
         Ty::Ref(..) => {
-            let p = g.inst(out, Ty::Ptr, Op::MemLoad { p: base, off });
-            g.inst(out, t, Op::Bitcast { src: Ty::Ptr, a: p })
+            let p = g.inst(out, Ty::Ptr(0), Op::MemLoad { p: base, off });
+            g.inst(out, t, Op::Bitcast { src: Ty::Ptr(0), a: p })
         }
         _ if kir::memable(t) => g.inst(out, t, Op::MemLoad { p: base, off }),
         Ty::Agg(_) => {
@@ -423,6 +423,9 @@ pub struct Parts {
     pub poll: Func,
     pub resume: Func,
     pub pending: Func,
+    /// 枠の結果を読んで枠を解放する補助 `<鍵>.fin(枠) -> 結果` と、待ちの枠を置く補助 `<鍵>.park(枠) -> 結果` (枠の読み書きは利用者の関数に置かない)。
+    pub fin: Func,
+    pub park: Func,
     /// デバッグ情報の引き継ぎ用: 変換で足した値 → それを作らせた元の値 (中断点の呼び出し)。
     pub alias: Vec<(VId, VId)>,
     /// `poll` の各ブロックが辺の外から受け取る値の改名 (元の値番号 → そのブロック内の値番号)。
@@ -452,7 +455,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
     let norig = next;
     let mut alias: Vec<(VId, VId)> = vec![];
     let mut g = Gen { next, tys, aggs, boxes };
-    let fp = g.fresh(Ty::Ptr);
+    let fp = g.fresh(Ty::Ptr(0));
     let ret = f.ret;
     // 枠の先頭: 状態・結果。その後に、関数内の確保 (A)、値の保存の場所 (B) を並べる。
     let ret_sz = g.slot_size(ret).map_err(err)?;
@@ -470,15 +473,15 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
                     let o = off;
                     off += align8(sz);
                     let c = g.konst(&mut ins, Ty::Usize, o as i128);
-                    let pa = g.inst(&mut ins, Ty::Ptr, Op::PtrAdd { p: fp, off: c });
+                    let pa = g.inst(&mut ins, Ty::Ptr(0), Op::PtrAdd { p: fp, off: c });
                     zero(&mut g, &mut ins, pa, 0, sz);
-                    ins.push(Inst { dst: i.dst, ty: i.ty, op: Op::Bitcast { src: Ty::Ptr, a: pa } });
+                    ins.push(Inst { dst: i.dst, ty: i.ty, op: Op::Bitcast { src: Ty::Ptr(0), a: pa } });
                 }
                 Op::FrameBytes { size } => {
                     let o = off;
                     off += align8(*size);
                     let c = g.konst(&mut ins, Ty::Usize, o as i128);
-                    ins.push(Inst { dst: i.dst, ty: Ty::Ptr, op: Op::PtrAdd { p: fp, off: c } });
+                    ins.push(Inst { dst: i.dst, ty: Ty::Ptr(0), op: Op::PtrAdd { p: fp, off: c } });
                     zero(&mut g, &mut ins, i.dst, 0, *size);
                 }
                 _ => ins.push(i.clone()),
@@ -507,7 +510,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
         let c = g.konst(&mut ins, Ty::U32, k as i128);
         let e = g.inst(&mut ins, Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::U32, a: s, b: c });
         let next_e = if k == m { m + 1 } else { k + 1 };
-        let params = if k == 0 { vec![(fp, Ty::Ptr)] } else { vec![] };
+        let params = if k == 0 { vec![(fp, Ty::Ptr(0))] } else { vec![] };
         drs.push(dr(params, ins, Term::BrIf(e, (m + 2 + k, vec![]), (next_e, vec![])), None));
     }
     drs.push(dr(vec![], vec![], Term::Unreachable, None));
@@ -526,13 +529,13 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
         for i in ins {
             if let (Op::Call { callee, args }, true) = (&i.op, is_site(i)) {
                 j += 1;
-                let ch = g.fresh(Ty::Ptr);
+                let ch = g.fresh(Ty::Ptr(0));
                 let (uses, may) = susp[callee].clone();
                 let en = g.fresh(Ty::Unit);
                 alias.extend([(en, i.dst), (ch, i.dst)]);
                 drs[cur].insts.push(Inst { dst: en, ty: Ty::Unit, op: Op::EffNote { uses, may } });
-                drs[cur].insts.push(Inst { dst: ch, ty: Ty::Ptr, op: Op::Call { callee: format!("{}.new", callee), args: args.clone() } });
-                let chw = g.fresh(Ty::Ptr);
+                drs[cur].insts.push(Inst { dst: ch, ty: Ty::Ptr(0), op: Op::Call { callee: format!("{}.new", callee), args: args.clone() } });
+                let chw = g.fresh(Ty::Ptr(0));
                 let w = drs.len();
                 let d = w + 1;
                 let s = w + 2;
@@ -542,7 +545,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
                 drs[cur].term = Term::Br((w, vec![ch]));
                 // W: 子を進める。
                 drs.push(dr(
-                    vec![(chw, Ty::Ptr)],
+                    vec![(chw, Ty::Ptr(0))],
                     vec![Inst { dst: r, ty: Ty::Bool, op: Op::Call { callee: format!("{}.poll", callee), args: vec![chw] } }],
                     Term::BrIf(r, (d, vec![]), (s, vec![])),
                     None,
@@ -640,7 +643,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
         let base = cv.rn[r][&fp];
         let mut out = vec![];
         let mut args = vec![];
-        let ch = get(&mut g, &mut out, base, slot_of(s.chw), Ty::Ptr).map_err(err)?;
+        let ch = get(&mut g, &mut out, base, slot_of(s.chw), Ty::Ptr(0)).map_err(err)?;
         args.push(ch);
         for &v in &cv.ext[s.w] {
             if v == fp {
@@ -677,7 +680,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
     let new_fn = {
         let mut ins = vec![];
         let sz = g.konst(&mut ins, Ty::Usize, frame as i128);
-        let fpn = g.inst(&mut ins, Ty::Ptr, Op::HeapAlloc(sz));
+        let fpn = g.inst(&mut ins, Ty::Ptr(0), Op::HeapAlloc(sz));
         let st = g.konst(&mut ins, Ty::U32, 0);
         ins.push(Inst { dst: g.fresh(Ty::Unit), ty: Ty::Unit, op: Op::MemStore { ty: Ty::U32, p: fpn, off: STATE, v: st } });
         // 結果の置き場を 0 にしておく (`poll` が偽のまま wrapper が結果を読んでも、未初期化の値にならない)。
@@ -694,9 +697,9 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
             uses: vec![crate::effects::ALLOC.into()],
             may_panic: false,
             stack: None,
-            ret: Ty::Ptr,
+            ret: Ty::Ptr(0),
             link: None,
-            origin: kir::Origin::Rt,
+            origin: kir::Origin::Rt, full_power: false,
             blocks: vec![Block { params: f.params().to_vec(), insts: ins, term: Term::Ret(fpn) }],
         }
     };
@@ -714,7 +717,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
         stack: None,
         ret: Ty::Bool,
         link: None,
-        origin: kir::Origin::Rt,
+        origin: kir::Origin::Rt, full_power: false,
         blocks: cv.blocks,
     };
     // 元の鍵の関数: 枠を作って、一度だけ進め、結果を取り出して解放する (中断しない実行の形)。
@@ -722,29 +725,51 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
     // 再開 `resume` は、置いた枠を進めて、同じ形で結果を返す。
     let fin = |g: &mut Gen, ret: Ty| -> Result<Vec<Block>, String> {
         let mut b1 = vec![];
-        let fpd = g.fresh(Ty::Ptr);
+        let fpd = g.fresh(Ty::Ptr(0));
         let res = get(g, &mut b1, fpd, RES, ret)?;
         b1.push(Inst { dst: g.fresh(Ty::Unit), ty: Ty::Unit, op: Op::HeapFree(fpd) });
-        let gb = g.inst(&mut b1, Ty::Ptr, Op::GlobalBytes { name: WRAP_PEND.into(), size: 16 });
+        let gb = g.inst(&mut b1, Ty::Ptr(0), Op::GlobalBytes { name: WRAP_PEND.into(), size: 16 });
         let z = g.konst(&mut b1, Ty::U32, 0);
         b1.push(Inst { dst: g.fresh(Ty::Unit), ty: Ty::Unit, op: Op::MemStore { ty: Ty::U32, p: gb, off: 8, v: z } });
         let mut b2 = vec![];
-        let fpp = g.fresh(Ty::Ptr);
+        let fpp = g.fresh(Ty::Ptr(0));
         let res2 = get(g, &mut b2, fpp, RES, ret)?;
-        let gb2 = g.inst(&mut b2, Ty::Ptr, Op::GlobalBytes { name: WRAP_PEND.into(), size: 16 });
-        b2.push(Inst { dst: g.fresh(Ty::Unit), ty: Ty::Unit, op: Op::MemStore { ty: Ty::Ptr, p: gb2, off: 0, v: fpp } });
+        let gb2 = g.inst(&mut b2, Ty::Ptr(0), Op::GlobalBytes { name: WRAP_PEND.into(), size: 16 });
+        b2.push(Inst { dst: g.fresh(Ty::Unit), ty: Ty::Unit, op: Op::MemStore { ty: Ty::Ptr(0), p: gb2, off: 0, v: fpp } });
         let one = g.konst(&mut b2, Ty::U32, 1);
         b2.push(Inst { dst: g.fresh(Ty::Unit), ty: Ty::Unit, op: Op::MemStore { ty: Ty::U32, p: gb2, off: 8, v: one } });
-        Ok(vec![Block { params: vec![(fpd, Ty::Ptr)], insts: b1, term: Term::Ret(res) }, Block { params: vec![(fpp, Ty::Ptr)], insts: b2, term: Term::Ret(res2) }])
+        Ok(vec![Block { params: vec![(fpd, Ty::Ptr(0))], insts: b1, term: Term::Ret(res) }, Block { params: vec![(fpp, Ty::Ptr(0))], insts: b2, term: Term::Ret(res2) }])
     };
-    let blocks_after = fin(&mut g, ret).map_err(err)?;
+    let fin_blocks = fin(&mut g, ret).map_err(err)?;
+    let mk_aux = |name: &str, blk: &Block| Func {
+        fqn: format!("{}.{}", f.fqn, name),
+        key: format!("{}.{}", f.key, name),
+        uses: uses.clone(),
+        may_panic: f.may_panic,
+        stack: None,
+        ret,
+        link: None,
+        origin: kir::Origin::Rt, full_power: false,
+        blocks: vec![blk.clone()],
+    };
+    let (fin_fn, park_fn) = (mk_aux("fin", &fin_blocks[0]), mk_aux("park", &fin_blocks[1]));
+    // 呼び側の 2 つのブロック (1 = 結果を読んで解放、2 = 待ちの枠を置く) は補助を呼ぶだけ。
+    let blocks_after: Vec<Block> = [(&fin_fn, "fin"), (&park_fn, "park")]
+        .iter()
+        .map(|(_, name)| {
+            let fp = g.fresh(Ty::Ptr(0));
+            let r = g.fresh(ret);
+            let call = Inst { dst: r, ty: ret, op: Op::Call { callee: format!("{}.{}", f.key, name), args: vec![fp] } };
+            Block { params: vec![(fp, Ty::Ptr(0))], insts: vec![call], term: Term::Ret(r) }
+        })
+        .collect();
     let wrapper = {
         let params = f.params().to_vec();
         let mut b0 = vec![];
-        let fpw = g.fresh(Ty::Ptr);
+        let fpw = g.fresh(Ty::Ptr(0));
         let okw = g.fresh(Ty::Bool);
         b0.push(Inst { dst: g.fresh(Ty::Unit), ty: Ty::Unit, op: Op::EffNote { uses: f.uses.clone(), may: f.may_panic } });
-        b0.push(Inst { dst: fpw, ty: Ty::Ptr, op: Op::Call { callee: format!("{}.new", f.key), args: params.iter().map(|p| p.0).collect() } });
+        b0.push(Inst { dst: fpw, ty: Ty::Ptr(0), op: Op::Call { callee: format!("{}.new", f.key), args: params.iter().map(|p| p.0).collect() } });
         b0.push(Inst { dst: okw, ty: Ty::Bool, op: Op::Call { callee: format!("{}.poll", f.key), args: vec![fpw] } });
         let mut blocks = vec![Block { params, insts: b0, term: Term::BrIf(okw, (1, vec![fpw]), (2, vec![fpw])) }];
         blocks.extend(blocks_after.clone());
@@ -756,15 +781,15 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
             stack: f.stack,
             ret,
             link: None,
-            origin: f.origin,
+            origin: f.origin, full_power: f.full_power,
             blocks,
         }
     };
     // 再開: 大域に置いた枠を進める (`ksn_resume` が使う)。
     let resume_fn = {
         let mut ins = vec![];
-        let gb = g.inst(&mut ins, Ty::Ptr, Op::GlobalBytes { name: WRAP_PEND.into(), size: 16 });
-        let fpr = g.inst(&mut ins, Ty::Ptr, Op::MemLoad { p: gb, off: 0 });
+        let gb = g.inst(&mut ins, Ty::Ptr(0), Op::GlobalBytes { name: WRAP_PEND.into(), size: 16 });
+        let fpr = g.inst(&mut ins, Ty::Ptr(0), Op::MemLoad { p: gb, off: 0 });
         let okr = g.inst(&mut ins, Ty::Bool, Op::Call { callee: format!("{}.poll", f.key), args: vec![fpr] });
         let mut blocks = vec![Block { params: vec![], insts: ins, term: Term::BrIf(okr, (1, vec![fpr]), (2, vec![fpr])) }];
         blocks.extend(blocks_after.clone());
@@ -776,14 +801,14 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
             stack: None,
             ret,
             link: None,
-            origin: kir::Origin::Rt,
+            origin: kir::Origin::Rt, full_power: false,
             blocks,
         }
     };
     // 待ちの有無: `WRAP_PEND` の印 (待ちの枠を置いたとき 1)。
     let pending_fn = {
         let mut ins = vec![];
-        let gb = g.inst(&mut ins, Ty::Ptr, Op::GlobalBytes { name: WRAP_PEND.into(), size: 16 });
+        let gb = g.inst(&mut ins, Ty::Ptr(0), Op::GlobalBytes { name: WRAP_PEND.into(), size: 16 });
         let fl = g.inst(&mut ins, Ty::U32, Op::MemLoad { p: gb, off: 8 });
         let z = g.konst(&mut ins, Ty::U32, 0);
         let r = g.inst(&mut ins, Ty::Bool, Op::Cmp { cc: Cc::Ne, ty: Ty::U32, a: fl, b: z });
@@ -795,11 +820,11 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
             stack: None,
             ret: Ty::Bool,
             link: None,
-            origin: kir::Origin::Rt,
+            origin: kir::Origin::Rt, full_power: false,
             blocks: vec![Block { params: vec![], insts: ins, term: Term::Ret(r) }],
         }
     };
-    Ok(Parts { wrapper, new: new_fn, poll: poll_fn, resume: resume_fn, pending: pending_fn, alias, rn, norig })
+    Ok(Parts { wrapper, new: new_fn, poll: poll_fn, resume: resume_fn, pending: pending_fn, fin: fin_fn, park: park_fn, alias, rn, norig })
 }
 
 /// `subjects` (鍵と、タスクの番号) を枠の形にする。`tasks` の順 (番号) は `DISPATCH` の表 (`exec_funcs`) と合わせる。
@@ -857,6 +882,8 @@ pub fn transform(m: &mut Module, tasks: &[String]) -> Vec<(String, String)> {
                     out.push(p.wrapper);
                     out.push(p.resume);
                     out.push(p.pending);
+                    out.push(p.fin);
+                    out.push(p.park);
                 } else {
                     out.push(f);
                 }
@@ -955,7 +982,7 @@ pub fn exec_funcs(tasks: &[(u32, String)]) -> Result<Vec<Func>, String> {
 /// `exec_funcs` に、複数スレッドの実行器のワーカーの起動・合流 (`mt_worker_tag` = ワーカーの入口の tag) を足したもの。
 pub fn exec_funcs_mt(tasks: &[(u32, String)], mt_worker_tag: Option<u64>) -> Result<Vec<Func>, String> {
     let mt = mt_worker_tag.map(|t| EXEC_MT_TEXT.replace("@WTAG@", &t.to_string())).unwrap_or_default();
-    let text = format!("kir 1\n\n{}\n{}\n{}", EXEC_TEXT, mt, dispatch_text(tasks));
+    let text = format!("kir 2\n\n{}\n{}\n{}", EXEC_TEXT, mt, dispatch_text(tasks));
     let m = kir::parse_module(&text).map_err(|e| format!("実行器の KIR が読めない: {}", e))?;
     Ok(m.funcs)
 }
@@ -966,7 +993,7 @@ mod tests {
 
     /// 中断する関数 `t.s` (`yield_now` を 1 回挟む)、タスクの本体 `t.body` (`t.s` を呼ぶ)、入口 `t.main` (実行器を回し、根の結果を読む)。
     /// 実行器は `exec_funcs` の KIR。変換の後で検証し、参照実行器で 5 + 1 + 10 = 16 になることを確かめる。
-    const SRC: &str = "kir 1
+    const SRC: &str = "kir 2
 
 fn t.s key=t.s uses=[suspend] panics=never stack=- ret=u32
   b0(%0: u32):
@@ -991,11 +1018,17 @@ fn t.main key=t.main uses=[suspend] panics=may stack=- ret=u32
     %2: u32 = const.u32 0
     %3: unit = call ksn.task.run(%2, %1)
     %4: usize = const.usize 0
-    %5: ptr = call ksn.task.fp(%4)
-    %6: u32 = mem.load.u32 %5 +8
-    %7: unit = call ksn.task.finish()
-    ret %6
+    %5: u32 = call ksn.task.res.u32(%4)
+    %6: unit = call ksn.task.finish()
+    ret %5
 end t.main
+
+fn ksn.task.res.u32 key=ksn.task.res.u32 uses=[] panics=never stack=- ret=u32 origin=rt
+  b0(%0: usize):
+    %1: ptr = call ksn.task.fp(%0)
+    %2: u32 = mem.load.u32 %1 +8
+    ret %2
+end ksn.task.res.u32
 ";
 
     fn module_of(src: &str, tasks: &[(u32, &str)]) -> Module {
@@ -1035,7 +1068,7 @@ end t.main
     #[test]
     fn suspending_wrapper_runs_once_outside_the_executor() {
         // 実行器の外の `t.s` は `yield_now` で止まらず、そのまま値を返す (木走査の既定と同じ)。
-        let src = "kir 1
+        let src = "kir 2
 
 fn t.s key=t.s uses=[suspend] panics=never stack=- ret=u32
   b0(%0: u32):

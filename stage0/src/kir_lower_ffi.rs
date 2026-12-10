@@ -71,32 +71,32 @@ fn ptr_call(lw: &mut Lw, e: &V, name: &str, targs: V) -> LR<Option<VId>> {
             if !args.is_empty() {
                 return lw.err(line, "core.ptr.null_mut は引数を取らない");
             }
-            Ok(Some(lw.emit(Ty::Ptr, Op::Const(0))))
+            Ok(Some(lw.emit(Ty::Ptr(0), Op::Const(0))))
         }
         "is_null" => {
             if args.len() != 1 {
                 return lw.err(line, "core.ptr.is_null は 1 個の引数を取る");
             }
             let Some(p) = lw.expr(&args[0])? else { return Ok(None) };
-            if lw.vty(p) != Ty::Ptr {
+            if lw.vty(p) != Ty::Ptr(0) {
                 return lw.err(line, "core.ptr.is_null の引数はポインタのはず");
             }
-            let zero = lw.emit(Ty::Ptr, Op::Const(0));
-            Ok(Some(lw.emit(Ty::Bool, Op::Cmp { cc: kir::Cc::Eq, ty: Ty::Ptr, a: p, b: zero })))
+            let zero = lw.emit(Ty::Ptr(0), Op::Const(0));
+            Ok(Some(lw.emit(Ty::Bool, Op::Cmp { cc: kir::Cc::Eq, ty: Ty::Ptr(0), a: p, b: zero })))
         }
         "read" => {
             if args.len() != 1 {
                 return lw.err(line, "core.ptr.read は 1 個の引数を取る");
             }
             let Some(p) = lw.expr(&args[0])? else { return Ok(None) };
-            if lw.vty(p) != Ty::Ptr {
+            if lw.vty(p) != Ty::Ptr(0) {
                 return lw.err(line, "core.ptr.read の引数はポインタのはず");
             }
             let ty = lw.ty_of(e)?;
             ptr_check(lw, CHECK_READ, p, ty);
             if let Ty::Agg(ai) = ty {
                 // 集成体 (`layout c` の構造体など) は、番地を参照にして読む (配置は型表のとおり)。
-                let r = lw.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: p });
+                let r = lw.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: p });
                 return Ok(Some(lw.emit(ty, Op::Load(r))));
             }
             if !crate::kir::memable(ty) {
@@ -109,14 +109,14 @@ fn ptr_call(lw: &mut Lw, e: &V, name: &str, targs: V) -> LR<Option<VId>> {
                 return lw.err(line, "core.ptr.write は 2 個の引数を取る");
             }
             let Some(p) = lw.expr(&args[0])? else { return Ok(None) };
-            if lw.vty(p) != Ty::Ptr {
+            if lw.vty(p) != Ty::Ptr(0) {
                 return lw.err(line, "core.ptr.write の第 1 引数はポインタのはず");
             }
             let Some(v) = lw.expr(&args[1])? else { return Ok(None) };
             let ty = lw.vty(v);
             ptr_check(lw, CHECK_WRITE, p, ty);
             if let Ty::Agg(ai) = ty {
-                let r = lw.emit(Ty::Ref(true, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: p });
+                let r = lw.emit(Ty::Ref(true, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: p });
                 return Ok(Some(lw.emit(Ty::Unit, Op::Store { ptr: r, val: v })));
             }
             if !crate::kir::memable(ty) {
@@ -129,7 +129,7 @@ fn ptr_call(lw: &mut Lw, e: &V, name: &str, targs: V) -> LR<Option<VId>> {
                 return lw.err(line, "core.ptr.add は 2 個の引数を取る");
             }
             let Some(p) = lw.expr(&args[0])? else { return Ok(None) };
-            if lw.vty(p) != Ty::Ptr {
+            if lw.vty(p) != Ty::Ptr(0) {
                 return lw.err(line, "core.ptr.add の第 1 引数はポインタのはず");
             }
             let Some(n) = lw.expr(&args[1])? else { return Ok(None) };
@@ -147,7 +147,7 @@ fn ptr_call(lw: &mut Lw, e: &V, name: &str, targs: V) -> LR<Option<VId>> {
             let sz = kir::size_of(&lw.aggs.borrow().defs, elem) as u64;
             let szv = lw.emit(Ty::Usize, Op::Const(sz as i128));
             let off = lw.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: n, b: szv });
-            Ok(Some(lw.emit(Ty::Ptr, Op::PtrAdd { p, off })))
+            Ok(Some(lw.emit(Ty::Ptr(0), Op::PtrAdd { p, off })))
         }
         "from_mut" | "from_ref" => {
             if args.len() != 1 {
@@ -158,12 +158,12 @@ fn ptr_call(lw: &mut Lw, e: &V, name: &str, targs: V) -> LR<Option<VId>> {
             // `&mut T` / `&T` (スカラー・集成体への参照): ref → ptr のビットキャスト。
             // ただし、配列への参照は fat ポインタとして格納され、そのアドレスが ref になる
             // ため、中身をロードして ptr フィールドを取る必要がある。
-            let is_fat = |lw: &Lw, ai: u32| lw.aggs.borrow().defs[ai as usize].name == "fat";
+            let is_fat = |lw: &Lw, ai: u32| lw.aggs.borrow().defs[ai as usize].name.starts_with("fat");
             let fat = match (pointee_of(rt), rt) {
                 (Some(Pointee::Agg(ai)), _) if is_fat(lw, ai) => Some(lw.emit(Ty::Agg(ai), Op::Load(r))),
                 (Some(p), _) => {
                     let m = matches!(rt, Ty::Ref(true, _));
-                    let q = lw.emit(Ty::Ptr, Op::Bitcast { src: Ty::Ref(m, p), a: r });
+                    let q = lw.emit(Ty::Ptr(0), Op::Bitcast { src: Ty::Ref(m, p), a: r });
                     let sz = kir::size_of(&lw.aggs.borrow().defs, p.ty()) as i128;
                     let n = lw.emit(Ty::Usize, Op::Const(sz));
                     super::thread_lower::rt_call(lw, PIN, vec![q, n], Ty::Unit);
@@ -174,7 +174,7 @@ fn ptr_call(lw: &mut Lw, e: &V, name: &str, targs: V) -> LR<Option<VId>> {
                 _ => None,
             };
             let Some(fat) = fat else { return lw.err(line, "core.ptr.from_mut/from_ref の引数は参照のはず") };
-            let q = lw.emit(Ty::Ptr, Op::Field { a: fat, off: 0 });
+            let q = lw.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 });
             // 配列・スライスのピンは要素の数 × 要素の幅 (木走査のピンと同じ)。
             if let Ok(Src::Ref(_, inner, _)) = lw.src_ty(&args[0]) {
                 if let Src::Array(et, _) | Src::Slice(et) = *inner {
@@ -193,7 +193,7 @@ fn ptr_call(lw: &mut Lw, e: &V, name: &str, targs: V) -> LR<Option<VId>> {
                 return lw.err(line, "core.ptr.cast は 1 個の引数を取る");
             }
             let Some(p) = lw.expr(&args[0])? else { return Ok(None) };
-            if lw.vty(p) != Ty::Ptr {
+            if lw.vty(p) != Ty::Ptr(0) {
                 return lw.err(line, "core.ptr.cast の引数はポインタのはず");
             }
             Ok(Some(p))
@@ -219,11 +219,11 @@ fn ptr_check(lw: &mut Lw, which: &str, p: VId, ty: Ty) {
 pub(super) fn finish(ok: &mut Vec<(Func, std::collections::BTreeSet<String>)>) {
     for name in [CHECK_READ, CHECK_WRITE, PIN] {
         if ok.iter().any(|(_, cs)| cs.contains(name)) {
-            let mut b = super::fb::Fb::new(&[Ty::Ptr, Ty::Usize]);
+            let mut b = super::fb::Fb::new(&[Ty::Ptr(0), Ty::Usize]);
             let check = name != PIN;
             if check {
-                let z = b.emit(Ty::Ptr, Op::Const(0));
-                let isnull = b.emit(Ty::Bool, Op::Cmp { cc: kir::Cc::Eq, ty: Ty::Ptr, a: 0, b: z });
+                let z = b.emit(Ty::Ptr(0), Op::Const(0));
+                let isnull = b.emit(Ty::Bool, Op::Cmp { cc: kir::Cc::Eq, ty: Ty::Ptr(0), a: 0, b: z });
                 let (bad, _) = b.block(&[]);
                 let (good, _) = b.block(&[]);
                 b.br_if(isnull, bad, good);
@@ -379,13 +379,13 @@ fn src_to_kir(lw: &Lw, t: &Src, line: usize) -> LR<Ty> {
         Src::Closure { cap: Cap::Fn | Cap::Own, id: None, eff, .. } => Ok(lw.aggs.borrow_mut().fn_ty(eff)),
         Src::Ptr(_, inner) => match &**inner {
             // `*mut ()` (C の `void *user`) は不透明な番地。
-            Src::Unit => Ok(Ty::Ptr),
+            Src::Unit => Ok(Ty::Ptr(0)),
             Src::Prim(s) => Ty::parse(s)
                 .and_then(|t| kir::Pointee::of(t))
-                .map(|_| Ty::Ptr)
+                .map(|_| Ty::Ptr(0))
                 .ok_or_else(|| format!("ポインタ型 {} は未対応", show(t))),
             Src::Named(..) | Src::Array(..) => match lw.conv_t(inner) {
-                Some(Ty::Agg(_)) => Ok(Ty::Ptr),
+                Some(Ty::Agg(_)) => Ok(Ty::Ptr(0)),
                 _ => lw.err(line, format!("ポインタ型 {} は未対応", show(t))),
             },
             _ => lw.err(line, format!("ポインタ型 {} は未対応", show(t))),
@@ -424,7 +424,7 @@ pub(super) fn extern_func(p: &Program, d: &Def, aggs: &std::cell::RefCell<agg::A
         stack: d.stack,
         ret,
         link: Some(d.link.clone()),
-        origin: super::origin_of(&d.file),
+        origin: super::origin_of(&d.file), full_power: false,
         blocks: vec![Block { params: bparams, insts: vec![], term: Term::Unreachable }],
     })
 }
@@ -438,17 +438,17 @@ fn src_to_kir_extern(aggs: &std::cell::RefCell<agg::AggTab>, p: &Program, file: 
         // `fn(...)` (取り込みの無い関数ポインタ) は C に番地として渡す。型は効果つきの署名 (`fn#`。表現は `ptr`)。
         Src::Closure { cap: Cap::Fn | Cap::Own, id: None, eff, .. } => Ok(aggs.borrow_mut().fn_ty(eff)),
         Src::Ptr(_, inner) => match &**inner {
-            Src::Unit => Ok(Ty::Ptr),
+            Src::Unit => Ok(Ty::Ptr(0)),
             Src::Prim(s) => Ty::parse(s)
                 .and_then(|t| kir::Pointee::of(t))
-                .map(|_| Ty::Ptr)
+                .map(|_| Ty::Ptr(0))
                 .ok_or_else(|| format!("ポインタ型 {} は未対応", show(t))),
             Src::Named(n, _, _) => {
                 match p.lookup_fqn(n) {
                     Some(Tgt::Type(_)) => {
                         let ty = aggs.borrow_mut().lower_ty(p, file, &**inner).map_err(|e| format!("{}", e))?;
                         if matches!(ty, Ty::Agg(_)) {
-                            Ok(Ty::Ptr)
+                            Ok(Ty::Ptr(0))
                         } else {
                             Err(format!("ポインタ型 {} は未対応", show(t)))
                         }
@@ -472,7 +472,7 @@ fn conv_src(t: &Src) -> Option<Ty> {
         Src::Prim(s) => Ty::parse(s).filter(|t| *t != Ty::Unit),
         Src::Unit => Some(Ty::Unit),
         Src::Ptr(_, inner) => match &**inner {
-            Src::Prim(s) => Ty::parse(s).and_then(|t| kir::Pointee::of(t)).map(|_| Ty::Ptr),
+            Src::Prim(s) => Ty::parse(s).and_then(|t| kir::Pointee::of(t)).map(|_| Ty::Ptr(0)),
             _ => None,
         },
         _ => None,

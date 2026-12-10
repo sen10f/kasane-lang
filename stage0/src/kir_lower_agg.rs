@@ -63,9 +63,19 @@ pub fn is_net_socket(name: &str) -> bool {
     name == "std.net.TcpListener" || name == "std.net.TcpStream" || name == "std.net.UdpSocket"
 }
 
+/// `fat` 系の集成体の名前 (`fat` = u8 の列、`fat<T>`、型なしの `fat<?>`)。
+pub fn is_fat_name(n: &str) -> bool {
+    n == "fat" || n.starts_with("fat<")
+}
+
+/// `Option<&T>` のペイロード `bref` (番地 1 つ。型なし) と、中身の型ごとの `bref#N`。
+pub fn is_bref_name(n: &str) -> bool {
+    n == "bref" || n.starts_with("bref#")
+}
+
 /// `Vec` / `String` のヘッダの型の名前 (`vec`、要素が所有物なら `vec<#N>`)。利用者の型は FQN で `.` を含むので衝突しない。
 pub fn is_vec_name(n: &str) -> bool {
-    n == "vec" || n.starts_with("vec<#")
+    n == "vec" || n.starts_with("vec<")
 }
 
 /// 手書きの `Drop` を持つ構造体が末尾に持つ隠しの欄 (生きている = 真)。値を移し出した後の「空」の値は偽で、破棄しても何も起きない。
@@ -107,6 +117,10 @@ pub struct AggTab {
     /// `alloc.closure.pack` を使うプログラムでは、型を消した関数値 `fn(..)` を `{関数の番地, 環境の番地}` の組 (`clo#<署名>`) で持つ
     /// (環境の番地が null なら環境なし。呼び出しは番地の null を見て環境を先頭の引数に足すか決める)。使わないプログラムは従来どおり番地だけ。
     pub clo_pair: bool,
+    /// 型つきの Ptr の区域の表 (`Module::areas`)。k 番は `areas[k-1]`。
+    pub areas: Vec<crate::kir::Area>,
+    /// `fat` 系の集成体の添字 → 要素の型 (型つきのもののみ。`fat<T>`。`fat` は u8)。
+    pub fat_elems: HashMap<u32, Ty>,
 }
 
 /// `Box<dyn Tr>` の vtable の登録 (設計_KIR.md 21 章)。vtable の「番地」は、登録順の番号 (`usize`)。
@@ -209,7 +223,7 @@ fn canon_default_alloc(t: &Src) -> Src {
 impl AggTab {
     /// `user` は利用者のパッケージの定義の添字 (`lower_user` の引数と同じ)。
     pub fn new(user: &[usize]) -> AggTab {
-        AggTab { defs: vec![], by_name: HashMap::new(), busy: HashSet::new(), user: user.iter().copied().collect(), box_elems: HashMap::new(), dynr: DynReg::default(), chan_elem: HashMap::new(), handle_elem: HashMap::new(), generic_args: HashMap::new(), rec_drop: HashSet::new(), drop_need: Default::default(), user_drop: HashMap::new(), unit_fields: HashSet::new(), sigs: vec![], clo_pair: false }
+        AggTab { defs: vec![], by_name: HashMap::new(), busy: HashSet::new(), user: user.iter().copied().collect(), box_elems: HashMap::new(), dynr: DynReg::default(), chan_elem: HashMap::new(), handle_elem: HashMap::new(), generic_args: HashMap::new(), rec_drop: HashSet::new(), drop_need: Default::default(), user_drop: HashMap::new(), unit_fields: HashSet::new(), sigs: vec![], clo_pair: false, areas: vec![], fat_elems: HashMap::new() }
     }
 
     /// 関数値の型 `fn(..) uses [..] panics ..` の効果から、署名の表の型 `fn#<添字>` を作る。効果の欄が無い型は `uses [] panics may`
@@ -228,7 +242,7 @@ impl AggTab {
         if let Some(&i) = self.by_name.get(&name) {
             return Ty::Agg(i);
         }
-        let fields = vec![Field { name: "code".to_string(), ty: Ty::FnPtr(sig), off: 0 }, Field { name: "env".to_string(), ty: Ty::Ptr, off: 8 }];
+        let fields = vec![Field { name: "code".to_string(), ty: Ty::FnPtr(sig), off: 0 }, Field { name: "env".to_string(), ty: Ty::Ptr(0), off: 8 }];
         self.push(name, 16, 8, AggKind::Struct(fields))
     }
 
@@ -261,7 +275,8 @@ impl AggTab {
         match t {
             // `Option<&T>` (T は所有物を持つ型): ペイロードは要素の番地を 1 つ持つ集成体 `bref` (設計_KIR.md 17.18)。
             Src::Named(name, args, _) if name == "Option" && args.len() == 1 && matches!(&args[0], Src::Ref(m, i, _) if self.bref_ref(p, file, *m, i)) => {
-                let b = self.bref();
+                let Src::Ref(_, inner, _) = &args[0] else { unreachable!("bref_ref が Ref を確かめている") };
+                let b = self.bref_for(p, file, inner);
                 Ok(Ty::Opt(Pay::of(b).expect("集成体はペイロードになる")))
             }
             // 組み込みの Option / Result。ペイロードは集成体・unit・入れ子も持てる (設計_KIR.md 11.5)。
@@ -365,7 +380,11 @@ impl AggTab {
             // `&[T; N]` / `&mut [T; N]`: 配列の値は `{ptr, len}` の `fat` なので、参照は `ref<fat>` / `mutref<fat>`。
             // 要素の先頭ポインタは `fat` の 0 番フィールド (呼び出し側の `coerce_args` で ptr に調整する)。
             Src::Ref(m, inner, _) if matches!(&**inner, Src::Array(_, _)) => {
-                let Ty::Agg(fat_ai) = self.fat() else { unreachable!() };
+                let elem = match &**inner {
+                    Src::Array(e, _) => conv(e).or_else(|| self.lower_ty(p, file, e).ok()),
+                    _ => None,
+                };
+                let Ty::Agg(fat_ai) = self.fat_of(elem) else { unreachable!() };
                 Ok(Ty::Ref(*m, Pointee::Agg(fat_ai)))
             }
             // `&&str` (`&K` の K が `&str` の型) は、`&str` の値 (`fat`) の番地 (`ref<fat>`)。
@@ -377,11 +396,17 @@ impl AggTab {
             // 集成体の要素のスライス `&[S]` (`HashMapIter` の欄など) も `fat` (`{ptr, len}`)。要素の型が下ろせるときだけ。
             Src::Ref(_, inner, _) if matches!(&**inner, Src::Slice(e) if matches!(&**e, Src::Named(..))) => {
                 let Src::Slice(e) = &**inner else { unreachable!() };
-                self.lower_ty(p, file, e)?;
-                Ok(self.fat())
+                let et = self.lower_ty(p, file, e)?;
+                Ok(self.fat_of(Some(et)))
             }
             // `&str` とスライスの値は `fat` (`{ptr, len}`)。要素はスカラーのものだけ (`sig_ty` と同じ条件)。Option のペイロードにも置ける。
-            Src::Ref(_, inner, _) if matches!(&**inner, Src::Prim(s) if s == "str") || matches!(&**inner, Src::Slice(e) if conv(&**e).is_some()) => Ok(self.fat()),
+            Src::Ref(_, inner, _) if matches!(&**inner, Src::Prim(s) if s == "str") || matches!(&**inner, Src::Slice(e) if conv(&**e).is_some()) => {
+                let elem = match &**inner {
+                    Src::Slice(e) => conv(e),
+                    _ => Some(Ty::U8),
+                };
+                Ok(self.fat_of(elem))
+            }
             // 固定長配列 `[T; N]` (N は定数): 要素を隙間なく並べた集成体 (`layout c` の欄・`extern` の構造体の中身など)。
             Src::Array(elem, Some(n)) => {
                 let et = self.lower_ty(p, file, elem)?;
@@ -398,12 +423,12 @@ impl AggTab {
                 Ok(self.push(name, size, ea.max(1), AggKind::Array(et, n)))
             }
             // `*mut ()` (C の `void *user`) と、`core.ffi.trampoline` が返す関数ポインタ `fn(..)` は番地。
-            Src::Ptr(_, inner) if matches!(&**inner, Src::Unit) => Ok(Ty::Ptr),
+            Src::Ptr(_, inner) if matches!(&**inner, Src::Unit) => Ok(Ty::Ptr(0)),
             // 生ポインタ `*mut T` / `*const T` (指す先がスカラーのもの) は番地 (`ptr`)。extern の引数と同じ規則 (`kir_lower_ffi`)。
-            Src::Ptr(_, inner) if matches!(&**inner, Src::Prim(s) if Ty::parse(s).and_then(crate::kir::Pointee::of).is_some()) => Ok(Ty::Ptr),
+            Src::Ptr(_, inner) if matches!(&**inner, Src::Prim(s) if Ty::parse(s).and_then(crate::kir::Pointee::of).is_some()) => Ok(Ty::Ptr(0)),
             // 集成体 (`layout c` の構造体など) を指す生ポインタも番地。指す先が型表に入れられるときだけ。
             Src::Ptr(_, inner) if matches!(&**inner, Src::Named(..)) => match self.lower_ty(p, file, inner)? {
-                Ty::Agg(_) => Ok(Ty::Ptr),
+                Ty::Agg(_) => Ok(Ty::Ptr(0)),
                 _ => Err(format!("{} は未対応", show(t))),
             },
             other => Err(format!("{} は未対応", show(other))),
@@ -416,11 +441,35 @@ impl AggTab {
     }
 
     /// `Option<&T>` のペイロード: 要素の番地 (`ptr`) 1 つの構造体。借用なので `owns_heap` は偽 (解放しない)。名前は `bref`。
+    /// 要素 `elem` を指す `bref`。`Box` の中身にできる集成体なら番地の欄を `ptr#One(elem)` にした `bref#N` (参照への bitcast が型なしの命令にならない)、それ以外は型なしの `bref`。
+    pub fn bref_to(&mut self, elem: Ty) -> Ty {
+        // 128 ビット以外のスカラー (`Option<&mut i64>` など) を指す番地も、1 つの値の区域 (`ptr#One(スカラー)`) にする。
+        if (elem.is_int() || elem.is_float() || elem == Ty::Bool) && !matches!(elem, Ty::I128 | Ty::U128) {
+            let name = format!("bref#{}", crate::kir::fmt_ty(elem));
+            if let Some(&i) = self.by_name.get(&name) {
+                return Ty::Agg(i);
+            }
+            let pty = Ty::Ptr(self.area(crate::kir::Area::One(elem)));
+            return self.push(name, 8, 8, AggKind::Struct(vec![Field { name: "ptr".to_string(), ty: pty, off: 0 }]));
+        }
+        let Ty::Agg(n) = elem else { return self.bref() };
+        // `Box` の中身にできる集成体か、`Vec`・`String` のヘッダ (見出しの区域 `Rec` へ見方を移せる)。
+        if !(self.typable_box_elem(elem) || (is_vec_name(&self.defs[n as usize].name) && size_of(&self.defs, elem) > 0)) {
+            return self.bref();
+        }
+        let name = format!("bref#{}", n);
+        if let Some(&i) = self.by_name.get(&name) {
+            return Ty::Agg(i);
+        }
+        let pty = Ty::Ptr(self.area(crate::kir::Area::One(elem)));
+        self.push(name, 8, 8, AggKind::Struct(vec![Field { name: "ptr".to_string(), ty: pty, off: 0 }]))
+    }
+
     pub fn bref(&mut self) -> Ty {
         if let Some(&i) = self.by_name.get("bref") {
             return Ty::Agg(i);
         }
-        let fields = vec![Field { name: "ptr".to_string(), ty: Ty::Ptr, off: 0 }];
+        let fields = vec![Field { name: "ptr".to_string(), ty: Ty::Ptr(0), off: 0 }];
         self.push("bref".to_string(), 8, 8, AggKind::Struct(fields))
     }
 
@@ -438,16 +487,69 @@ impl AggTab {
         Ok(self.fat())
     }
 
-    /// `&str` / スライスの値 (`{ptr, len}` の 16 バイトの構造体。設計_KIR.md 10.10)。名前は `fat` (利用者の型は FQN で `.` を含むので衝突しない)。
+    /// 区域 `a` の番号 (1 から。同じ行は 1 つ)。
+    pub fn area(&mut self, a: crate::kir::Area) -> u32 {
+        match self.areas.iter().position(|x| *x == a) {
+            Some(i) => i as u32 + 1,
+            None => {
+                self.areas.push(a);
+                self.areas.len() as u32
+            }
+        }
+    }
+
+    /// 要素 `elem` の列の番地の型 `ptr#k` (長さの欄は入れ物の 8 バイト後ろ。`fat` の {ptr, len}・見出しの {ptr, len, cap} とも)。
+    pub fn elems_ptr(&mut self, elem: Ty) -> Ty {
+        Ty::Ptr(self.area(crate::kir::Area::Elems { elem, len_off: 8 }))
+    }
+
+    /// `&Vec<elem>` / `&String` (`elem` = u8) の引数の型: 見出し {ptr, len, cap} (ptr の欄は要素の列の型つき) の番地 `ptr#H`。要素が型つきにできないときは型なしの `ptr`。
+    pub fn hdr_ptr(&mut self, elem: Option<Ty>) -> Ty {
+        let Some(e) = elem.filter(|e| self.typable_elem(*e)) else { return Ty::Ptr(0) };
+        let ep = self.elems_ptr(e);
+        Ty::Ptr(self.area(crate::kir::Area::Rec { size: 24, fields: vec![(0, ep), (8, Ty::Usize), (16, Ty::Usize)] }))
+    }
+
+    /// 要素の型 `elem` を型つきの列にできるか (スカラーの整数・浮動小数・bool と、大きさのある構造体・タプル・列挙と `Option`。配列の要素は置き場ごとに幅が違うので型なし)。
+    pub fn typable_elem(&self, elem: Ty) -> bool {
+        match elem {
+            Ty::Agg(i) => !matches!(self.defs[i as usize].kind, AggKind::Array(..)) && !is_fat_name(&self.defs[i as usize].name) && size_of(&self.defs, elem) > 0,
+            Ty::Opt(_) => true,
+            _ => elem.is_int() || elem.is_float() || elem == Ty::Bool,
+        }
+    }
+
+    /// `&str` / スライスの値 (`{ptr, len}` の 16 バイトの構造体。設計_KIR.md 10.10)。`&str` と `&[u8]` は `fat`。
     pub fn fat(&mut self) -> Ty {
-        if let Some(&i) = self.by_name.get("fat") {
+        self.fat_of(Some(Ty::U8))
+    }
+
+    /// 要素 `elem` のスライスの値。スカラーの要素は ptr の欄が型つき (`fat` = u8、他は `fat<要素の型>`)。それ以外 (集成体の要素など。None を含む) は ptr が型なしの `fat<?>`。
+    pub fn fat_of(&mut self, elem: Option<Ty>) -> Ty {
+        let elem = elem.filter(|e| self.typable_elem(*e));
+        let name = match elem {
+            Some(Ty::U8) => "fat".to_string(),
+            Some(e) => format!("fat<{}>", self.name_of(e)),
+            None => "fat<?>".to_string(),
+        };
+        if let Some(&i) = self.by_name.get(&name) {
             return Ty::Agg(i);
         }
-        let fields = vec![
-            Field { name: "ptr".to_string(), ty: Ty::Ptr, off: 0 },
-            Field { name: "len".to_string(), ty: Ty::Usize, off: 8 },
-        ];
-        self.push("fat".to_string(), 16, 8, AggKind::Struct(fields))
+        let pty = match elem {
+            Some(e) => self.elems_ptr(e),
+            None => Ty::Ptr(0),
+        };
+        let fields = vec![Field { name: "ptr".to_string(), ty: pty, off: 0 }, Field { name: "len".to_string(), ty: Ty::Usize, off: 8 }];
+        let t = self.push(name, 16, 8, AggKind::Struct(fields));
+        if let (Ty::Agg(i), Some(e)) = (t, elem) {
+            self.fat_elems.insert(i, e);
+        }
+        t
+    }
+
+    /// `t` が `fat` 系 (`&str`・スライスの値) か。
+    pub fn is_fat(&self, t: Ty) -> bool {
+        matches!(t, Ty::Agg(i) if is_fat_name(&self.defs[i as usize].name))
     }
 
     /// 局所に持つ `s.split(sep)` の反復子 `core.str.Split` (sig の欄 `rest` / `sep` / `done` を平らに並べたもの。40 バイト)。
@@ -456,11 +558,11 @@ impl AggTab {
         if let Some(&i) = self.by_name.get("split_it") {
             return Ty::Agg(i);
         }
+        // 残りと区切りは `fat` の値 (組の証拠は `fat` を作る所で見る)。配置は ptr・len・ptr・len・done と同じ 40 バイト。
+        let fat = self.fat();
         let fields = vec![
-            Field { name: "rest_ptr".to_string(), ty: Ty::Ptr, off: 0 },
-            Field { name: "rest_len".to_string(), ty: Ty::Usize, off: 8 },
-            Field { name: "sep_ptr".to_string(), ty: Ty::Ptr, off: 16 },
-            Field { name: "sep_len".to_string(), ty: Ty::Usize, off: 24 },
+            Field { name: "rest".to_string(), ty: fat, off: 0 },
+            Field { name: "sep".to_string(), ty: fat, off: 16 },
             Field { name: "done".to_string(), ty: Ty::Bool, off: 32 },
         ];
         self.push("split_it".to_string(), 40, 8, AggKind::Struct(fields))
@@ -468,15 +570,30 @@ impl AggTab {
 
     /// `Vec<T>` / `String` のヘッダ `{ptr, len, cap}` (24 バイト)。構造体のフィールドに埋め込む形 (clif の配置と同じ)。名前は `vec`。
     pub fn vec_hdr(&mut self) -> Ty {
-        if let Some(&i) = self.by_name.get("vec") {
+        self.vec_hdr_of(Some(Ty::U8))
+    }
+
+    /// 要素 `elem` の `Vec` のヘッダ。スカラーの要素は ptr の欄が型つき (`vec` = u8 (`String` も)、他は `vec<要素の型>`)。それ以外 (None を含む) は型なしの `vec<?>`。
+    pub fn vec_hdr_of(&mut self, elem: Option<Ty>) -> Ty {
+        let elem = elem.filter(|e| self.typable_elem(*e));
+        let name = match elem {
+            Some(Ty::U8) => "vec".to_string(),
+            Some(e) => format!("vec<{}>", self.name_of(e)),
+            None => "vec<?>".to_string(),
+        };
+        if let Some(&i) = self.by_name.get(&name) {
             return Ty::Agg(i);
         }
+        let pty = match elem {
+            Some(e) => self.elems_ptr(e),
+            None => Ty::Ptr(0),
+        };
         let fields = vec![
-            Field { name: "ptr".to_string(), ty: Ty::Ptr, off: 0 },
+            Field { name: "ptr".to_string(), ty: pty, off: 0 },
             Field { name: "len".to_string(), ty: Ty::Usize, off: 8 },
             Field { name: "cap".to_string(), ty: Ty::Usize, off: 16 },
         ];
-        self.push("vec".to_string(), 24, 8, AggKind::Struct(fields))
+        self.push(name, 24, 8, AggKind::Struct(fields))
     }
 
     /// `std.thread.JoinHandle<T, A>` = `{A, usize, *mut T}`。`result` フィールドはオフセット 16。
@@ -495,7 +612,7 @@ impl AggTab {
         let fields = vec![
             Field { name: "allocator".to_string(), ty: alloc_ty, off: 0 },
             Field { name: "native".to_string(), ty: Ty::Usize, off: off_native },
-            Field { name: "result".to_string(), ty: Ty::Ptr, off: off_result },
+            Field { name: "result".to_string(), ty: Ty::Ptr(0), off: off_result },
         ];
         let t = self.push(name, size, align, AggKind::Struct(fields));
         if let Ty::Agg(i) = t {
@@ -524,13 +641,15 @@ impl AggTab {
     /// 要素が所有物 (`Vec<String>`、`Vec<構造体>`) の `Vec` の型。配置は `vec` と同じで、名前 `vec<#要素の型の添字>` で要素の型を持つ
     /// (所有物の解放は型だけを見るので、Vec を解放するとき各要素も解放できる。設計_KIR.md 13.8)。それ以外の要素は `vec`。
     pub fn vec_of(&mut self, elem: Option<Ty>) -> Ty {
-        let Some(Ty::Agg(i)) = elem.filter(|e| self.owns_heap(*e)) else { return self.vec_hdr() };
+        let Some(Ty::Agg(i)) = elem.filter(|e| self.owns_heap(*e)) else { return self.vec_hdr_of(elem) };
         let name = format!("vec<#{}>", i);
         if let Some(&k) = self.by_name.get(&name) {
             return Ty::Agg(k);
         }
+        // 所有物を持つ要素の列も、要素の列の区域つき (ptr の欄 `ptr#k`)。
+        let pty = if self.typable_elem(Ty::Agg(i)) { self.elems_ptr(Ty::Agg(i)) } else { Ty::Ptr(0) };
         let fields = vec![
-            Field { name: "ptr".to_string(), ty: Ty::Ptr, off: 0 },
+            Field { name: "ptr".to_string(), ty: pty, off: 0 },
             Field { name: "len".to_string(), ty: Ty::Usize, off: 8 },
             Field { name: "cap".to_string(), ty: Ty::Usize, off: 16 },
         ];
@@ -546,12 +665,26 @@ impl AggTab {
         if let Some(&i) = self.by_name.get(&key) {
             return Ty::Agg(i);
         }
-        let fields = vec![Field { name: "ptr".to_string(), ty: Ty::Ptr, off: 0 }];
+        // 中身が構造体・タプル・列挙型 (Vec・配列・fat でない) なら、ptr の欄は中身 1 つの区域つき (`ptr#One(T)`)。参照にする bitcast が型なしの命令にならない。
+        let pty = self.box_ptr_ty(elem);
+        let fields = vec![Field { name: "ptr".to_string(), ty: pty, off: 0 }];
         let t = self.push(key, 8, 8, AggKind::Struct(fields));
         if let Ty::Agg(i) = t {
             self.box_elems.insert(i, elem);
         }
         t
+    }
+
+    /// `Box<elem>` の ptr の欄を型つきにできる中身か (構造体・タプル・列挙型。再帰する型は作っている途中で大きさが 0 のことがあるので大きさは見ない。Vec・配列・fat・Box<dyn> は型なし)。
+    pub fn typable_box_elem(&self, elem: Ty) -> bool {
+        let Ty::Agg(i) = elem else { return false };
+        let d = &self.defs[i as usize];
+        !matches!(d.kind, AggKind::Array(..)) && !is_fat_name(&d.name) && !is_vec_name(&d.name) && !d.name.starts_with("dynbox<") && !d.name.starts_with("dynref<")
+    }
+
+    /// `Box<elem>` の ptr の欄の型 (型つきなら `ptr#One(elem)`)。
+    pub fn box_ptr_ty(&mut self, elem: Ty) -> Ty {
+        if self.typable_box_elem(elem) { Ty::Ptr(self.area(crate::kir::Area::One(elem))) } else { Ty::Ptr(0) }
     }
 
     /// `Box<dyn Tr>` の型 `{ptr, vt}` (データの番地と vtable の番号)。トレイトごとに別の型 (名前 `dynbox<トレイトの FQN>`)。
@@ -566,7 +699,7 @@ impl AggTab {
             return Ty::Agg(i);
         }
         let fields = vec![
-            Field { name: "ptr".to_string(), ty: Ty::Ptr, off: 0 },
+            Field { name: "ptr".to_string(), ty: Ty::Ptr(0), off: 0 },
             Field { name: "vt".to_string(), ty: Ty::Usize, off: 8 },
         ];
         self.push(name, 16, 8, AggKind::Struct(fields))
@@ -643,7 +776,7 @@ impl AggTab {
         if let Some(&i) = self.by_name.get(&name) {
             return Ty::Agg(i);
         }
-        let fields = vec![Field { name: "state".to_string(), ty: Ty::Ptr, off: 0 }];
+        let fields = vec![Field { name: "state".to_string(), ty: Ty::Ptr(0), off: 0 }];
         let t = self.push(name, 8, 8, AggKind::Struct(fields));
         if let Ty::Agg(i) = t {
             self.chan_elem.insert(i, elem);
@@ -732,13 +865,25 @@ impl AggTab {
             || matches!(inner, Src::Ref(_, i, _) if matches!(&**i, Src::Prim(s) if s == "str"))
     }
 
+    /// `Option<&inner>` の `bref` (指す先の集成体が分かるなら `bref#N`)。
+    fn bref_for(&mut self, p: &Program, file: &str, inner: &Src) -> Ty {
+        match matches!(inner, Src::Named(..) | Src::Tuple(_)).then(|| self.lower_ty(p, file, inner).ok()).flatten() {
+            Some(t) => self.bref_to(t),
+            None => self.bref(),
+        }
+    }
+
     /// `Option` / `Result` のペイロードの型。スカラー・unit・集成体・入れ子は `Pay` になる (128 ビット整数・参照は拒否)。
     fn pay_of(&mut self, p: &Program, file: &str, t: &Src) -> Result<Pay, String> {
         // `Option<&[T; N]>` は `Option<&[T]>` と同じ値 (`fat`) で持つ。長さ N は型検査が両辺を揃えるので、値には要らない。
         // (`lower_ty` の `&[T; N]` は参照 `ref<fat>` で、Option のペイロードには置けないため。)
         if let Src::Ref(_, inner, _) = t {
-            if matches!(&**inner, Src::Array(e, _) if conv(e).is_some()) {
-                return Pay::of(self.fat()).ok_or_else(|| "&[T; N] の fat は Option のペイロードに使えない".to_string());
+            if let Src::Array(e, _) = &**inner {
+                if conv(e).is_some() {
+                    let elem = conv(e).or_else(|| self.lower_ty(p, file, e).ok());
+                    let fat = self.fat_of(elem);
+                    return Pay::of(fat).ok_or_else(|| "&[T; N] の fat は Option のペイロードに使えない".to_string());
+                }
             }
         }
         // `&Vec` / `&String` / `&HashMap` は借用のヘッダのアドレス (`ptr`)。
@@ -751,7 +896,7 @@ impl AggTab {
         if let Src::Ref(_, inner, _) = t {
             // 集成体への参照 (所有物を持つか否か) は番地 1 つの `bref`: 値の複製では `&mut` の書き込みが残らない。
             if self.bref_ref(p, file, matches!(t, Src::Ref(true, _, _)), inner) {
-                let b = self.bref();
+                let b = self.bref_for(p, file, inner);
                 return Pay::of(b).ok_or_else(|| "bref は Option / Result のペイロードに使えない".to_string());
             }
         }
@@ -769,7 +914,7 @@ impl AggTab {
         // `&Vec` / `&String` / `&HashMap` のフィールドは、借用のヘッダのアドレス (`ptr`)。
         if let Src::Ref(_, inner, _) = t {
             if matches!(&**inner, Src::Named(n, _, _) if n == "alloc.vec.Vec" || n == "alloc.raw.Buf" || n == "alloc.string.String") {
-                return Ok(Ty::Ptr);
+                return Ok(Ty::Ptr(0));
             }
         }
         // 関数値 `fn(..)` の欄 (`core.ffi.trampoline` が返す組の関数ポインタも) は、効果つきの署名の型 (`fn#`)。
@@ -970,7 +1115,7 @@ impl<'a> Lw<'a> {
 
     /// `&[T; N]` の参照 (`ref<fat>`) `v` が、スライスの値 `fat` の位置に来たら (配列の参照からスライスへの型の調整)、値を読む。
     pub(super) fn deref_fat_to(&mut self, v: VId, want: Ty) -> VId {
-        if want == self.fat_ty() {
+        if self.is_fat(want) {
             if let Ty::Ref(_, Pointee::Agg(fi)) = self.vty(v) {
                 if Ty::Agg(fi) == want {
                     return self.emit(want, Op::Load(v));
@@ -987,11 +1132,11 @@ impl<'a> Lw<'a> {
             return v;
         }
         let Ty::Agg(fi) = self.vty(v) else { return v };
-        if self.agg_def(fi).name != "fat" {
+        if !is_fat_name(&self.agg_def(fi).name) {
             return v;
         }
-        let base = self.emit(Ty::Ptr, Op::Field { a: v, off: 0 });
-        let r = self.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr, a: base });
+        let base = self.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
+        let r = self.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: base });
         self.emit(want, Op::Load(r))
     }
 
@@ -1139,7 +1284,7 @@ impl<'a> Lw<'a> {
             let v = match self.vty(v) {
                 Ty::Ref(_, p) if p.ty() == fd.ty && fd.ty.is_scalar() => self.emit(fd.ty, Op::Load(v)),
                 // 借用のヘッダ (`&String` の欄は `ptr`): 集成体の番地をヘッダのポインタとして渡す。
-                Ty::Ref(_, Pointee::Agg(_)) if fd.ty == Ty::Ptr => self.emit(Ty::Ptr, Op::Bitcast { src: self.vty(v), a: v }),
+                Ty::Ref(_, Pointee::Agg(_)) if fd.ty == Ty::Ptr(0) => self.emit(Ty::Ptr(0), Op::Bitcast { src: self.vty(v), a: v }),
                 // 参照の集成体 (`&&str` の番地) を、値の欄 (`fat`) へ読む。
                 Ty::Ref(_, Pointee::Agg(i)) if fd.ty == Ty::Agg(i) => self.emit(fd.ty, Op::Load(v)),
                 _ => v,
@@ -1165,8 +1310,8 @@ impl<'a> Lw<'a> {
         if let Ty::Ref(_, Pointee::Agg(_)) = self.vty(base) {
             // 参照型のフィールド (`r: &'a mut u32`): 番地の中身は ptr (8 バイト)。読んで参照に戻す。
             if let Some((addr, fty)) = self.ref_field_ptr(base, name, line)? {
-                let raw = self.emit(Ty::Ptr, Op::MemLoad { p: addr, off: 0 });
-                return Ok(self.emit(fty, Op::Bitcast { src: Ty::Ptr, a: raw }));
+                let raw = self.emit(Ty::Ptr(0), Op::MemLoad { p: addr, off: 0 });
+                return Ok(self.emit(fty, Op::Bitcast { src: Ty::Ptr(0), a: raw }));
             }
             let addr = self.field_addr(base, name, line)?;
             let Ty::Ref(_, p) = self.vty(addr) else {
@@ -1197,9 +1342,9 @@ impl<'a> Lw<'a> {
         }
         let (off, fty) = (fd.off, fd.ty);
         let _ = line;
-        let bp = self.emit(Ty::Ptr, Op::Bitcast { src: bty, a: base });
+        let bp = self.emit(Ty::Ptr(0), Op::Bitcast { src: bty, a: base });
         let k = self.emit(Ty::Usize, Op::Const(off as i128));
-        Ok(Some((self.emit(Ty::Ptr, Op::PtrAdd { p: bp, off: k }), fty)))
+        Ok(Some((self.emit(Ty::Ptr(0), Op::PtrAdd { p: bp, off: k }), fty)))
     }
 
     /// 集成体への参照 `base` の構造体のフィールド `name` へのアドレス (`fieldaddr`)。可変性は `base` と同じ。
@@ -1411,8 +1556,8 @@ impl<'a> Lw<'a> {
                 if fty != self.vty(v) {
                     return self.err(line, "フィールドへの代入の型が違う");
                 }
-                let bits = self.emit(Ty::Ptr, Op::Bitcast { src: fty, a: v });
-                self.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: addr, off: 0, v: bits });
+                let bits = self.emit(Ty::Ptr(0), Op::Bitcast { src: fty, a: v });
+                self.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: addr, off: 0, v: bits });
                 return Ok(St::Unit);
             }
             let last = self.field_addr(cur, &segs[segs.len() - 1], line)?;
@@ -1648,13 +1793,13 @@ impl<'a> Lw<'a> {
                     let addr = self.emit(Ty::Ref(m, fp), Op::FieldAddr { a: val, off: fd.off });
                     if let Ty::Agg(fi) = fd.ty {
                         if is_vec_name(&self.agg_def(fi).name) {
-                            let hp = self.emit(Ty::Ptr, Op::Bitcast { src: Ty::Ref(m, fp), a: addr });
+                            let hp = self.emit(Ty::Ptr(0), Op::Bitcast { src: Ty::Ref(m, fp), a: addr });
                             crate::s5_meter::count_active("kind.rev");
                             let kind = match self.aggs.borrow().vec_elem(fd.ty) {
                                 Some(e) => super::coll::Kind::Vec(Some(e)),
                                 None => super::coll::Kind::String,
                             };
-                            self.bind(&name, hp, Ty::Ptr);
+                            self.bind(&name, hp, Ty::Ptr(0));
                             let sl = self.lookup(&name).expect("直前に束縛した名前");
                             self.coll.kinds.insert(sl, kind);
                             self.coll.borrowed.insert(sl);
@@ -1729,13 +1874,13 @@ impl<'a> Lw<'a> {
                         return self.err(line, "参照越しの列挙子のペイロードの型は段階 1 の対象外");
                     };
                     // 列挙型のペイロードは `fieldaddr` ではなく番地の加算で指す (`fieldaddr` は構造体・タプルだけ)。
-                    let base = self.emit(Ty::Ptr, Op::Bitcast { src: Ty::Ref(m, Pointee::Agg(ai)), a: val });
+                    let base = self.emit(Ty::Ptr(0), Op::Bitcast { src: Ty::Ref(m, Pointee::Agg(ai)), a: val });
                     let k = self.emit(Ty::Usize, Op::Const(fd.off as i128));
-                    let pa = self.emit(Ty::Ptr, Op::PtrAdd { p: base, off: k });
+                    let pa = self.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off: k });
                     if self.bind_vec_payload(sp, pa, fd.ty) {
                         continue;
                     }
-                    let addr = self.emit(Ty::Ref(m, fp), Op::Bitcast { src: Ty::Ptr, a: pa });
+                    let addr = self.emit(Ty::Ref(m, fp), Op::Bitcast { src: Ty::Ptr(0), a: pa });
                     out.push((name, addr, Ty::Ref(m, fp)));
                 }
             }
@@ -1860,7 +2005,7 @@ impl<'a> Lw<'a> {
         }
         let Some(kind @ (super::coll::Kind::Vec(_) | super::coll::Kind::String)) = super::coll::pbind_kind(self, sp) else { return false };
         let name = st(&nf(sp)[0]);
-        self.bind(&name, pa, Ty::Ptr);
+        self.bind(&name, pa, Ty::Ptr(0));
         let sl = self.lookup(&name).expect("直前に束縛した名前");
         self.coll.kinds.insert(sl, kind);
         self.coll.borrowed.insert(sl);
@@ -2029,7 +2174,7 @@ end t.main
             assert!(names.contains(&want), "型表に {} がない: {:?}", want, names);
         }
         // `fat` / `vec` は、利用者の型ではなくスライス・`Vec` のヘッダ (他の module の `fn` (`std.json` など) を下ろすときに入る)。`(fat,fat)` は `std.path` の `split_at` の結果。
-        for d in lo.module.aggs.iter().filter(|d| !super::STD_TYPES.contains(&d.name.as_str()) && d.name != "fat" && d.name != "split_it" && d.name != "bref" && !super::is_vec_name(&d.name) && d.name != "(fat,fat)") {
+        for d in lo.module.aggs.iter().filter(|d| !super::STD_TYPES.contains(&d.name.as_str()) && !super::is_fat_name(&d.name) && d.name != "split_it" && !super::is_bref_name(&d.name) && !super::is_vec_name(&d.name) && d.name != "(fat,fat)") {
             // 期待値は、削除した clif.rs の `layout` / `enum_layout` が出していた配置 (C と同じ規則) を固定したもの。
             let (size, align, offs, vars): (u32, u32, Vec<u32>, Vec<Vec<u32>>) = match d.name.as_str() {
                 "t.A" => (24, 8, vec![0, 8, 16], vec![]),

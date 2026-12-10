@@ -88,7 +88,7 @@ mod tests {
 
     fn module(keys: &[(&str, &str)]) -> Module {
         let text = format!(
-            "kir 1\n{}",
+            "kir 2\n{}",
             keys.iter()
                 .map(|(k, v)| format!("\nfn {k} key={k} uses=[] panics=never stack=- ret=i64\n  b0():\n    %0: i64 = const.i64 {v}\n    ret %0\nend {k}\n"))
                 .collect::<String>()

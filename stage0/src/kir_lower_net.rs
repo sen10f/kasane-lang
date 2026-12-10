@@ -49,7 +49,7 @@ fn sock_fd(lw: &mut Lw, rv: VId, rt: Ty, line: usize) -> LR<VId> {
 /// `&mut 配列` は `mutref<fat>` で渡されるので、`load` して fat を取り出す。
 fn buf_ptr_len(lw: &mut Lw, buf: VId, line: usize) -> LR<(VId, VId)> {
     let buf = match lw.vty(buf) {
-        Ty::Ref(_, Pointee::Agg(ai)) if lw.aggs.borrow().defs[ai as usize].name == "fat" => {
+        Ty::Ref(_, Pointee::Agg(ai)) if lw.aggs.borrow().defs[ai as usize].name.starts_with("fat") => {
             lw.emit(lw.fat_ty(), Op::Load(buf))
         }
         _ => buf,
@@ -57,7 +57,7 @@ fn buf_ptr_len(lw: &mut Lw, buf: VId, line: usize) -> LR<(VId, VId)> {
     if lw.vty(buf) != lw.fat_ty() {
         return lw.err(line, "net のバッファは &[u8] ではない");
     }
-    let ptr = lw.emit(Ty::Ptr, Op::Field { a: buf, off: 0 });
+    let ptr = lw.emit(Ty::Ptr(0), Op::Field { a: buf, off: 0 });
     let len = lw.emit(Ty::Usize, Op::Field { a: buf, off: 8 });
     Ok((ptr, len))
 }

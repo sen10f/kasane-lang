@@ -338,7 +338,7 @@ fn parse_hdr(d: &Def) -> Option<Hdr> {
 }
 
 fn carries_ty(t: Ty) -> bool {
-    matches!(t, Ty::Ptr | Ty::Ref(..) | Ty::Agg(_) | Ty::Opt(_) | Ty::Res(..))
+    matches!(t, Ty::Ptr(_) | Ty::Ref(..) | Ty::Agg(_) | Ty::Opt(_) | Ty::Res(..))
 }
 
 /// 型の値が借用を持ちうるか (借用を持たない欄だけの集成体・`Option` / `Result` は持たない)。呼び出しの戻り値が引数の借用を運ぶかの判定に使う。
@@ -350,7 +350,7 @@ fn may_hold(aggs: &[crate::kir::AggDef], t: Ty) -> bool {
 fn may_hold_d(aggs: &[crate::kir::AggDef], t: Ty, depth: u32) -> bool {
     use crate::kir::AggKind;
     match t {
-        Ty::Ptr | Ty::Ref(..) => true,
+        Ty::Ptr(_) | Ty::Ref(..) => true,
         Ty::Agg(i) => {
             if depth > 16 {
                 return true;
@@ -542,7 +542,12 @@ fn field_regions(p: &Program, m: &Module, d: &Def, hdr: &Hdr) -> Vec<Freg> {
 }
 
 fn is_null_const(f: &Func, v: VId) -> bool {
-    f.blocks.iter().any(|b| b.insts.iter().any(|i| i.dst == v && matches!(i.op, Op::Const(0))))
+    // 型つきの欄へ書く null は、型づけの後処理が区域を作る bitcast で包む (`kir_ptrtype`)。包みを通して見る。
+    f.blocks.iter().any(|b| b.insts.iter().any(|i| i.dst == v && match &i.op {
+        Op::Const(0) => true,
+        Op::Bitcast { src: Ty::Ptr(0), a } if matches!(i.ty, Ty::Ptr(_)) => is_null_const(f, *a),
+        _ => false,
+    }))
 }
 
 impl<'a> An<'a> {
@@ -577,7 +582,7 @@ impl<'a> An<'a> {
                         _ => None,
                     };
                     let mut take = |c: &Cell| {
-                        if t == Ty::Ptr && c.live && self.owners.contains(&r) {
+                        if matches!(t, Ty::Ptr(_)) && c.live && self.owners.contains(&r) {
                             out.insert(Loan::Buf(r));
                         }
                         out.extend(c.loans.iter().copied());
@@ -662,7 +667,7 @@ impl<'a> An<'a> {
                     if let (true, Some((r2, Some(o)))) = (single, pl) {
                         if r2 == r {
                             let c = st.entry((r, o + off)).or_default();
-                            if t == Ty::Ptr && is_null_const(self.f, v) {
+                            if matches!(t, Ty::Ptr(_)) && is_null_const(self.f, v) {
                                 c.live = false;
                                 c.loans.clear();
                             } else {
@@ -976,7 +981,7 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
     let mut pending = vec![false; n];
     for b in f.blocks.iter().skip(1) {
         for (v, t) in &b.params {
-            if matches!(t, Ty::Ptr | Ty::Ref(..)) {
+            if matches!(t, Ty::Ptr(_) | Ty::Ref(..)) {
                 pending[*v as usize] = true;
             }
         }
@@ -988,7 +993,7 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
                 let np = match &i.op {
                     Op::Alloca | Op::FrameBytes { .. } => Some((i.dst, Some(0))),
                     Op::Reborrow(a) | Op::AsShared(a) | Op::Borrow { a, .. } => place[*a as usize],
-                    Op::Bitcast { a, .. } if matches!(i.ty, Ty::Ptr | Ty::Ref(..)) => place[*a as usize],
+                    Op::Bitcast { a, .. } if matches!(i.ty, Ty::Ptr(_) | Ty::Ref(..)) => place[*a as usize],
                     Op::FieldAddr { a, off } => place[*a as usize].map(|(r, o)| (r, o.map(|o| o + off))),
                     Op::PtrAdd { p, .. } => place[*p as usize].map(|(r, _)| (r, None)),
                     _ => None,
@@ -1003,7 +1008,7 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
         // (まだ決まっていない引数・自分自身は無視。根が同じでオフセットが違えばオフセット不明)。
         for (bi, b) in f.blocks.iter().enumerate() {
             for (k, (pv, pty)) in b.params.iter().enumerate() {
-                if bi == 0 || !matches!(pty, Ty::Ptr | Ty::Ref(..)) {
+                if bi == 0 || !matches!(pty, Ty::Ptr(_) | Ty::Ref(..)) {
                     continue;
                 }
                 let mut acc: Option<Option<(VId, Option<u32>)>> = None;
@@ -1057,7 +1062,7 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
                 let np = match &i.op {
                     Op::Alloca | Op::FrameBytes { .. } => Some(vec![]),
                     Op::Reborrow(a) | Op::AsShared(a) | Op::Borrow { a, .. } => ppath[*a as usize].clone(),
-                    Op::Bitcast { a, .. } if matches!(i.ty, Ty::Ptr | Ty::Ref(..)) => ppath[*a as usize].clone(),
+                    Op::Bitcast { a, .. } if matches!(i.ty, Ty::Ptr(_) | Ty::Ref(..)) => ppath[*a as usize].clone(),
                     Op::FieldAddr { a, off } => ppath[*a as usize].clone().map(|mut p| {
                         p.push(*off);
                         p
@@ -1086,7 +1091,7 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
             for i in &b.insts {
                 let np = match &i.op {
                     Op::Reborrow(a) | Op::AsShared(a) | Op::Borrow { a, .. } => pabs[*a as usize],
-                    Op::Bitcast { a, .. } if matches!(i.ty, Ty::Ptr | Ty::Ref(..)) => pabs[*a as usize],
+                    Op::Bitcast { a, .. } if matches!(i.ty, Ty::Ptr(_) | Ty::Ref(..)) => pabs[*a as usize],
                     Op::FieldAddr { a, off } => pabs[*a as usize].map(|(j, k)| (j, k + off)),
                     Op::PtrAdd { p, off } => match (pabs[*p as usize], consts.get(off)) {
                         (Some((j, k)), Some(c)) if *c >= 0 && *c < u32::MAX as i128 => Some((j, k + *c as u32)),
@@ -1111,12 +1116,12 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
         let mut pending: HashMap<(VId, u32), VId> = HashMap::new();
         for (ii, i) in b.insts.iter().enumerate() {
             match &i.op {
-                Op::MemLoad { p, off } if i.ty == Ty::Ptr => {
+                Op::MemLoad { p, off } if matches!(i.ty, Ty::Ptr(_)) => {
                     if let Some((r, Some(o))) = place[*p as usize] {
                         pending.insert((r, o + off), i.dst);
                     }
                 }
-                Op::MemStore { ty: Ty::Ptr, p, off, v } if is_null_const(f, *v) => {
+                Op::MemStore { ty: Ty::Ptr(_), p, off, v } if is_null_const(f, *v) => {
                     if let Some((r, Some(o))) = place[*p as usize] {
                         if let Some(l) = pending.remove(&(r, o + off)) {
                             move_loads.insert(l);
@@ -1334,7 +1339,7 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
                         reqs.push((bi, ii, line, Req::Inval { loans, skip: vec![*p], holders, why: "freed or reallocated" }));
                     }
                 }
-                Op::MemStore { ty: Ty::Ptr, p, off, v } if an.move_stores.contains(&(bi, ii)) => {
+                Op::MemStore { ty: Ty::Ptr(_), p, off, v } if an.move_stores.contains(&(bi, ii)) => {
                     let _ = (off, v);
                     let loans: Set = an.org[*p as usize].iter().copied().filter_map(|l| if let Loan::Slot(r) = l { Some(Loan::Buf(r)) } else { None }).collect();
                     let own: Vec<VId> = loans.iter().filter_map(|l| if let Loan::Buf(r) = l { Some(*r) } else { None }).collect();
@@ -1820,8 +1825,8 @@ pub fn check(p: &Program, user: &[usize], lo: &Lowered, own: bool) -> Outcome {
         // `Option<&u32>` などを KIR が値 (`Option<u32>`) に下ろすと、借用の情報が消える: 判断できない。
         if h.ret_amp {
             let lost = match f.ret {
-                Ty::Opt(p) => !matches!(p.ty(), Ty::Ptr | Ty::Ref(..) | Ty::Agg(_)),
-                Ty::Res(t, _) => !matches!(t.ty(), Ty::Ptr | Ty::Ref(..) | Ty::Agg(_)),
+                Ty::Opt(p) => !matches!(p.ty(), Ty::Ptr(_) | Ty::Ref(..) | Ty::Agg(_)),
+                Ty::Res(t, _) => !matches!(t.ty(), Ty::Ptr(_) | Ty::Ref(..) | Ty::Agg(_)),
                 _ => false,
             };
             if lost {

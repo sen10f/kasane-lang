@@ -16,7 +16,7 @@ pub(super) const CMP: &str = "ksn.bs.cmp";
 
 /// `cmp(p1, l1, p2, l2) -> usize`: バイト列の辞書順。0 = 前者が小さい、1 = 等しい、2 = 前者が大きい。
 pub(super) fn cmp_fn() -> Func {
-    let mut b = Fb::new(&[Ty::Ptr, Ty::Usize, Ty::Ptr, Ty::Usize]);
+    let mut b = Fb::new(&[Ty::Ptr(0), Ty::Usize, Ty::Ptr(0), Ty::Usize]);
     let (p1, l1, p2, l2): (VId, VId, VId, VId) = (0, 1, 2, 3);
     let lt = b.cmp(Cc::Lt, l1, l2);
     let (a, _) = b.block(&[]);
@@ -105,7 +105,7 @@ impl<'a> Lw<'a> {
         if let Some(s) = coll::local_slot(self, operand) {
             if matches!(self.coll.kinds.get(&s), Some(Kind::String)) {
                 let h = self.slots[s].0;
-                let p = self.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
+                let p = self.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
                 let n = self.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
                 return Ok(Some((p, n)));
             }
@@ -113,24 +113,24 @@ impl<'a> Lw<'a> {
         let Some(v) = self.expr_peek(operand)? else { return Ok(None) };
         let t = self.vty(v);
         if t == self.fat_ty() {
-            let p = self.emit(Ty::Ptr, Op::Field { a: v, off: 0 });
+            let p = self.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
             let n = self.emit(Ty::Usize, Op::Field { a: v, off: 8 });
             return Ok(Some((p, n)));
         }
-        if t == Ty::Ptr {
-            let p = self.emit(Ty::Ptr, Op::MemLoad { p: v, off: 0 });
+        if t == Ty::Ptr(0) {
+            let p = self.emit(Ty::Ptr(0), Op::MemLoad { p: v, off: 0 });
             let n = self.emit(Ty::Usize, Op::MemLoad { p: v, off: 8 });
             return Ok(Some((p, n)));
         }
         if let Ty::Ref(_, Pointee::Agg(_)) = t {
-            let b = self.emit(Ty::Ptr, Op::Bitcast { src: t, a: v });
-            let p = self.emit(Ty::Ptr, Op::MemLoad { p: b, off: 0 });
+            let b = self.emit(Ty::Ptr(0), Op::Bitcast { src: t, a: v });
+            let p = self.emit(Ty::Ptr(0), Op::MemLoad { p: b, off: 0 });
             let n = self.emit(Ty::Usize, Op::MemLoad { p: b, off: 8 });
             return Ok(Some((p, n)));
         }
         if self.aggs.borrow().is_vec(t) {
             // 値で読んだ String (フィールドなど): 移していないので、所有は元のまま
-            let p = self.emit(Ty::Ptr, Op::Field { a: v, off: 0 });
+            let p = self.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
             let n = self.emit(Ty::Usize, Op::Field { a: v, off: 8 });
             return Ok(Some((p, n)));
         }
@@ -182,11 +182,11 @@ impl<'a> Lw<'a> {
             return self.err(line, format!("メソッド {} の引数は 1 個のはず", m));
         }
         let a = if *kind == Kind::Str {
-            let p = self.emit(Ty::Ptr, Op::Field { a: h, off: 0 });
+            let p = self.emit(Ty::Ptr(0), Op::Field { a: h, off: 0 });
             let n = self.emit(Ty::Usize, Op::Field { a: h, off: 8 });
             (p, n)
         } else {
-            let p = self.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
+            let p = self.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
             let n = self.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
             (p, n)
         };

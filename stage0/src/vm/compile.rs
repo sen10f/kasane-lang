@@ -98,7 +98,7 @@ fn lk(t: Ty) -> Option<LK> {
         Ty::I32 => LK::I32,
         Ty::U32 | Ty::F32 => LK::U32,
         Ty::I64 | Ty::Isize => LK::I64,
-        Ty::U64 | Ty::Usize | Ty::F64 | Ty::Ptr | Ty::FnPtr(_) | Ty::Ref(..) => LK::U64,
+        Ty::U64 | Ty::Usize | Ty::F64 | Ty::Ptr(_) | Ty::FnPtr(_) | Ty::Ref(..) => LK::U64,
         Ty::I128 | Ty::U128 => LK::I128,
         _ => return None,
     })
@@ -110,7 +110,7 @@ fn width(t: Ty) -> Option<u8> {
         Ty::Bool | Ty::I8 | Ty::U8 => 1,
         Ty::I16 | Ty::U16 => 2,
         Ty::I32 | Ty::U32 | Ty::F32 => 4,
-        Ty::I64 | Ty::U64 | Ty::Isize | Ty::Usize | Ty::F64 | Ty::Ptr | Ty::FnPtr(_) | Ty::Ref(..) => 8,
+        Ty::I64 | Ty::U64 | Ty::Isize | Ty::Usize | Ty::F64 | Ty::Ptr(_) | Ty::FnPtr(_) | Ty::Ref(..) => 8,
         Ty::I128 | Ty::U128 => 16,
         _ => return None,
     })

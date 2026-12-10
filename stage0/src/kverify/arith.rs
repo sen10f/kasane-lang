@@ -627,7 +627,7 @@ mod tests {
     use crate::kir::{parse_module, Module};
 
     fn module(args: &str, body: &str) -> Module {
-        let text = format!("kir 1\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n{args}\n{body}end t.f\n");
+        let text = format!("kir 2\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n{args}\n{body}end t.f\n");
         parse_module(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))
     }
 
@@ -711,7 +711,7 @@ mod tests {
     /// 契約つきの 2 関数 (`t.at(x, n)` は `pre x < n`、`t.f` が呼ぶ側) の KIR。`f_body` は `t.f` の本体 (引数 `%0 %1: u8`)。
     fn contract_module(contracts: &str, f_body: &str) -> Module {
         let text = format!(
-            "kir 1\n\n{contracts}\nfn t.at key=t.at uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n    ret %0\nend t.at\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n{f_body}end t.f\n"
+            "kir 2\n\n{contracts}\nfn t.at key=t.at uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n    ret %0\nend t.at\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n{f_body}end t.f\n"
         );
         parse_module(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))
     }
@@ -796,7 +796,7 @@ mod tests {
     fn slice_len_of_an_entry_parameter_is_one_value() {
         let module = |contracts: &str, body: &str| {
             let text = format!(
-                "kir 1\n\n{contracts}\nagg#0 struct fat size=16 align=8 {{ptr:ptr@0 len:usize@8}}\n\nfn t.at key=t.at uses=[] panics=never stack=- ret=usize\n  b0(%0: agg#0):\n    %1: usize = const.usize 0\n    ret %1\nend t.at\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=usize\n  b0(%0: agg#0):\n{body}end t.f\n"
+                "kir 2\n\n{contracts}\nagg#0 struct fat size=16 align=8 {{ptr:ptr@0 len:usize@8}}\n\nfn t.at key=t.at uses=[] panics=never stack=- ret=usize\n  b0(%0: agg#0):\n    %1: usize = const.usize 0\n    ret %1\nend t.at\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=usize\n  b0(%0: agg#0):\n{body}end t.f\n"
             );
             parse_module(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))
         };
@@ -830,7 +830,7 @@ mod tests {
         let back = parse_module(&crate::kir::print_module(&m)).unwrap();
         assert_eq!(back.contracts, m.contracts);
         for bad in ["contract t.at pre lt p0 p1\n", "contract t.at pre xx p0+0 p1+0\n", "contract t.at mid lt p0+0 p1+0\n", "contract t.at post lt p0+0 p1+0\ncontract t.at pre lt p0+0 p1+0\n", "contract t.f pre lt p0+0 p1+0\ncontract t.at pre lt p0+0 p1+0\n"] {
-            let text = format!("kir 1\n\n{bad}\nfn t.at key=t.at uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n    ret %0\nend t.at\n");
+            let text = format!("kir 2\n\n{bad}\nfn t.at key=t.at uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n    ret %0\nend t.at\n");
             assert!(parse_module(&text).is_err(), "{bad}");
         }
     }
@@ -838,7 +838,7 @@ mod tests {
     /// 範囲型 `t.R` (u8, 範囲 `lo:hi`) を持つ KIR。`body` は `t.f` の本体 (引数 `%0 %1: u8`、戻り値 u8)。
     fn range_module(range: &str, extra: &str, body: &str) -> Module {
         let text = format!(
-            "kir 1\n\nagg#0 struct t.R size=1 align=1{range} {{value:u8@0}}\n{extra}\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n{body}end t.f\n"
+            "kir 2\n\nagg#0 struct t.R size=1 align=1{range} {{value:u8@0}}\n{extra}\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n{body}end t.f\n"
         );
         parse_module(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))
     }
@@ -930,7 +930,7 @@ mod tests {
         assert_eq!(m.aggs[0].range, Some((1, 100)));
         assert_eq!(parse_module(&crate::kir::print_module(&m)).unwrap().aggs, m.aggs);
         for bad in [" range=5:1", " range=1", " range=a:2", " rng=1:2"] {
-            let text = format!("kir 1\n\nagg#0 struct t.R size=1 align=1{bad} {{value:u8@0}}\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n    ret %0\nend t.f\n");
+            let text = format!("kir 2\n\nagg#0 struct t.R size=1 align=1{bad} {{value:u8@0}}\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n  b0(%0: u8, %1: u8):\n    ret %0\nend t.f\n");
             assert!(parse_module(&text).is_err(), "{bad}");
         }
     }
@@ -940,7 +940,7 @@ mod tests {
     fn index_check_needs_a_constant_length_and_a_bound_below_it() {
         let text = |range: &str, body: &str| {
             format!(
-                "kir 1\n\nagg#0 struct t.S size=8 align=8{range} {{value:usize@0}}\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n  b0(%0: usize, %1: usize):\n{body}end t.f\n"
+                "kir 2\n\nagg#0 struct t.S size=8 align=8{range} {{value:usize@0}}\n\nfn t.f key=t.f uses=[] panics=never stack=- ret=u8\n  b0(%0: usize, %1: usize):\n{body}end t.f\n"
             )
         };
         let via_field = |len: &str| {

@@ -81,7 +81,7 @@ impl Fb {
     fn new_d(params: &[Ty], fat: Ty) -> Fb {
         if SINK_MODE.with(|c| c.get()) {
             let mut ps = params.to_vec();
-            ps.push(Ty::Ptr);
+            ps.push(Ty::Ptr(0));
             let mut b = Fb::new(&ps, fat);
             b.sink = Some(ps.len() as u32 - 1);
             b
@@ -160,7 +160,7 @@ impl Fb {
 
     /// stderr へ固定の文字列を書く。
     fn s(&mut self, s: &str) {
-        let p = self.emit(Ty::Ptr, Op::StaticBytes(s.as_bytes().to_vec()));
+        let p = self.emit(Ty::Ptr(0), Op::StaticBytes(s.as_bytes().to_vec()));
         let n = self.c(Ty::Usize, s.len() as i128);
         self.put(p, n);
     }
@@ -182,7 +182,7 @@ impl Fb {
             stack: None,
             ret,
             link: None,
-            origin: crate::kir::Origin::Rt,
+            origin: crate::kir::Origin::Rt, full_power: false,
             blocks: self.blocks.into_iter().map(|(params, insts, t)| Block { params, insts, term: t.unwrap_or(Term::Unreachable) }).collect(),
         }
     }
@@ -196,8 +196,8 @@ fn int_fn(t: Ty, fat: Ty) -> Func {
     let sw = if wide { Ty::I128 } else { Ty::I64 };
     let cap: i128 = if wide { 40 } else { 20 };
     let mut b = Fb::new_d(&[t], fat);
-    let buf = b.emit(Ty::Ptr, Op::FrameBytes { size: cap as u32 });
-    let tmp = b.emit(Ty::Ptr, Op::FrameBytes { size: 16 });
+    let buf = b.emit(Ty::Ptr(0), Op::FrameBytes { size: cap as u32 });
+    let tmp = b.emit(Ty::Ptr(0), Op::FrameBytes { size: 16 });
     // 符号付きの大きさ (負の値の `-x`、wrap) を符号なしの幅へ写す。64 ビットは同じ 8 バイトを書いて読み直す (値を保つ変換は無い)。
     // 128 ビットは同じ幅なので変換で足りる。
     let as_w = |b: &mut Fb, x: VId| -> VId {
@@ -235,7 +235,7 @@ fn int_fn(t: Ty, fat: Ty) -> Func {
     let ten = b.c(w, 10);
     let d = b.emit(w, Op::Arith { op: Aop::Rem, mode: Mode::Trap, a: lv[0], b: ten });
     let q = b.emit(w, Op::Arith { op: Aop::Div, mode: Mode::Trap, a: lv[0], b: ten });
-    let table = b.emit(Ty::Ptr, Op::StaticBytes(b"0123456789".to_vec()));
+    let table = b.emit(Ty::Ptr(0), Op::StaticBytes(b"0123456789".to_vec()));
     // 桁 (0〜9) は 64 ビットに収まる。128 ビットからは直接 usize へ変換できないので、U64 を経由する。
     // 128 ビットの縮小は KIR の変換に無いので、同じ番地に書いて下位 8 バイトを U64 として読む (リトルエンディアン)。
     let d64 = if wide {
@@ -245,15 +245,15 @@ fn int_fn(t: Ty, fat: Ty) -> Func {
         d
     };
     let du = b.emit(Ty::Usize, Op::Conv { src: Ty::U64, a: d64 });
-    let tp = b.emit(Ty::Ptr, Op::PtrAdd { p: table, off: du });
+    let tp = b.emit(Ty::Ptr(0), Op::PtrAdd { p: table, off: du });
     let ch = b.emit(Ty::U8, Op::MemLoad { p: tp, off: 0 });
-    let bp = b.emit(Ty::Ptr, Op::PtrAdd { p: buf, off: i2 });
+    let bp = b.emit(Ty::Ptr(0), Op::PtrAdd { p: buf, off: i2 });
     b.emit(Ty::Unit, Op::MemStore { ty: Ty::U8, p: bp, off: 0, v: ch });
     let zero = b.c(w, 0);
     let done = b.cmp(Cc::Eq, w, q, zero);
     b.term(Term::BrIf(done, (out, vec![i2]), (lp, vec![q, i2])));
     b.at(out);
-    let start = b.emit(Ty::Ptr, Op::PtrAdd { p: buf, off: ov[0] });
+    let start = b.emit(Ty::Ptr(0), Op::PtrAdd { p: buf, off: ov[0] });
     let twenty = b.c(Ty::Usize, cap);
     let len = b.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: twenty, b: ov[0] });
     b.put(start, len);
@@ -264,7 +264,7 @@ fn int_fn(t: Ty, fat: Ty) -> Func {
 /// `f32` / `f64` の表示: 512 バイトの枠 (`{}` は指数を使わず、非正規化数は 330 字ほど) へ書式化して (`FloatText`)、書いた分を出す。
 fn float_fn(t: Ty, fat: Ty) -> Func {
     let mut b = Fb::new_d(&[t], fat);
-    let buf = b.emit(Ty::Ptr, Op::FrameBytes { size: 512 });
+    let buf = b.emit(Ty::Ptr(0), Op::FrameBytes { size: 512 });
     let n = b.emit(Ty::Usize, Op::FloatText { bits: if t == Ty::F32 { 32 } else { 64 }, a: b.v, dst: buf });
     b.put(buf, n);
     b.finish(&key(&format!("{}.disp", t.name())))
@@ -272,10 +272,10 @@ fn float_fn(t: Ty, fat: Ty) -> Func {
 
 fn raw_fn(ty: Ty, fat: Ty, name: &str) -> Func {
     let mut b = Fb::new_d(&[ty], fat);
-    let (p, l) = if ty == Ty::Ptr {
-        (b.emit(Ty::Ptr, Op::MemLoad { p: b.v, off: 0 }), b.emit(Ty::Usize, Op::MemLoad { p: b.v, off: 8 }))
+    let (p, l) = if matches!(ty, Ty::Ptr(_)) {
+        (b.emit(Ty::Ptr(0), Op::MemLoad { p: b.v, off: 0 }), b.emit(Ty::Usize, Op::MemLoad { p: b.v, off: 8 }))
     } else {
-        (b.emit(Ty::Ptr, Op::Field { a: b.v, off: 0 }), b.emit(Ty::Usize, Op::Field { a: b.v, off: 8 }))
+        (b.emit(Ty::Ptr(0), Op::Field { a: b.v, off: 0 }), b.emit(Ty::Usize, Op::Field { a: b.v, off: 8 }))
     };
     b.put(p, l);
     b.finish(&key(name))
@@ -283,7 +283,7 @@ fn raw_fn(ty: Ty, fat: Ty, name: &str) -> Func {
 
 /// `ksn.fmt.append(h, ptr, len)`: 文字列 `h` (`{ptr, len, cap}`) の末尾へ `len` バイトを書く (足りなければ広げる)。
 pub(crate) fn append_fn(fat: Ty) -> Func {
-    let mut b = Fb::new(&[Ty::Ptr, Ty::Ptr, Ty::Usize], fat);
+    let mut b = Fb::new(&[Ty::Ptr(0), Ty::Ptr(0), Ty::Usize], fat);
     let (h, src, n) = (0 as VId, 1 as VId, 2 as VId);
     let len = b.emit(Ty::Usize, Op::MemLoad { p: h, off: 8 });
     let cap = b.emit(Ty::Usize, Op::MemLoad { p: h, off: 16 });
@@ -293,15 +293,15 @@ pub(crate) fn append_fn(fat: Ty) -> Func {
     let (cont, _) = b.block(&[]);
     b.br_if(full, grow, cont);
     b.at(grow);
-    let old = b.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
+    let old = b.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
     let newcap = b.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: need, b: need });
-    let np = b.emit(Ty::Ptr, Op::HeapRealloc { p: old, size: newcap });
-    b.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr, p: h, off: 0, v: np });
+    let np = b.emit(Ty::Ptr(0), Op::HeapRealloc { p: old, size: newcap });
+    b.emit(Ty::Unit, Op::MemStore { ty: Ty::Ptr(0), p: h, off: 0, v: np });
     b.emit(Ty::Unit, Op::MemStore { ty: Ty::Usize, p: h, off: 16, v: newcap });
     b.goto(cont, vec![]);
     b.at(cont);
-    let base = b.emit(Ty::Ptr, Op::MemLoad { p: h, off: 0 });
-    let dst = b.emit(Ty::Ptr, Op::PtrAdd { p: base, off: len });
+    let base = b.emit(Ty::Ptr(0), Op::MemLoad { p: h, off: 0 });
+    let dst = b.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off: len });
     let z = b.c(Ty::Usize, 0);
     let (lp, lv) = b.block(&[Ty::Usize]);
     let (body, _) = b.block(&[]);
@@ -311,9 +311,9 @@ pub(crate) fn append_fn(fat: Ty) -> Func {
     let done = b.cmp(Cc::Ge, Ty::Usize, lv[0], n);
     b.term(Term::BrIf(done, (end, vec![]), (body, vec![])));
     b.at(body);
-    let sp = b.emit(Ty::Ptr, Op::PtrAdd { p: src, off: lv[0] });
+    let sp = b.emit(Ty::Ptr(0), Op::PtrAdd { p: src, off: lv[0] });
     let byte = b.emit(Ty::U8, Op::MemLoad { p: sp, off: 0 });
-    let dp = b.emit(Ty::Ptr, Op::PtrAdd { p: dst, off: lv[0] });
+    let dp = b.emit(Ty::Ptr(0), Op::PtrAdd { p: dst, off: lv[0] });
     b.emit(Ty::Unit, Op::MemStore { ty: Ty::U8, p: dp, off: 0, v: byte });
     let one = b.c(Ty::Usize, 1);
     let i1 = b.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: lv[0], b: one });
@@ -352,9 +352,9 @@ fn bit(b: &mut Fb, op: BoolOp, x: VId, k: i128) -> VId {
 
 /// 16 進の 1 桁 (`d` は 0..16 の u32) を書く。表の中の 1 バイトを指して書くので、複写はしない。
 fn hex_digit(b: &mut Fb, d: VId) {
-    let table = b.emit(Ty::Ptr, Op::StaticBytes(b"0123456789abcdef".to_vec()));
+    let table = b.emit(Ty::Ptr(0), Op::StaticBytes(b"0123456789abcdef".to_vec()));
     let du = b.emit(Ty::Usize, Op::Conv { src: Ty::U32, a: d });
-    let p = b.emit(Ty::Ptr, Op::PtrAdd { p: table, off: du });
+    let p = b.emit(Ty::Ptr(0), Op::PtrAdd { p: table, off: du });
     let one = b.c(Ty::Usize, 1);
     b.put(p, one);
 }
@@ -391,7 +391,7 @@ fn scan_esc(b: &mut Fb, c: VId, esc: usize, not_esc: usize) {
     // Rust の `{:?}` が `\u{..}` に逃がす文字 (表示できない文字・結合文字など) は、昇順の範囲の表 (u32 の組) を先頭から探す。
     let tbytes = char_escape_table();
     let nranges = (tbytes.len() / 8) as i128;
-    let table = b.emit(Ty::Ptr, Op::StaticBytes(tbytes));
+    let table = b.emit(Ty::Ptr(0), Op::StaticBytes(tbytes));
     let (scan, sv) = b.block(&[Ty::Usize]);
     let zero = b.c(Ty::Usize, 0);
     b.goto(scan, vec![zero]);
@@ -403,7 +403,7 @@ fn scan_esc(b: &mut Fb, c: VId, esc: usize, not_esc: usize) {
     b.at(body);
     let eight = b.c(Ty::Usize, 8);
     let off = b.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: sv[0], b: eight });
-    let rp = b.emit(Ty::Ptr, Op::PtrAdd { p: table, off });
+    let rp = b.emit(Ty::Ptr(0), Op::PtrAdd { p: table, off });
     let rlo = b.emit(Ty::U32, Op::MemLoad { p: rp, off: 0 });
     let rhi = b.emit(Ty::U32, Op::MemLoad { p: rp, off: 4 });
     let below = b.cmp(Cc::Lt, Ty::U32, c, rlo);
@@ -447,7 +447,7 @@ fn put_uesc(b: &mut Fb, c: VId) {
 fn char_fn(fat: Ty) -> Func {
     let mut b = Fb::new_d(&[Ty::U32], fat);
     let c = b.v;
-    let buf = b.emit(Ty::Ptr, Op::FrameBytes { size: 16 });
+    let buf = b.emit(Ty::Ptr(0), Op::FrameBytes { size: 16 });
     b.s("'");
     let (close, _) = b.block(&[]);
     // 名前のある逃れ (`\'` `\\` `\n` `\r` `\t` `\0`)
@@ -525,7 +525,7 @@ fn char_fn(fat: Ty) -> Func {
 
 /// 文字の先頭を指す `p` から UTF-8 の 1 文字を読み、`\u{..}` に逃がす文字なら書いてそのバイト数を、そうでなければ 0 を返す (`str` の Debug 用)。
 fn esc_fn(fat: Ty) -> Func {
-    let mut b = Fb::new_d(&[Ty::Ptr], fat);
+    let mut b = Fb::new_d(&[Ty::Ptr(0)], fat);
     let p = b.v;
     let b0 = b.emit(Ty::U8, Op::MemLoad { p, off: 0 });
     let b0 = b.emit(Ty::U32, Op::Conv { src: Ty::U8, a: b0 });
@@ -584,7 +584,7 @@ fn shl(b: &mut Fb, c: VId, n: i128) -> VId {
 fn str_fn(fat: Ty, esc: &str) -> Func {
     let mut b = Fb::new_d(&[fat], fat);
     b.s("\"");
-    let ptr = b.emit(Ty::Ptr, Op::Field { a: b.v, off: 0 });
+    let ptr = b.emit(Ty::Ptr(0), Op::Field { a: b.v, off: 0 });
     let len = b.emit(Ty::Usize, Op::Field { a: b.v, off: 8 });
     let (lp, lv) = b.block(&[Ty::Usize, Ty::Usize]);
     let (body, bv) = b.block(&[Ty::Usize, Ty::Usize]);
@@ -599,7 +599,7 @@ fn str_fn(fat: Ty, esc: &str) -> Func {
     let done = b.cmp(Cc::Ge, Ty::Usize, lv[0], len);
     b.term(Term::BrIf(done, (end, vec![lv[1]]), (body, vec![lv[0], lv[1]])));
     b.at(body);
-    let bp = b.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: bv[0] });
+    let bp = b.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off: bv[0] });
     let ch = b.emit(Ty::U8, Op::MemLoad { p: bp, off: 0 });
     // 名前のある逃れ (`\` `"` `\n` `\t` `\r` `\0`)
     let names: [(i128, &str); 6] = [(0x5c, "\\\\"), (0x22, "\\\""), (0x0a, "\\n"), (0x09, "\\t"), (0x0d, "\\r"), (0x00, "\\0")];
@@ -615,7 +615,7 @@ fn str_fn(fat: Ty, esc: &str) -> Func {
     b.term(Term::BrIf(special.expect("条件"), (spec, vec![bv[0], bv[1], ch]), (chk, vec![bv[0], bv[1], ch])));
     b.at(spec);
     // 区間 [st, i) を書き、逃れを書いて、次の位置から区間を始め直す
-    let rp = b.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: sv[1] });
+    let rp = b.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off: sv[1] });
     let rl = b.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: sv[0], b: sv[1] });
     b.put(rp, rl);
     let (after, _) = b.block(&[]);
@@ -651,10 +651,10 @@ fn str_fn(fat: Ty, esc: &str) -> Func {
     let c123 = b.emit(Ty::Bool, Op::Bool(BoolOp::Or, c12, c3));
     b.term(Term::BrIf(c123, (cand, vec![kv[0], kv[1]]), (next, vec![kv[0], kv[1]])));
     b.at(cand);
-    let rp = b.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: cv[1] });
+    let rp = b.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off: cv[1] });
     let rl = b.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: cv[0], b: cv[1] });
     b.put(rp, rl);
-    let cp = b.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: cv[0] });
+    let cp = b.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off: cv[0] });
     let args = b.sargs(vec![cp]);
     let n = b.emit(Ty::Usize, Op::Call { callee: esc.to_string(), args });
     let zero = b.c(Ty::Usize, 0);
@@ -675,7 +675,7 @@ fn str_fn(fat: Ty, esc: &str) -> Func {
     let i2 = b.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: nv[0], b: one });
     b.goto(lp, vec![i2, nv[1]]);
     b.at(end);
-    let rp = b.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: ev[0] });
+    let rp = b.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off: ev[0] });
     let rl = b.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: len, b: ev[0] });
     b.put(rp, rl);
     b.s("\"");
@@ -740,7 +740,7 @@ impl<'a> Gen<'a> {
             // `f32` / `f64` の Display は Debug と同じ文字列 (`py_float` / `py_float32`)。
             (Src::Prim(_), t) if t.is_float() => Ok(self.scalar(&format!("{}.disp", t.name()), || float_fn(t, fat))),
             (_, t) if is_str(src, t, fat) => Ok(self.scalar("str.raw", || raw_fn(fat, fat, "str.raw"))),
-            (Src::Named(name, _, _), t) if name == "alloc.string.String" && (matches!(t, Ty::Agg(_)) || t == Ty::Ptr) => {
+            (Src::Named(name, _, _), t) if name == "alloc.string.String" && (matches!(t, Ty::Agg(_)) || matches!(t, Ty::Ptr(_))) => {
                 Ok(self.scalar("string.raw", || raw_fn(t, fat, "string.raw")))
             }
             (Src::Ref(_, inner, _), t) => self.need_display(inner, t, file),
@@ -757,7 +757,7 @@ impl<'a> Gen<'a> {
         if self.sink {
             callees.insert(APPEND.to_string());
             if self.done.insert(APPEND.to_string()) {
-                let fat = self.fat().unwrap_or(Ty::Ptr);
+                let fat = self.fat().unwrap_or(Ty::Ptr(0));
                 self.out.push((append_fn(fat), BTreeSet::new()));
             }
         }
@@ -812,14 +812,14 @@ impl<'a> Gen<'a> {
             // `f32` / `f64` の Debug は Display と同じ文字列。
             (Src::Prim(_), t) if t.is_float() => Ok(self.scalar(&format!("{}.disp", t.name()), || float_fn(t, fat))),
             (_, t) if is_str(src, t, fat) => Ok(self.str_key(fat)),
-            (Src::Named(name, _, _), t) if name == "alloc.string.String" && (matches!(t, Ty::Agg(_)) || (self.sink && t == Ty::Ptr)) => Ok(self.string_debug(t, fat)),
+            (Src::Named(name, _, _), t) if name == "alloc.string.String" && (matches!(t, Ty::Agg(_)) || (self.sink && matches!(t, Ty::Ptr(_)))) => Ok(self.string_debug(t, fat)),
             // `Vec<T>` (T は `need` が表示できる型なら何でも): 先頭の {ptr, len} を `&[T]` の表示 (`[a, b]`) へ渡す。
-            (Src::Named(name, args, _), t) if name == "alloc.vec.Vec" && !args.is_empty() && (matches!(t, Ty::Agg(_)) || (self.sink && t == Ty::Ptr)) => {
+            (Src::Named(name, args, _), t) if name == "alloc.vec.Vec" && !args.is_empty() && (matches!(t, Ty::Agg(_)) || (self.sink && matches!(t, Ty::Ptr(_)))) => {
                 self.vec_debug(&args[0], t, fat, file)
             }
             (Src::Named(name, args, _), Ty::Agg(i)) if args.is_empty() || self.aggs.borrow().generic_args.get(&i).is_some_and(|(fq, _)| fq == name) => self.agg(name, i, file),
             (_, t) if two_arms(src, t).is_some() => self.two(src, t, file, false),
-            (Src::Slice(e) | Src::Array(e, _), t) if t == fat => self.slice_debug(e, file),
+            (Src::Slice(e) | Src::Array(e, _), t) if self.aggs.borrow().is_fat(t) => self.slice_debug(e, file),
             (Src::Tuple(es), Ty::Agg(i)) => self.tuple(es, i, file),
             (Src::Ref(_, inner, _), t) => self.need(inner, t, file),
             (other, t) => Err(format!("型 {} ({}) の Debug 表示は未対応", show(other), t.name())),
@@ -843,17 +843,17 @@ impl<'a> Gen<'a> {
             }
             (_, t) if is_str(src, t, fat) || is_bytes(src, t, fat) => Ok(self.str_eq(fat, fat, "str")),
             // `&[T]` / `&[T; N]` (T は 64 ビット以下の整数・bool・char): 長さと要素ごとの比較。
-            (Src::Ref(_, inner, _), t) if t == fat && matches!(&**inner, Src::Slice(_) | Src::Array(_, _)) => {
+            (Src::Ref(_, inner, _), t) if self.aggs.borrow().is_fat(t) && matches!(&**inner, Src::Slice(_) | Src::Array(_, _)) => {
                 let (Src::Slice(e) | Src::Array(e, _)) = &**inner else { unreachable!() };
                 match super::conv(e).filter(|x| (x.is_int() && x.bits() <= 64) || *x == Ty::Bool || x.is_float()) {
-                    Some(et) => Ok(self.slice_eq_elem(fat, fat, &format!("slice.{}", et.name()), et)),
+                    Some(et) => Ok(self.slice_eq_elem(fat, t, &format!("slice.{}", et.name()), et)),
                     None => Err(format!("要素の型 {} の比較は未対応", show(e))),
                 }
             }
             // `String` の等しさ: 値は {ptr, len, cap} の `vec`。先頭の {ptr, len} だけを `&str` と同じ規則で比べる (設計_KIR.md 23 章)。
             (Src::Named(name, _, _), t) if name == "alloc.string.String" && matches!(t, Ty::Agg(_)) => Ok(self.str_eq(fat, t, "string")),
             // 局所変数の `String` はヘッダの参照 (`ptr`) で渡る。
-            (Src::Named(name, _, _), Ty::Ptr) if name == "alloc.string.String" => Ok(self.str_eq(fat, Ty::Ptr, "string.ptr")),
+            (Src::Named(name, _, _), Ty::Ptr(_)) if name == "alloc.string.String" => Ok(self.str_eq(fat, Ty::Ptr(0), "string.ptr")),
             (Src::Named(name, args, _), Ty::Agg(i)) => {
                 // 型引数付きの集成体 (`alloc.arena.Handle<T>` など) は具体化した名前を鍵にする (欄は総称のままなので、欄がスカラー以外なら下で理由付きで落ちる)。
                 if !args.is_empty() {
@@ -944,8 +944,8 @@ impl<'a> Gen<'a> {
         }
         let mut b = Fb::new(&[ty, ty], fat);
         let (a, w) = (b.v, b.w);
-        let (pa, la) = (b.emit(Ty::Ptr, Op::Field { a, off: 0 }), b.emit(Ty::Usize, Op::Field { a, off: 8 }));
-        let (pb, lb) = (b.emit(Ty::Ptr, Op::Field { a: w, off: 0 }), b.emit(Ty::Usize, Op::Field { a: w, off: 8 }));
+        let (pa, la) = (b.emit(Ty::Ptr(0), Op::Field { a, off: 0 }), b.emit(Ty::Usize, Op::Field { a, off: 8 }));
+        let (pb, lb) = (b.emit(Ty::Ptr(0), Op::Field { a: w, off: 0 }), b.emit(Ty::Usize, Op::Field { a: w, off: 8 }));
         let r = b.emit(Ty::Usize, Op::Call { callee: super::strord::CMP.to_string(), args: vec![pa, la, pb, lb] });
         b.term(Term::Ret(r));
         let f = b.build(&k, Ty::Usize, false);
@@ -1010,10 +1010,10 @@ impl<'a> Gen<'a> {
         let sz = crate::kir::size_of(&self.aggs.borrow().defs, Ty::Agg(i));
         let mut refs = vec![];
         for v in [b.v, b.w] {
-            let p = b.emit(Ty::Ptr, Op::FrameBytes { size: sz as u32 });
-            let m = b.emit(Ty::Ref(true, crate::kir::Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr, a: p });
+            let p = b.emit(Ty::Ptr(0), Op::FrameBytes { size: sz as u32 });
+            let m = b.emit(Ty::Ref(true, crate::kir::Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr(0), a: p });
             b.emit(Ty::Unit, Op::Store { ptr: m, val: v });
-            refs.push(b.emit(Ty::Ref(false, crate::kir::Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr, a: p }));
+            refs.push(b.emit(Ty::Ref(false, crate::kir::Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr(0), a: p }));
         }
         b.emit(ret, Op::Call { callee: fname.to_string(), args: refs })
     }
@@ -1181,8 +1181,9 @@ impl<'a> Gen<'a> {
             return Ok(k);
         }
         let ek = self.need(e, et, file)?;
-        let mut b = Fb::new_d(&[fat], fat);
-        let ptr = b.emit(Ty::Ptr, Op::Field { a: b.v, off: 0 });
+        let fat_e = self.aggs.borrow_mut().fat_of(Some(et));
+        let mut b = Fb::new_d(&[fat_e], fat);
+        let ptr = b.emit(Ty::Ptr(0), Op::Field { a: b.v, off: 0 });
         let len = b.emit(Ty::Usize, Op::Field { a: b.v, off: 8 });
         b.s("[");
         let z = b.c(Ty::Usize, 0);
@@ -1205,7 +1206,7 @@ impl<'a> Gen<'a> {
         b.at(elem);
         let sz = b.c(Ty::Usize, size as i128);
         let off = b.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: lv[0], b: sz });
-        let p = b.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off });
+        let p = b.emit(Ty::Ptr(0), Op::PtrAdd { p: ptr, off });
         let x = b.emit(et, Op::MemLoad { p, off: 0 });
         let a = b.sargs(vec![x]);
         b.emit(Ty::Unit, Op::Call { callee: ek.clone(), args: a });
@@ -1229,13 +1230,15 @@ impl<'a> Gen<'a> {
         if !self.done.insert(k.clone()) {
             return Ok(k);
         }
+        let et = self.aggs.borrow_mut().lower_ty(self.p, file, e).map_err(|w| format!("要素の型 {} の Debug 表示は未対応 ({})", show(e), w))?;
+        let fat_e = self.aggs.borrow_mut().fat_of(Some(et));
         let mut b = Fb::new_d(&[ty], fat);
-        let (p, l) = if ty == Ty::Ptr {
-            (b.emit(Ty::Ptr, Op::MemLoad { p: b.v, off: 0 }), b.emit(Ty::Usize, Op::MemLoad { p: b.v, off: 8 }))
+        let (p, l) = if matches!(ty, Ty::Ptr(_)) {
+            (b.emit(Ty::Ptr(0), Op::MemLoad { p: b.v, off: 0 }), b.emit(Ty::Usize, Op::MemLoad { p: b.v, off: 8 }))
         } else {
-            (b.emit(Ty::Ptr, Op::Field { a: b.v, off: 0 }), b.emit(Ty::Usize, Op::Field { a: b.v, off: 8 }))
+            (b.emit(Ty::Ptr(0), Op::Field { a: b.v, off: 0 }), b.emit(Ty::Usize, Op::Field { a: b.v, off: 8 }))
         };
-        let s = b.emit(fat, Op::Make { variant: None, fields: vec![p, l] });
+        let s = b.emit(fat_e, Op::Make { variant: None, fields: vec![p, l] });
         let a = b.sargs(vec![s]);
         b.emit(Ty::Unit, Op::Call { callee: sk.clone(), args: a });
         let f = b.finish(&k);
@@ -1251,10 +1254,10 @@ impl<'a> Gen<'a> {
         }
         let sk = self.str_key(fat);
         let mut b = Fb::new_d(&[ty], fat);
-        let (p, l) = if ty == Ty::Ptr {
-            (b.emit(Ty::Ptr, Op::MemLoad { p: b.v, off: 0 }), b.emit(Ty::Usize, Op::MemLoad { p: b.v, off: 8 }))
+        let (p, l) = if matches!(ty, Ty::Ptr(_)) {
+            (b.emit(Ty::Ptr(0), Op::MemLoad { p: b.v, off: 0 }), b.emit(Ty::Usize, Op::MemLoad { p: b.v, off: 8 }))
         } else {
-            (b.emit(Ty::Ptr, Op::Field { a: b.v, off: 0 }), b.emit(Ty::Usize, Op::Field { a: b.v, off: 8 }))
+            (b.emit(Ty::Ptr(0), Op::Field { a: b.v, off: 0 }), b.emit(Ty::Usize, Op::Field { a: b.v, off: 8 }))
         };
         let s = b.emit(fat, Op::Make { variant: None, fields: vec![p, l] });
         let a = b.sargs(vec![s]);
@@ -1278,17 +1281,17 @@ impl<'a> Gen<'a> {
         let mut b = Fb::new(&[ty, ty], fat);
         let (a, w) = (b.v, b.w);
         let (fail, _) = b.block(&[]);
-        let (pa, pb, la, lb) = if ty == Ty::Ptr {
+        let (pa, pb, la, lb) = if matches!(ty, Ty::Ptr(_)) {
             (
-                b.emit(Ty::Ptr, Op::MemLoad { p: a, off: 0 }),
-                b.emit(Ty::Ptr, Op::MemLoad { p: w, off: 0 }),
+                b.emit(Ty::Ptr(0), Op::MemLoad { p: a, off: 0 }),
+                b.emit(Ty::Ptr(0), Op::MemLoad { p: w, off: 0 }),
                 b.emit(Ty::Usize, Op::MemLoad { p: a, off: 8 }),
                 b.emit(Ty::Usize, Op::MemLoad { p: w, off: 8 }),
             )
         } else {
             (
-                b.emit(Ty::Ptr, Op::Field { a, off: 0 }),
-                b.emit(Ty::Ptr, Op::Field { a: w, off: 0 }),
+                b.emit(Ty::Ptr(0), Op::Field { a, off: 0 }),
+                b.emit(Ty::Ptr(0), Op::Field { a: w, off: 0 }),
                 b.emit(Ty::Usize, Op::Field { a, off: 8 }),
                 b.emit(Ty::Usize, Op::Field { a: w, off: 8 }),
             )
@@ -1314,8 +1317,8 @@ impl<'a> Gen<'a> {
             let kk = b.c(Ty::Usize, sz as i128);
             b.emit(Ty::Usize, Op::Arith { op: Aop::Mul, mode: Mode::Wrap, a: lv[0], b: kk })
         };
-        let qa = b.emit(Ty::Ptr, Op::PtrAdd { p: pa, off });
-        let qb = b.emit(Ty::Ptr, Op::PtrAdd { p: pb, off });
+        let qa = b.emit(Ty::Ptr(0), Op::PtrAdd { p: pa, off });
+        let qb = b.emit(Ty::Ptr(0), Op::PtrAdd { p: pb, off });
         let ca = b.emit(et, Op::MemLoad { p: qa, off: 0 });
         let cb = b.emit(et, Op::MemLoad { p: qb, off: 0 });
         let eq = b.cmp(Cc::Eq, et, ca, cb);

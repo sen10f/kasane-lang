@@ -5,7 +5,7 @@
 //!   組み込みの `Option<P>` / `Result<T, E>` (ペイロードはスカラー・unit・集成体・入れ子の Option / Result。設計_KIR.md 11 章)、
 //!   生のアドレス `ptr` (ヒープ・フレーム・静的領域)、集成体 (`Module::aggs`)。
 //!   値は全部 `i128` の 1 語で持つ。`u128` はビットパターン、浮動小数は IEEE のビット列 (`f32` は下位 32 ビット)。
-//! - テキスト形式は `kir 1` (設計_KIR.md 7 章 18: 版が違えば読み込みを拒否する)。
+//! - テキスト形式は `kir 2` (設計_KIR.md 7 章 18: 版が違えば読み込みを拒否する。2 = 型つきの `ptr#k` と区域の表 `area#k`)。
 //!   `print_module` の出力を `parse_module` で読み直すと、同じ構造になり、もう一度 `print_module` すると同じ文字列になる。
 //! - `verify_module` は SSA の一意性、型、ブロック引数の個数、効果 (trap の有無、`uses`、`panics`) と、使う値の定義がその使いを支配すること (`kverify::dom`) を検査する。
 
@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 /// テキスト形式の版の行 (7 章 18)。
-pub const VERSION_LINE: &str = "kir 1";
+pub const VERSION_LINE: &str = "kir 2";
 
 /// 値番号 (関数の中で一意の SSA 名。テキストでは `%n`)。
 pub type VId = u32;
@@ -27,6 +27,8 @@ impl PartialEq for Ty {
     fn eq(&self, o: &Ty) -> bool {
         match (*self, *o) {
             (Ty::FnPtr(_), Ty::FnPtr(_)) => true,
+            // 区域の番号は型の一部 (型つきの Ptr。段 5)。`ptr` (0) と `ptr#k` は別の型で、流れは `flows_to` で照らす。
+            (Ty::Ptr(a), Ty::Ptr(b)) => a == b,
             (Ty::Ref(m, p), Ty::Ref(n, q)) => m == n && p == q,
             (Ty::Opt(p), Ty::Opt(q)) => p.like(q),
             (Ty::Res(a, b), Ty::Res(c, d)) => a.like(c) && b.like(d),
@@ -68,8 +70,10 @@ pub enum Ty {
     F64,
     Bool,
     Unit,
-    /// 生のアドレス (ヒープ・フレーム・静的領域の先頭)。`ptr` と書く。算術と比較はしない (値は 0 が null)。
-    Ptr,
+    /// 生のアドレス (ヒープ・フレーム・静的領域の先頭)。算術と比較はしない (値は 0 が null)。
+    /// 中身は区域の番号 (`Module::areas` の `k - 1` 行を引く。信頼の変換 2.1 の 1)。0 は型なし (`ptr`)、1 以上は指す先の配置が分かる (`ptr#k`)。
+    /// 型なしの `ptr` を読み書きする命令は公理・全権の印の関数・下ろしの補助だけに置ける (`verify_module`)。
+    Ptr(u32),
     /// 参照 `ref<T>` (false) / `mutref<T>` (true)。値はアドレス (参照実行器ではセルの番号)。
     /// 指す先はスカラー (整数と bool) だけ。`Ty` は `Copy` を保つため、中身は `Ty` ではなく `Pointee` にする。
     Ref(bool, Pointee),
@@ -131,7 +135,7 @@ impl Pointee {
             Pointee::F32 => Ty::F32,
             Pointee::F64 => Ty::F64,
             Pointee::Bool => Ty::Bool,
-            Pointee::Ptr => Ty::Ptr,
+            Pointee::Ptr => Ty::Ptr(0),
             Pointee::Agg(i) => Ty::Agg(i),
             Pointee::Opt(p) => Ty::Opt(p),
             Pointee::FnPtr(i) => Ty::FnPtr(i),
@@ -156,7 +160,7 @@ impl Pointee {
             Ty::F32 => Pointee::F32,
             Ty::F64 => Pointee::F64,
             Ty::Bool => Pointee::Bool,
-            Ty::Ptr => Pointee::Ptr,
+            Ty::Ptr(_) => Pointee::Ptr,
             Ty::Agg(i) => Pointee::Agg(i),
             Ty::Opt(p) => Pointee::Opt(p),
             Ty::FnPtr(i) => Pointee::FnPtr(i),
@@ -231,7 +235,7 @@ const ALL_TYS: [Ty; 17] = [
     Ty::F64,
     Ty::Bool,
     Ty::Unit,
-    Ty::Ptr,
+    Ty::Ptr(0),
 ];
 
 /// Option / Result の値の中で、タグを置く bit (Option は 1 = Some、Result は 1 = Err)。
@@ -266,7 +270,7 @@ impl Pay {
             Pay::F32 => Ty::F32,
             Pay::F64 => Ty::F64,
             Pay::Bool => Ty::Bool,
-            Pay::Ptr => Ty::Ptr,
+            Pay::Ptr => Ty::Ptr(0),
             Pay::Unit => Ty::Unit,
             Pay::Agg(i) => Ty::Agg(i),
             Pay::Opt(x) => Ty::Opt(*x),
@@ -291,7 +295,7 @@ impl Pay {
             Ty::F32 => Pay::F32,
             Ty::F64 => Pay::F64,
             Ty::Bool => Pay::Bool,
-            Ty::Ptr => Pay::Ptr,
+            Ty::Ptr(_) => Pay::Ptr,
             Ty::Unit => Pay::Unit,
             Ty::Agg(i) => Pay::Agg(i),
             Ty::Opt(p) => Pay::Opt(intern(p)),
@@ -374,7 +378,8 @@ impl Ty {
             Ty::F64 => "f64".into(),
             Ty::Bool => "bool".into(),
             Ty::Unit => "unit".into(),
-            Ty::Ptr => "ptr".into(),
+            Ty::Ptr(0) => "ptr".into(),
+            Ty::Ptr(k) => format!("ptr#{}", k),
             Ty::Ref(m, p) => format!("{}<{}>", if m { "mutref" } else { "ref" }, p.ty().name()),
             // 区切りは `,` だけ (空白を含めない)。テキスト形式の 1 語を保つため。
             Ty::Opt(p) => format!("Option<{}>", p.ty().name()),
@@ -384,9 +389,15 @@ impl Ty {
         }
     }
 
+    /// 値 (型 `self`) を、型 `to` の置き場 (引数・欄・ブロック引数・戻り値・記憶) へ入れてよいか。同じ型か、型つきの `ptr#k` を型なしの `ptr` へ忘れる向きだけ。
+    /// 型なしの `ptr` から型つきへは作れない (作るのは公理・全権の印の関数だけ。区域を偽れない)。
+    pub fn flows_to(self, to: Ty) -> bool {
+        self == to || matches!((self, to), (Ty::Ptr(_), Ty::Ptr(0)))
+    }
+
     /// 番地の語 (`ptr` と関数値)。表現・大きさ・比較の扱いが同じ。
     pub fn is_ptr(self) -> bool {
-        matches!(self, Ty::Ptr | Ty::FnPtr(_))
+        matches!(self, Ty::Ptr(_) | Ty::FnPtr(_))
     }
 
     /// 集成体の添字を `f` で写した型 (`Ty::Agg` と、`Option` / `Result` の中の型)。
@@ -404,6 +415,9 @@ impl Ty {
     pub fn parse(s: &str) -> Option<Ty> {
         if let Some(n) = s.strip_prefix("agg#") {
             return n.parse::<u32>().ok().map(Ty::Agg);
+        }
+        if let Some(n) = s.strip_prefix("ptr#") {
+            return n.parse::<u32>().ok().filter(|k| *k > 0).map(Ty::Ptr);
         }
         if let Some(n) = s.strip_prefix("fn#") {
             return n.parse::<u32>().ok().map(Ty::FnPtr);
@@ -433,7 +447,7 @@ impl Ty {
 
     /// 整数型 (`i8`..`usize`、`i128` / `u128` を含む)。`bool` / `unit` / 浮動小数 / `Option` / `Result` / 参照は含まない。
     pub fn is_int(self) -> bool {
-        !matches!(self, Ty::Bool | Ty::Unit | Ty::Ptr | Ty::FnPtr(_) | Ty::F32 | Ty::F64 | Ty::Ref(..) | Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_))
+        !matches!(self, Ty::Bool | Ty::Unit | Ty::Ptr(_) | Ty::FnPtr(_) | Ty::F32 | Ty::F64 | Ty::Ref(..) | Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_))
     }
 
     pub fn is_float(self) -> bool {
@@ -1281,6 +1295,8 @@ pub struct Func {
     pub link: Option<String>,
     /// 出どころ (`Origin`)。
     pub origin: Origin,
+    /// 全権の印の関数 (`unsafe` のブロックを持つ利用者の関数。信頼の変換 2.2・3.1)。型なしの Ptr の命令を置いてよい。文面は `power=full`。
+    pub full_power: bool,
     /// ブロック 0 が入口。その引数が関数の引数。
     pub blocks: Vec<Block>,
 }
@@ -1343,6 +1359,22 @@ pub struct Variant {
     pub fields: Vec<Field>,
 }
 
+/// 区域: 型つきの `ptr#k` が指す先の配置 (`Module::areas`)。検算器は MemLoad・MemStore・PtrAdd を、この表の行で型と範囲まで見る (`kverify::verify`)。
+/// 表の行が持つ型の中の `ptr#j` が、入れ子の区域 (例: 見出しの `ptr` 欄が指す要素の列) を引く。
+#[derive(Clone, Debug, PartialEq)]
+pub enum Area {
+    /// 固定の配置 `size` バイト (Vec・String・Buf の見出し {ptr, len, cap}、集成体の値の置き場)。(位置, 型) の欄だけを、その位置その型で読み書きできる。
+    Rec { size: u32, fields: Vec<(u32, Ty)> },
+    /// 要素 `elem` の列 (Buf の要素)。中の 1 つの番地は PtrAdd が `IndexCheck` の証拠つきで作る (結果は `One(elem)` の区域)。
+    /// この番地を読んだ入れ物 (見出しの記憶か `fat` の値) の、`len_off` バイト後ろの欄が要素の数 (usize)。範囲は Buf の長さの不変条件を前提に見る。
+    Elems { elem: Ty, len_off: u32 },
+    /// 型 `ty` の値 1 つ (位置 0 だけ、その型で読み書きできる)。
+    One(Ty),
+    /// 要素 `elem` が `n` 個 (n ≥ 1) 続く、大きさの分かる置き場 (局所の固定長配列の枠)。入れ物の長さの欄は無く、中の 1 つの番地は PtrAdd が
+    /// 定数の位置か `添字 < n` の事実で作る (結果は `One(elem)`)。この区域の番地は、要素 n 個分の大きさのある領域 (`frame.bytes` など) の先頭にだけ置ける。
+    Fixed { elem: Ty, n: u32 },
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Module {
     /// 鍵の順 (UTF-8 順) に並べる。
@@ -1359,6 +1391,8 @@ pub struct Module {
     pub gen: Vec<String>,
     /// 関数値の効果つきの署名の表 (`Ty::FnPtr` の添字。信頼の変換 2.2 の 3)。同じ署名は 1 つにまとめる。文面では `sig#<添字>` の行。
     pub sigs: Vec<FnSig>,
+    /// 区域の表 (`Ty::Ptr(k)` の `k - 1` 行。信頼の変換 2.1 の 1)。文面では `area#<k>` の行 (k は 1 から)。`Ty::Ptr(0)` (型なし) の行は無い。
+    pub areas: Vec<Area>,
     /// 総称の pub の関数の宣言 (効果変数つきの署名。本体は持たない。信頼の変換 2.2 の 7、段 2a の EF12)。FQN の順。
     /// 文面では `decl` の行と、その下にインスタンスごとの `inst` の行。
     pub decls: Vec<Decl>,
@@ -1657,6 +1691,7 @@ impl Module {
             heap: self.heap,
             gen: self.gen.iter().filter(|k| seen.contains(*k)).cloned().collect(),
             sigs: self.sigs.clone(),
+            areas: self.areas.clone(),
             scope: self.scope.clone(),
             contracts: self.contracts.iter().filter(|c| seen.contains(&c.key)).cloned().collect(),
             trust: self.trust.clone(),
@@ -1685,7 +1720,7 @@ impl Module {
                 let uses: Vec<String> = uses.into_iter().collect();
                 let note = Inst { dst: 0, ty: Ty::Unit, op: Op::EffNote { uses: uses.clone(), may } };
                 let blocks = vec![Block { params: vec![], insts: vec![note], term: Term::Ret(0) }];
-                let f = Func { fqn: "ksn.notes".into(), key: "ksn.notes".into(), uses, may_panic: may, stack: None, ret: Ty::Unit, link: None, origin: Origin::Rt, blocks };
+                let f = Func { fqn: "ksn.notes".into(), key: "ksn.notes".into(), uses, may_panic: may, stack: None, ret: Ty::Unit, link: None, origin: Origin::Rt, full_power: false, blocks };
                 let at = m.funcs.partition_point(|g| g.key < f.key);
                 m.funcs.insert(at, f);
             }
@@ -1703,7 +1738,7 @@ pub fn size_of(aggs: &[AggDef], t: Ty) -> u32 {
         Ty::I32 | Ty::U32 | Ty::F32 => 4,
         Ty::I64 | Ty::U64 | Ty::F64 => 8,
         // `usize` / `isize` / 生ポインタ / 参照はターゲットのポインタの幅 (既定 64 ビット、wasm32 は 32 ビット)。
-        Ty::Isize | Ty::Usize | Ty::Ptr | Ty::FnPtr(_) => crate::ptrwidth::bits() / 8,
+        Ty::Isize | Ty::Usize | Ty::Ptr(_) | Ty::FnPtr(_) => crate::ptrwidth::bits() / 8,
         Ty::I128 | Ty::U128 => 16,
         Ty::Unit => 0,
         // 参照は集成体のフィールドに来ない (`field_ty` が拒否する)。値の幅だけ与える。
@@ -1788,6 +1823,12 @@ pub fn prune_aggs(m: &mut Module) {
             }
         }
     }
+    // 区域の行が持つ型の集成体も使われている (区域の行は残す。使われない行の整理はしない)。
+    for a in &m.areas {
+        for t in area_tys(a) {
+            mark(t, &mut used, &mut todo);
+        }
+    }
     while let Some(i) = todo.pop() {
         let fields: Vec<Ty> = match &m.aggs[i as usize].kind {
             AggKind::Struct(fs) | AggKind::Tuple(fs) => fs.iter().map(|f| f.ty).collect(),
@@ -1818,6 +1859,12 @@ pub fn prune_aggs(m: &mut Module) {
             AggKind::Enum(vs) => vs.iter_mut().for_each(|v| v.fields.iter_mut().for_each(|f| f.ty = remap(f.ty))),
         }
         m.aggs.push(d);
+    }
+    for a in &mut m.areas {
+        match a {
+            Area::Rec { fields, .. } => fields.iter_mut().for_each(|f| f.1 = remap(f.1)),
+            Area::Elems { elem: t, .. } | Area::One(t) | Area::Fixed { elem: t, .. } => *t = remap(*t),
+        }
     }
     for f in &mut m.funcs {
         f.ret = remap(f.ret);
@@ -2103,7 +2150,7 @@ fn unescape_word(v: &str) -> Option<String> {
     String::from_utf8(o).ok()
 }
 
-/// 1 関数を `kir 1` の本文として出す (版の行は付けない)。
+/// 1 関数を `kir 2` の本文として出す (版の行は付けない)。
 pub fn print_func(f: &Func) -> String {
     let mut s = String::new();
     let uses = f.uses.join(",");
@@ -2128,6 +2175,9 @@ pub fn print_func(f: &Func) -> String {
     } {
         s.insert_str(s.len() - 1, &format!(" origin={}", o));
     }
+    if f.full_power {
+        s.insert_str(s.len() - 1, " power=full");
+    }
     for (bi, b) in f.blocks.iter().enumerate() {
         let ps: Vec<String> = b.params.iter().map(|(v, t)| format!("%{}: {}", v, fmt_ty(*t))).collect();
         s.push_str(&format!("  b{}({}):\n", bi, ps.join(", ")));
@@ -2142,6 +2192,55 @@ pub fn print_func(f: &Func) -> String {
     }
     s.push_str(&format!("end {}\n", f.fqn));
     s
+}
+
+/// 区域の行が持つ型。
+pub fn area_tys(a: &Area) -> Vec<Ty> {
+    match a {
+        Area::Rec { fields, .. } => fields.iter().map(|f| f.1).collect(),
+        Area::Elems { elem: t, .. } | Area::One(t) | Area::Fixed { elem: t, .. } => vec![*t],
+    }
+}
+
+fn fmt_area(k: usize, a: &Area) -> String {
+    match a {
+        Area::Rec { size, fields } => {
+            let fs: Vec<String> = fields.iter().map(|(o, t)| format!("{}:{}", o, t.name())).collect();
+            format!("area#{} rec {} {}", k, size, fs.join(","))
+        }
+        Area::Elems { elem, len_off } => format!("area#{} elems {} {}", k, elem.name(), len_off),
+        Area::One(t) => format!("area#{} one {}", k, t.name()),
+        Area::Fixed { elem, n } => format!("area#{} fixed {} {}", k, elem.name(), n),
+    }
+}
+
+fn parse_area(n: usize, l: &str, k: usize) -> Result<Area, String> {
+    let bad = || perr(n, format!("区域の行が area#{} rec <大きさ> <位置>:<型>,.. / elems <型> / one <型> / fixed <型> <個数> の形でない", k));
+    let r = l.strip_prefix(&format!("area#{} ", k)).ok_or_else(bad)?;
+    let (kind, rest) = r.split_once(' ').ok_or_else(bad)?;
+    let ty = |s: &str| Ty::parse(s).ok_or_else(bad);
+    match kind {
+        "elems" => {
+            let (t, lo) = rest.split_once(' ').ok_or_else(bad)?;
+            Ok(Area::Elems { elem: ty(t)?, len_off: lo.parse::<u32>().map_err(|_| bad())? })
+        }
+        "one" => Ok(Area::One(ty(rest)?)),
+        "fixed" => {
+            let (t, n) = rest.split_once(' ').ok_or_else(bad)?;
+            Ok(Area::Fixed { elem: ty(t)?, n: n.parse::<u32>().map_err(|_| bad())? })
+        }
+        "rec" => {
+            let (size, fs) = rest.split_once(' ').ok_or_else(bad)?;
+            let size = size.parse::<u32>().map_err(|_| bad())?;
+            let mut fields = vec![];
+            for f in fs.split(',').filter(|x| !x.is_empty()) {
+                let (o, t) = f.split_once(':').ok_or_else(bad)?;
+                fields.push((o.parse::<u32>().map_err(|_| bad())?, ty(t)?));
+            }
+            Ok(Area::Rec { size, fields })
+        }
+        _ => Err(bad()),
+    }
 }
 
 /// モジュール全体を出す。先頭に版の行、関数ごとに空行を挟む。
@@ -2184,6 +2283,10 @@ pub fn print_module(m: &Module) -> String {
     }
     for (i, g) in m.sigs.iter().enumerate() {
         s.push_str(&format!("sig#{} uses[{}] {}\n", i, g.uses.join(","), if g.may { "may" } else { "never" }));
+    }
+    for (i, a) in m.areas.iter().enumerate() {
+        s.push_str(&fmt_area(i + 1, a));
+        s.push('\n');
     }
     for d in &m.decls {
         let gs: Vec<String> = d.generics.iter().map(|(k, n)| format!("{} {}", k, n)).collect();
@@ -2420,7 +2523,7 @@ fn parse_rhs(rhs: &str, ty: Ty, line: usize) -> Result<Op, String> {
                 (Ty::Bool, "true") => 1,
                 (Ty::Bool, "false") => 0,
                 (Ty::Unit, "()") => 0,
-                (Ty::Ptr, x) => x.parse::<i128>().map_err(|_| perr(line, format!("ポインタの定数 {} が不正", x)))?,
+                (Ty::Ptr(_), x) => x.parse::<i128>().map_err(|_| perr(line, format!("ポインタの定数 {} が不正", x)))?,
                 (Ty::U128, x) => x.parse::<u128>().map_err(|_| perr(line, format!("整数 {} が不正", x)))? as i128,
                 (Ty::Opt(_), "none") => 0,
                 (t, x) if t.is_int() => x.parse::<i128>().map_err(|_| perr(line, format!("整数 {} が不正", x)))?,
@@ -2546,11 +2649,11 @@ fn parse_rhs(rhs: &str, ty: Ty, line: usize) -> Result<Op, String> {
         ("own", ["init"]) if ty == Ty::Unit => Ok(Op::Own { a: operands(1)?[0], kind: OwnKind::Init }),
         ("own", ["part"]) if ty == Ty::Unit => Ok(Op::Own { a: operands(1)?[0], kind: OwnKind::Part }),
         ("own", ["use"]) if ty == Ty::Unit => Ok(Op::Own { a: operands(1)?[0], kind: OwnKind::Use }),
-        ("frame", ["bytes"]) if ty == Ty::Ptr => {
+        ("frame", ["bytes"]) if matches!(ty, Ty::Ptr(_)) => {
             let n = rest.trim().parse::<u32>().map_err(|_| perr(line, format!("frame.bytes の大きさ {} が不正", rest)))?;
             Ok(Op::FrameBytes { size: n })
         }
-        ("global", ["bytes"]) if ty == Ty::Ptr => {
+        ("global", ["bytes"]) if matches!(ty, Ty::Ptr(_)) => {
             let mut it = rest.split_whitespace();
             let (Some(name), Some(n), None) = (it.next(), it.next(), it.next()) else {
                 return Err(perr(line, "global.bytes は名前と大きさを取る"));
@@ -2558,7 +2661,7 @@ fn parse_rhs(rhs: &str, ty: Ty, line: usize) -> Result<Op, String> {
             let size = n.parse::<u32>().map_err(|_| perr(line, format!("global.bytes の大きさ {} が不正", n)))?;
             Ok(Op::GlobalBytes { name: name.to_string(), size })
         }
-        ("static", ["bytes"]) if ty == Ty::Ptr => {
+        ("static", ["bytes"]) if ty == Ty::Ptr(0) => {
             let t = rest.trim();
             if t.len() % 2 != 0 {
                 return Err(perr(line, "static.bytes の 16 進数が奇数長"));
@@ -2569,7 +2672,7 @@ fn parse_rhs(rhs: &str, ty: Ty, line: usize) -> Result<Op, String> {
                 .collect();
             Ok(Op::StaticBytes(bytes?))
         }
-        ("ptr", ["add"]) if ty == Ty::Ptr => {
+        ("ptr", ["add"]) if matches!(ty, Ty::Ptr(_)) => {
             let v = operands(2)?;
             Ok(Op::PtrAdd { p: v[0], off: v[1] })
         }
@@ -2592,13 +2695,13 @@ fn parse_rhs(rhs: &str, ty: Ty, line: usize) -> Result<Op, String> {
             Ok(Op::MemStore { ty: vty, p, off, v: parse_val(v, line)? })
         }
         ("heap", ["free"]) if ty == Ty::Unit => Ok(Op::HeapFree(parse_val(rest, line)?)),
-        ("heap", ["alloc"]) if ty == Ty::Ptr => Ok(Op::HeapAlloc(parse_val(rest, line)?)),
-        ("heap", ["alloc", "lim"]) if ty == Ty::Ptr => Ok(Op::HeapAllocL(parse_val(rest, line)?)),
-        ("heap", ["realloc", "lim"]) if ty == Ty::Ptr => {
+        ("heap", ["alloc"]) if ty == Ty::Ptr(0) => Ok(Op::HeapAlloc(parse_val(rest, line)?)),
+        ("heap", ["alloc", "lim"]) if ty == Ty::Ptr(0) => Ok(Op::HeapAllocL(parse_val(rest, line)?)),
+        ("heap", ["realloc", "lim"]) if ty == Ty::Ptr(0) => {
             let v = operands(2)?;
             Ok(Op::HeapReallocL { p: v[0], size: v[1] })
         }
-        ("heap", ["realloc"]) if ty == Ty::Ptr => {
+        ("heap", ["realloc"]) if ty == Ty::Ptr(0) => {
             let v = operands(2)?;
             Ok(Op::HeapRealloc { p: v[0], size: v[1] })
         }
@@ -2958,7 +3061,7 @@ fn parse_json_strings(t: &str) -> Option<Vec<String>> {
     it.next().is_none().then_some(out)
 }
 
-/// `kir 1` のモジュールを読む。版が違えば拒否する。
+/// `kir 2` のモジュールを読む。版が違えば拒否する。
 pub fn parse_module(src: &str) -> Result<Module, String> {
     let lines: Vec<(usize, &str)> = src
         .lines()
@@ -3091,6 +3194,15 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
         }
         sigs.push(FnSig { uses, may });
     }
+    // 区域の表 (`area#<k> rec <大きさ> <位置>:<型>,.. | elems <型> | one <型>`。k は 1 から連番)。
+    let mut areas: Vec<Area> = vec![];
+    while let Some(&(n, l)) = it.peek() {
+        if !l.starts_with("area#") {
+            break;
+        }
+        it.next();
+        areas.push(parse_area(n, l, areas.len() + 1)?);
+    }
     // 総称の pub の関数の宣言 (`decl <FQN> [<種別> <名前>,..] uses[..] panics <p>`) と、その下のインスタンス (`inst <鍵> <変数>=<実引数>..`)。
     let mut decls: Vec<Decl> = vec![];
     while let Some(&(n, l)) = it.peek() {
@@ -3136,6 +3248,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
         let mut stack = None;
         let mut ret = None;
         let mut origin = Origin::User;
+        let mut full_power = false;
         let mut link = None;
         for t in toks {
             let (k, v) = t.split_once('=').ok_or_else(|| perr(n, format!("ヘッダの {} が key=value でない", t)))?;
@@ -3168,6 +3281,12 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
                         "rt" => Origin::Rt,
                         _ => return Err(perr(n, format!("origin の値 {} が不正 (stdlib か rt。利用者の関数は書かない)", v))),
                     }
+                }
+                "power" => {
+                    if v != "full" {
+                        return Err(perr(n, format!("power の値 {} が不正 (full だけ)", v)));
+                    }
+                    full_power = true;
                 }
                 _ => return Err(perr(n, format!("ヘッダの項目 {} が不明", k))),
             }
@@ -3236,10 +3355,11 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             ret: f_ret,
             link,
             origin,
+            full_power,
             blocks,
         });
     }
-    Ok(Module { funcs, aggs, depth, heap, gen, sigs, decls, scope, unlowered, contracts, trust, owners })
+    Ok(Module { funcs, aggs, depth, heap, gen, sigs, areas, decls, scope, unlowered, contracts, trust, owners })
 }
 
 /// `agg#<k> <kind> <名前> size=<n> align=<n> {<本体>}` を読む (`k` は期待する添字)。
@@ -3413,7 +3533,7 @@ pub fn float_to_int_ok(src: Ty, dst: Ty) -> bool {
 }
 
 /// 記憶域の命令を全部使う関数 (確保・格納・読み出し・再確保・解放・境界検査・フレームの領域・静的な領域)。
-pub const MEM_TEXT: &str = "kir 1
+pub const MEM_TEXT: &str = "kir 2
 
 fn t.mem key=t.mem uses=[alloc] panics=may stack=- ret=u64
   b0():
@@ -3553,7 +3673,7 @@ mod tests {
             stack: None,
             ret: Ty::Unit,
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             blocks: vec![Block {
                 params: vec![(0, Ty::U32)],
                 insts: vec![
@@ -3584,7 +3704,7 @@ mod tests {
         // `eprint` は fat を書き、`abort` は文言を出さずに終わる。`uses` は要らず、`panics never` では検査で落ちる (設計_KIR.md 13.2)。
         let src = |panics: &str| {
             format!(
-                "kir 1
+                "kir 2
 
 agg#0 struct fat size=16 align=8 {{ptr:ptr@0 len:usize@8}}
 
@@ -3607,7 +3727,7 @@ end t.p
     #[test]
     fn time_now_ns_prints_and_reads_back_its_clock() {
         // 段 2a の EF15: 時計の種類 (wall・mono) は命令の文面に出て往復し、種類の無い `time.now_ns` は読まない。
-        let src = |op: &str| format!("kir 1\n\nfn t.c key=t.c uses=[time] panics=never stack=- ret=i64\n  b0():\n    %0: i64 = {op}\n    ret %0\nend t.c\n");
+        let src = |op: &str| format!("kir 2\n\nfn t.c key=t.c uses=[time] panics=never stack=- ret=i64\n  b0():\n    %0: i64 = {op}\n    ret %0\nend t.c\n");
         for (op, mono) in [("time.now_ns.wall", false), ("time.now_ns.mono", true)] {
             let m = parse_module(&src(op)).expect("読める");
             assert!(verify_module(&m).is_empty(), "{:?}", verify_module(&m));
@@ -3623,7 +3743,7 @@ end t.p
     fn fn_value_signatures_print_read_back_and_bound_indirect_calls() {
         let src = |g_uses: &str, body: &str| {
             format!(
-                "kir 1\nsig#0 uses[] never\nsig#1 uses[io.console] never\n\n\
+                "kir 2\nsig#0 uses[] never\nsig#1 uses[io.console] never\n\n\
                  fn t.f key=t.f uses=[] panics=never stack=- ret=i64\n  b0():\n    %0: i64 = const.i64 1\n    ret %0\nend t.f\n\n\
                  fn t.g key=t.g uses=[{g_uses}] panics=never stack=- ret=i64\n  b0():\n{body}end t.g\n"
             )
@@ -3659,7 +3779,7 @@ end t.p
             stack: Some(4096),
             ret: Ty::U64,
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             blocks: vec![
                 Block {
                     params: vec![(0, Ty::U64)],
@@ -3716,7 +3836,9 @@ end t.p
 
     #[test]
     fn parse_rejects_other_versions() {
-        assert!(parse_module("kir 2\n").is_err());
+        // 古い版 (`kir 1`: 型つきの ptr・区域の表が無い) は読まずに拒む (設計_KIR.md 7 章 18)。
+        assert!(parse_module("kir 1\n").is_err());
+        assert!(parse_module("kir 3\n").is_err());
     }
 
     /// 呼び先の鍵にタプルの型引数 (`Vec.push<(usize,usize),..>`) があっても、call の文面は往復で保たれる (ui/kasane/app の最終の KIR が読めなかった)。
@@ -3773,7 +3895,7 @@ end t.p
     const LOUD: &str = "\nfn t.loud key=t.loud uses=[io.console] panics=may stack=- ret=unit\n  b0():\n    %0: unit = const.unit ()\n    ret %0\nend t.loud\n";
 
     fn f3d_errs(gen: &str, funcs: &[String]) -> Vec<(String, String)> {
-        let text = format!("kir 1\n{gen}{}{LOUD}", funcs.concat());
+        let text = format!("kir 2\n{gen}{}{LOUD}", funcs.concat());
         verify_module(&parse_module(&text).unwrap_or_else(|e| panic!("{e}\n{text}")))
     }
 
@@ -3827,7 +3949,7 @@ end t.p
         // 部分モジュール (`ksn kir t.join` の形): 注釈を持つ t.main を落としても、注釈の和は `ksn.notes` に残り照らせる。
         let join = f3d_fn("t.join", "", "never", "", "    %0: unit = call ksn.thr.exec()
 ");
-        let text = format!("kir 1
+        let text = format!("kir 2
 {gen}{}{}{}{LOUD}", exec(""), join, main("io.console", note));
         let part = parse_module(&text).expect("parse").reachable("t.join");
         assert!(part.find("t.main").is_none() && part.find("ksn.notes").is_some());
@@ -3856,7 +3978,7 @@ end t.p
     fn a_use_not_dominated_by_its_definition_is_rejected() {
         let src = |b1: &str, b2: &str| {
             format!(
-                "kir 1
+                "kir 2
 
 fn t.dom key=t.dom uses=[] panics=never stack=- ret=u8
   b0(%0: bool):
@@ -3874,7 +3996,7 @@ end t.dom
         let bad = verify_module(&parse_module(&src("%2", "%0")).expect("parse"));
         assert!(bad.iter().any(|(_, e)| e.contains("支配しない")), "{:?}", bad);
         // 同じブロックの中で定義より前に使う形も落ちる。
-        let early = "kir 1
+        let early = "kir 2
 
 fn t.early key=t.early uses=[] panics=never stack=- ret=u8
   b0():
@@ -3900,7 +4022,11 @@ end t.early
     fn memory_ops_print_parse_and_verify() {
         let m = parse_module(MEM_TEXT).expect("parse");
         assert_eq!(print_module(&m), MEM_TEXT);
-        assert!(verify_module(&m).is_empty(), "{:?}", verify_module(&m));
+        // 型なしの番地の命令は、`DENY_UNTYPED_IN_USER` が true なら全権の印の関数にだけ置ける (利用者の関数には置けない)。
+        assert_eq!(verify_module(&m).is_empty(), !crate::ptrcheck::DENY_UNTYPED_IN_USER);
+        let mut full = m.clone();
+        full.funcs.iter_mut().for_each(|f| f.full_power = true);
+        assert!(verify_module(&full).is_empty(), "{:?}", verify_module(&full));
     }
 
     #[test]
@@ -3965,7 +4091,7 @@ end t.early
             stack: None,
             ret: Ty::I32,
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             blocks: vec![Block {
                 params: vec![(0, Ty::I32)],
                 insts: vec![
@@ -3995,7 +4121,7 @@ end t.early
     /// 参照の型と命令 (`ref<T>` / `mutref<T>`、`alloca` / `load` / `store` / `asshared` / `reborrow`) の往復。
     #[test]
     fn refs_print_and_parse_round_trip() {
-        let text = "kir 1
+        let text = "kir 2
 
 fn t.r key=t.r uses=[] panics=never stack=- ret=ref<i32>
   b0(%0: ref<i32>):
@@ -4045,7 +4171,7 @@ end t.w
     #[test]
     fn refs_verify_rejects_stores_through_shared_refs_and_wrong_loads() {
         // 共有参照 ref<T> への store は使えない
-        let shared = "kir 1
+        let shared = "kir 2
 
 fn t.s key=t.s uses=[] panics=never stack=- ret=unit
   b0(%0: ref<i32>):
@@ -4060,7 +4186,7 @@ end t.s
         assert!(errs[0].1.contains("共有参照"), "{:?}", errs);
 
         // 指す先と違う型で読む load は使えない
-        let wrong = "kir 1
+        let wrong = "kir 2
 
 fn t.l key=t.l uses=[] panics=never stack=- ret=i64
   b0(%0: ref<i32>):
@@ -4073,7 +4199,7 @@ end t.l
         assert!(errs[0].1.contains("load の結果の型"), "{:?}", errs);
 
         // 比較は参照どうしでは行わない (アドレスの比較は値の比較ではない)
-        let cmp = "kir 1
+        let cmp = "kir 2
 
 fn t.c key=t.c uses=[] panics=never stack=- ret=bool
   b0(%0: ref<i32>, %1: ref<i32>):
@@ -4096,7 +4222,7 @@ end t.c
             stack: None,
             ret: Ty::Res(Pay::U16, Pay::U16),
             link: None,
-            origin: crate::kir::Origin::User,
+            origin: crate::kir::Origin::User, full_power: false,
             blocks: vec![
                 Block {
                     params: vec![(0, Ty::Bool)],
@@ -4202,7 +4328,7 @@ end t.c
     #[test]
     fn verify_rejects_an_aggregate_index_outside_the_table() {
         // `Option<agg#5>` の 5 が型表にないなら、検査が止める (入れ子の中の番号も見る)。
-        let src = "kir 1
+        let src = "kir 2
 
 fn t.bad key=t.bad uses=[] panics=never stack=- ret=Option<agg#5>
   b0():
@@ -4221,7 +4347,7 @@ end t.bad
         // (設計_KIR.md 12.2、段 2a の EF4 で版 2)。
         let src = |uses: &str| {
             format!(
-                "kir 1
+                "kir 2
 
 agg#0 enum std.io.ErrorKind size=4 align=4 {{Other()}}
 agg#1 struct std.io.Error size=8 align=4 {{kind:agg#0@0 code:i32@4}}
@@ -4252,7 +4378,7 @@ end t.w
     fn generic_decls_read_back_and_instances_stay_within_them() {
         let src = |inst_uses: &str, inst_pan: &str, arg_e: &str, arg_p: &str| {
             format!(
-                "kir 1\ndecl t.g [type T,uses E,panics P] uses[E,alloc] panics P\ninst t.g<i64> E=[{arg_e}] P={arg_p}\ndecl t.h [type T] uses[] panics never\n\
+                "kir 2\ndecl t.g [type T,uses E,panics P] uses[E,alloc] panics P\ninst t.g<i64> E=[{arg_e}] P={arg_p}\ndecl t.h [type T] uses[] panics never\n\
 \nfn t.g key=t.g<i64> uses=[{inst_uses}] panics={inst_pan} stack=- ret=unit\n  b0():\n    %0: unit = const.unit ()\n    ret %0\nend t.g\n"
             )
         };

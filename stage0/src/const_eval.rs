@@ -55,7 +55,7 @@ fn outside(p: &Program, init_unsafe: bool, m: &Module, fi: usize) -> Option<Stri
 }
 
 /// 式に `unsafe` のブロックがあるか。
-fn has_unsafe(v: &crate::parser::V) -> bool {
+pub(crate) fn has_unsafe(v: &crate::parser::V) -> bool {
     let mut todo = vec![v];
     while let Some(x) = todo.pop() {
         if crate::check::nname(x) == "Unsafe" {
