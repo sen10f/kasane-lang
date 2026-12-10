@@ -195,3 +195,39 @@ spec/guarantees.toml の G1 の `strength.stage5` は、`DENY_UNTYPED_IN_USER = 
 - `&str` は安全なコードでは `core.str.from_utf8` の検査を通ったバイト列からしか作れない (spec/stdlib に from_utf8_unchecked 相当は無い)。正しい UTF-8 では先頭バイトの幅だけ後ろに続きがある。
 - 利用者が渡す添字を取るのは `split_at(m)` だけ。これは `m ≤ len` (`&str` は境界も) を先に分岐で確かめて、外れたら `None` を返す (元からの仕様)。その確かめの後で `checked_prefix`・`checked_slice`・`load_byte_checked` を呼ぶので、中の外れの枝は到達しない (`m ≠ len` かつ `m ≤ len` なら `m < len`)。利用者の添字が黙って 0/空になる道は無い。`s[a..b]` の添字つきの切り出しはこの片を使っていない (従来の添字検査 = panic のまま)。
 - 万一外れても (到達しない枝)、メモリは範囲内のままで、0 を読む・空を返すだけ。以前は範囲外を読んでいた所なので、安全側に変わる。
+
+### 直した根 (その 5)
+
+1. **(a) チャネル**: `kir_lower_chan.rs` の `send`・`recv`・`drop_end`・`clone`・`close`・`channel()` を、補助の関数 (origin = rt、gen の表には載せない非 gen の通常の関数。uses・panic は元の利用者の関数が直に呼んでいた公理・gen の補助 (`ksn.chan.rt.*`・`wait`) と同じ扱いで、`new` だけ `uses [alloc]`) への `call` にした。要素の型ごと: `ksn.chan.send.<T>(st, v)`・`ksn.chan.recv.<T>(st)`・`ksn.chan.slot.<T>(st, i)` (所有物の残りを 1 つずつ解放するための読み)。型によらない: `dec.s`/`dec.r` (本数を減らして「両方 0 か」を返す。待っている受け手を起こしてロックを外す)・`inc.s`/`inc.r`・`head`・`len`・`closeq` (ロックを取り、ほかに受信側があるかキューが空かを返す。ロックは持ったまま)・`new(limit)`。本体は元の `Lw` の命令列を `Fb` へ移しただけで、ロック・待ち・起こしの順序は同じ。補助は呼ばれたものだけ `finish` が作る (`SPECS` に登録した仕様から)。起点の `std.sync` の効果・panic の申告は元のまま (補助は gen でないので、呼び出し元の uses・panics の包含は呼び先の宣言どおりに検算器が見る: 補助の uses は `[]`、`new` は `[alloc]`)。型なしの記憶域の命令は補助の中にだけ残る (origin = rt。`raw_allowed`)。
+2. **ptrtype の見方の取りこぼし**: `rec_views` (`One(agg)` の番地の読み書きを同じ配置の `Rec` の見方へ移す) が、型が行き渡った後に `One(agg)` になった番地を見逃していた (最後の `retype` の後に 1 回だけ見直す。`Vec<String>` の要素を `as_slice().get(i)` で読んで `&str` にする形などで、`mem.load<-Bitcast`・`make<-Bitcast`・`ptr#k<-mem.load` が連鎖して残っていた)。型を忘れるだけの `bitcast ptr → ptr` の元の型つきの番地から見る分も足した (忘れる向きは範囲の内で、型は強くなるだけ)。
+3. **(c) `Box<T>`**: 中身が構造体・タプル・列挙型 (Vec・配列・fat・dyn でない) の箱は ptr の欄を `ptr#One(T)` にし、`Box.new` は補助 `ksn.box.new.<T>(v)` (確保して書き、`ptr#One(T)` を返す。`uses [alloc]`) にした。参照にする bitcast は型つきの番地からなので型なしの命令にならない。ただし再走査の数では箱の寄与はごく小さかった (後述の bref の方が大きい)。
+
+### 再走査 (その 5。dev-fast の実行体、67 パッケージ)
+
+| | 利用者の関数 | 型なしの命令 (全パッケージの延べ) | 関数の鍵で重複を除いた形の数 |
+|---|---|---|---|
+| 前回の最後 | 289 | 1254 | - |
+| (a) チャネル後 | 277 | 667 | 428 |
+| (a)+Box 後 | 275 | 663 | 424 |
+| rec_views の見直し後 | 234 | 443 | 284 |
+
+形ごと (重複を除いた 284 の内訳、上位):
+
+| 数 | 形 | 次の手 |
+|---|---|---|
+| 80 | bitcast ptr->ref<agg> <-field | `Option<&T>` の `bref` (番地 1 つの組。pointee ごとの型が無い)。`bref<#T>` を `ptr#One(T)` にする。作る所 (`kir_lower_agg.rs` の `bref()` 2 か所・`kir_lower_enum.rs` の `Some(&x)`・`match_ref_option`・`kir_lower_coll.rs` の `pick_elem`)・名前で見る所 6 か所 (`== "bref"`) が要る。Vec・String・スカラー・組を指す bref は従来どおり型なし。 |
+| 33+27+19+8+8+4 | ptr.add<-frame / mem.store<-ptr.add / bitcast ptr->mutref<agg> <-ptr.add / ref<usize>・ref<f32> | 局所の固定長配列 (frame.bytes の枠)。`Area::Fixed { elem, n }` が要る。 |
+| 14+12 | ptr.add<-Bitcast / ptr#N<-Bitcast (ui の `Tree`・`batch_rects`) | 配列・fat を要素にする列 (`fat<fat>`)。下を参照。 |
+| 11 | bitcast ptr->ptr#N <-HeapRealloc (`read_text` 系) | `std.fs.read_to_end` の下ろし (`kir_lower_fs.rs` の `read_fd_to_end`・`own::reserve`) が利用者の関数に展開される。子の `Lw` で補助の関数に出す (`trampoline` の `Lw::new` の形が使える) か、`Fb` で書く。 |
+| 11+5+6+4 | ptr.add<-call:ksn.thr.ent 他 | スレッドの環境 (確保した環境へ捕捉値を書く)。 |
+| 9+8 | ptr.add<-field 他 (json.write) | json の木 (`Vec` の要素が enum)。bref と同根。 |
+
+0 には届かない。`DENY_UNTYPED_IN_USER` は false のまま。
+
+### 試したが外したこと
+
+- 配列・fat を要素にする列 (`fat<fat>`・`vec<fat>`): `typable_elem` から `!is_fat_name` を外すと、`[[u64; 2]; 2]` の配列の配列 (`vm_lower_arrays::array_copy_into_nested_elements`) で `asshared の被演算子は mutref で、指す先が同じはず (mutref<fat<fat<u64>>> と ref<fat<?>>)` の食い違いが出る。配列の値は `fat` (`{ptr, len}`) で、要素の型の側 (`lower_ty` の `[T; N]` = `Array` の集成体) と式の側 (局所の配列 = `fat`) で同じ要素が別の名前になる。直すには配列の要素の写し (`fat_of_elem_src`・`lower_ty` の `&[T; N]`・`Src::Array`) を「配列の要素 = その配列の fat」にそろえる必要がある。取り入れていない (前回と同じ理由)。
+
+### 規則表・保証台帳 (K14・G1)
+
+入れていない (rules_hash が変わり全 lock が E9048 になるため)。文面は上の「規則表・保証台帳に入れる文面」のまま。

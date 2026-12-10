@@ -67,6 +67,10 @@ pub fn legalize(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::
         rec_views(m, tab, &mut f);
         // 参照から作った番地の型 (`type_ref_casts`) と見方の型を、借用の複製・読みの結果へ行き渡らせる。
         retype(m, &mut f, &one_of);
+        // 型が行き渡ってから `One(agg)` になった番地の読み書きにも見方を足す。
+        if rec_views(m, tab, &mut f) {
+            retype(m, &mut f, &one_of);
+        }
         fix_stores(m, tab, &mut f);
         repair(m, &mut f);
         coerce(m, &mut f, &sigs);
@@ -204,22 +208,33 @@ fn rec_views(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::Agg
     let tys = types_of(f);
     let mut next = fresh(f);
     let mut any = false;
+    // 型つきの番地を型なしへ忘れさせるだけの bitcast (下ろしが置く `ptr → ptr`) の元。読み書きの番地がこの形なら、元の型つきの番地から見る (忘れる向きは範囲の内。型は強くなるだけ)。
+    let forget: HashMap<VId, VId> = f
+        .blocks
+        .iter()
+        .flat_map(|b| b.insts.iter())
+        .filter_map(|i| match (&i.op, i.ty) {
+            (Op::Bitcast { a, .. }, Ty::Ptr(0)) if matches!(tys.get(a), Some(Ty::Ptr(k)) if *k != 0) => Some((i.dst, *a)),
+            _ => None,
+        })
+        .collect();
     for b in f.blocks.iter_mut() {
         let old = std::mem::take(&mut b.insts);
         // 同じブロックの同じ番地は同じ見方を使い回す (読んだ ptr と長さの組が同じ入れ物からと分かるように)。
         let mut views: HashMap<VId, VId> = HashMap::new();
         for mut i in old {
             if let Op::MemLoad { p, .. } | Op::MemStore { p, .. } = &mut i.op {
-                if let Some(Ty::Ptr(k)) = tys.get(p).copied() {
+                let base = forget.get(p).copied().unwrap_or(*p);
+                if let Some(Ty::Ptr(k)) = tys.get(&base).copied() {
                     if let Some(Area::One(Ty::Agg(ai))) = m.areas.get((k as usize).wrapping_sub(1)) {
                         if let Some(rec) = agg_rec(m, *ai) {
-                            if let Some(v) = views.get(p) {
+                            if let Some(v) = views.get(&base) {
                                 *p = *v;
                             } else {
                                 let ra = tab.borrow_mut().area(rec);
                                 m.areas = tab.borrow().areas.clone();
-                                b.insts.push(Inst { dst: next, ty: Ty::Ptr(ra), op: Op::Bitcast { src: Ty::Ptr(k), a: *p } });
-                                views.insert(*p, next);
+                                b.insts.push(Inst { dst: next, ty: Ty::Ptr(ra), op: Op::Bitcast { src: Ty::Ptr(k), a: base } });
+                                views.insert(base, next);
                                 *p = next;
                                 next += 1;
                             }
