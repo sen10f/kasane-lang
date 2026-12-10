@@ -111,6 +111,8 @@ pub(crate) struct CollCx {
     /// 固定長配列への参照のスロット → 要素数 N (`&[T; N]` / `&mut [T; N]` のパラメータと、
     /// アドレスを取られた配列の局所変数)。長さは型から分かるので定数として扱う。
     pub(crate) arr_len: BTreeMap<usize, u32>,
+    /// 配列の static への参照の値 (`&t.A`) → その要素の領域 (固定長の列の番地)。`&[T; N]` の引数・戻り値にそのまま渡すとき、fat を読み直さずに済む。
+    pub(crate) fixed_refs: std::collections::HashMap<VId, VId>,
     /// 要素がまた配列のスライス・配列のスロット (要素は `fat` で並ぶ。`&str` の要素と区別する)。
     pub(crate) nested_arr: std::collections::BTreeSet<usize>,
     /// 文の終わりに寿命が尽きる一時値のヘッダ (借用検査の注釈 `scope.end` 用。設計_KIR.md 24 章)。
@@ -241,7 +243,13 @@ pub(crate) fn is_hdr_named(t: &Src) -> bool {
 pub(crate) fn sig_ty(lw: &Lw, t: &Src) -> Option<Ty> {
     // `&mut [T]` / `&[T]` (配列への参照) は、配列の値は `fat` だがパラメータとしては要素の先頭 `ptr` を受け取る。
     if let Src::Ref(_, inner, _) = t {
-        if matches!(&**inner, Src::Array(_, _)) {
+        if let Src::Array(e, n) = &**inner {
+            // 要素がスカラーで長さが定数 N なら、N 個の固定長の列の番地 (呼ぶ側が「長さ ≥ N」の確かめを置いて渡す)。
+            if let (Some(et @ (Ty::Bool | Ty::U8 | Ty::I8 | Ty::U16 | Ty::I16 | Ty::U32 | Ty::I32 | Ty::U64 | Ty::I64 | Ty::Usize | Ty::Isize | Ty::F32 | Ty::F64)), Some(n)) = (lw.conv_t(e), n.and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0)) {
+                let k = lw.aggs.borrow_mut().area(crate::kir::Area::Fixed { elem: et, n });
+                lw.aggs.borrow_mut().area(crate::kir::Area::One(et));
+                return Some(Ty::Ptr(k));
+            }
             return Some(Ty::Ptr(0));
         }
     }
@@ -2692,7 +2700,7 @@ fn try_local_method(lw: &mut Lw, e: &V, s: usize, kind: Kind, m: &str) -> LR<Opt
     // アドレスを取られた配列 (`&mut chunk` の `[T; N]`) は、スロットが fat のアドレス (mem) なので、値を読んで fat にする。
     let hdr = if matches!(kind, Kind::Slice(_)) && lw.is_mem_val(lw.slots[s].0) { lw.read_slot(s) } else { lw.slots[s].0 };
     // `&[T; N]` / `&mut [T; N]` のパラメータの `len()`: 長さ N は型から分かる。
-    if m == "len" && matches!(kind, Kind::Slice(_)) && lw.slots[s].1 == Ty::Ptr(0) {
+    if m == "len" && matches!(kind, Kind::Slice(_)) && matches!(lw.slots[s].1, Ty::Ptr(_)) {
         let n = arr_len_of(lw, s).expect("&[T; N] のパラメータに arr_len が入っている");
         return Ok(Some(lw.emit(Ty::Usize, Op::Const(n as i128))));
     }
@@ -3062,7 +3070,7 @@ fn slice_seq(lw: &mut Lw, slot: Option<usize>, kind: &Kind, h: VId) -> Option<(S
     match kind {
         Kind::Vec(Some(e)) => Some((Seq::Hdr(h), *e)),
         Kind::Slice(Some(e)) => {
-            if lw.vty(h) == Ty::Ptr(0) {
+            if matches!(lw.vty(h), Ty::Ptr(_)) {
                 slot.and_then(|s| arr_len_of(lw, s)).map(|n| (Seq::Ptr(h, n), *e))
             } else {
                 Some((Seq::Fat(h), *e))
@@ -3246,7 +3254,7 @@ fn vec_place(lw: &mut Lw, e: &V, line: usize) -> LR<(Seq, Ty)> {
         match kind {
             Some(Kind::Vec(Some(elem))) => return Ok((Seq::Hdr(slot_ptr), elem)),
             // `&[T; N]` / `&mut [T; N]` のパラメータ: ptr の値、長さ N は型から分かる。
-            Some(Kind::Slice(Some(elem))) if lw.vty(slot_ptr) == Ty::Ptr(0) => {
+            Some(Kind::Slice(Some(elem))) if matches!(lw.vty(slot_ptr), Ty::Ptr(_)) => {
                 // 長さ N の分からない `&[T; N]` (呼び出しの戻り値を束縛した局所など) は、内部の panic にせず下ろさない。
                 let Some(n) = arr_len_of(lw, s) else { return lw.err(nline(e), "長さの分からない &[T; N] の局所は段階 1 の対象外") };
                 return Ok((Seq::Ptr(slot_ptr, n), elem));
@@ -3594,7 +3602,7 @@ fn for_expr_in(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         let seq = match kind {
             Some(Kind::Vec(Some(elem))) => Some((Seq::Hdr(slot_ptr), elem)),
             // `&[T; N]` / `&mut [T; N]` のパラメータ: ptr の値、長さ N は型から分かる。
-            Some(Kind::Slice(Some(elem))) if lw.vty(slot_ptr) == Ty::Ptr(0) => {
+            Some(Kind::Slice(Some(elem))) if matches!(lw.vty(slot_ptr), Ty::Ptr(_)) => {
                 // 長さ N の分からない `&[T; N]` (呼び出しの戻り値を束縛した局所など) は、内部の panic にせず下ろさない。
                 let Some(n) = arr_len_of(lw, s) else { return lw.err(nline(it), "長さの分からない &[T; N] の局所は段階 1 の対象外") };
                 Some((Seq::Ptr(slot_ptr, n), elem))
@@ -3847,7 +3855,7 @@ pub(crate) fn iter_source(lw: &mut Lw, it: &V) -> LR<Option<(Seq, Ty)>> {
         let slot_ptr = lw.slots[s].0;
         let seq = match kind {
             Some(Kind::Vec(Some(elem))) => Some((Seq::Hdr(slot_ptr), elem)),
-            Some(Kind::Slice(Some(elem))) if lw.vty(slot_ptr) == Ty::Ptr(0) => {
+            Some(Kind::Slice(Some(elem))) if matches!(lw.vty(slot_ptr), Ty::Ptr(_)) => {
                 // 長さ N の分からない `&[T; N]` (呼び出しの戻り値を束縛した局所など) は、内部の panic にせず下ろさない。
                 let Some(n) = arr_len_of(lw, s) else { return Ok(None) };
                 Some((Seq::Ptr(slot_ptr, n), elem))

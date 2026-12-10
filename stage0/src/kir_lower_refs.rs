@@ -291,6 +291,21 @@ impl<'a> Lw<'a> {
         }
     }
 
+    /// 型 `pt` が固定長の列 (`&[T; N]`) の番地なら、配列の型が保つ長さ N の確かめ (失敗しない) を置く。検算器が「長さ ≥ N」を支配する事実として読み、
+    /// 要素の列 → 固定長の列の読み替えを範囲の内と言う。`fat_val` は配列の値 (`{ptr, len}`)。
+    pub(super) fn fixed_len_check(&mut self, fat_val: VId, pt: Ty) {
+        let n = match pt {
+            Ty::Ptr(k) if k != 0 => match self.aggs.borrow().areas.get(k as usize - 1) {
+                Some(crate::kir::Area::Fixed { n, .. }) => Some(*n),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(n) = n {
+            self.len_covers(fat_val, n);
+        }
+    }
+
     /// 引数の値を、呼び先の引数の型に合わせる (参照の場合と、関数値・関数値を含む組を広げる場合)。
     pub(super) fn coerce_args(&mut self, vs: Vec<VId>, pts: &[Ty]) -> Vec<VId> {
         let mut out = Vec::with_capacity(vs.len());
@@ -316,8 +331,10 @@ impl<'a> Lw<'a> {
                     Ty::Ref(_, Pointee::Agg(agg_ai)) if super::agg::is_vec_name(&self.agg_def(agg_ai).name) => {
                         self.emit(Ty::Ptr(0), Op::Bitcast { src: self.vty(v), a: v })
                     }
+                    Ty::Ref(_, Pointee::Agg(_)) if self.coll.fixed_refs.contains_key(&v) => self.coll.fixed_refs[&v],
                     Ty::Ref(_, Pointee::Agg(agg_ai)) => {
                         let fat_val = self.emit(Ty::Agg(agg_ai), Op::Load(v));
+                        self.fixed_len_check(fat_val, pt);
                         self.emit(Ty::Ptr(0), Op::Field { a: fat_val, off: 0 })
                     },
                     _ => v,

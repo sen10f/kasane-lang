@@ -537,7 +537,7 @@ fn type_fixed_frames(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::
             continue;
         }
         let sz = size_of(&m.aggs, e);
-        if sz == 0 || !(e.is_int() || e.is_float() || e == Ty::Bool || matches!(e, Ty::Agg(_))) {
+        if sz == 0 || !(e.is_int() || e.is_float() || e == Ty::Bool || matches!(e, Ty::Agg(_) | Ty::Opt(_))) {
             continue;
         }
         let n = size / sz;
@@ -697,7 +697,14 @@ fn retype(m: &Module, f: &mut Func, one_of: &dyn Fn(&Module, Ty) -> Option<u32>)
                             Some(Area::Elems { .. }) if (zero.contains(off) && !elem_use.contains(&i.dst)) || (users.get(&i.dst) == Some(&1) && keeps.get(&i.dst) == Some(&Ty::Ptr(*k))) => Some(Ty::Ptr(*k)),
                             Some(Area::Elems { elem, .. } | Area::Fixed { elem, .. }) => one_of(m, *elem).map(Ty::Ptr),
                             // 固定の配置の欄の番地 (定数の位置)。
-                            Some(Area::Rec { fields, .. }) => consts.get(off).and_then(|o| fields.iter().find(|(fo, ft)| *fo as i128 == *o && *ft != Ty::Ptr(0))).and_then(|(_, ft)| one_of(m, *ft)).map(Ty::Ptr),
+                            Some(Area::Rec { fields, .. }) => consts.get(off).and_then(|o| fields.iter().find(|(fo, ft)| *fo as i128 == *o && *ft != Ty::Ptr(0))).and_then(|(_, ft)| match ft {
+                                // 欄が配列なら、先頭の番地は同じ要素・個数の固定長の列。
+                                Ty::Agg(ai) if matches!(m.aggs[*ai as usize].kind, AggKind::Array(..)) => {
+                                    let AggKind::Array(e, n) = m.aggs[*ai as usize].kind else { return None };
+                                    m.areas.iter().position(|a| *a == Area::Fixed { elem: e, n }).map(|i| i as u32 + 1)
+                                }
+                                _ => one_of(m, *ft),
+                            }).map(Ty::Ptr),
                             _ => None,
                         },
                         _ => None,
@@ -823,6 +830,14 @@ fn flow(m: &Module, out: &mut Vec<Inst>, next: &mut VId, v: VId, have: Ty, want:
     // 集成体 1 つの区域 ⇔ 同じ配置の見出しの区域は、区域を忘れずに直に読み替える (検算器が欄ごとの型の一致を見る)。
     if let (Ty::Ptr(j), Ty::Ptr(k)) = (have, want) {
         if j != 0 && k != 0 && ptrcheck::one_rec_pair(m, j, k) {
+            out.push(Inst { dst: *next, ty: want, op: Op::Bitcast { src: have, a: v } });
+            *next += 1;
+            return *next - 1;
+        }
+    }
+    // 要素の列 → 同じ要素の固定長の列 (`&[T; N]` の引数): 区域を忘れずに直に読み替える (検算器が長さ ≥ N の事実を見る)。
+    if let (Ty::Ptr(j), Ty::Ptr(k)) = (have, want) {
+        if j != 0 && k != 0 && ptrcheck::elems_fixed_pair(m, j, k) {
             out.push(Inst { dst: *next, ty: want, op: Op::Bitcast { src: have, a: v } });
             *next += 1;
             return *next - 1;

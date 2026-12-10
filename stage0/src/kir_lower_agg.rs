@@ -454,7 +454,7 @@ impl AggTab {
         }
         let Ty::Agg(n) = elem else { return self.bref() };
         // `Box` の中身にできる集成体か、`Vec`・`String` のヘッダ (見出しの区域 `Rec` へ見方を移せる)。
-        if !(self.typable_box_elem(elem) || (is_vec_name(&self.defs[n as usize].name) && size_of(&self.defs, elem) > 0)) {
+        if !(self.typable_box_elem(elem) || self.is_fat(elem) || (is_vec_name(&self.defs[n as usize].name) && size_of(&self.defs, elem) > 0)) {
             return self.bref();
         }
         let name = format!("bref#{}", n);
@@ -677,6 +677,10 @@ impl AggTab {
 
     /// `Box<elem>` の ptr の欄を型つきにできる中身か (構造体・タプル・列挙型。再帰する型は作っている途中で大きさが 0 のことがあるので大きさは見ない。Vec・配列・fat・Box<dyn> は型なし)。
     pub fn typable_box_elem(&self, elem: Ty) -> bool {
+        // 128 ビット以外のスカラー (`Box<u32>`) は、確保したばかりの箱を補助の関数が書く 1 つの値の区域 (`ptr#One(スカラー)`)。
+        if elem.is_int() || elem.is_float() || elem == Ty::Bool {
+            return !matches!(elem, Ty::I128 | Ty::U128);
+        }
         let Ty::Agg(i) = elem else { return false };
         let d = &self.defs[i as usize];
         !matches!(d.kind, AggKind::Array(..)) && !is_fat_name(&d.name) && !is_vec_name(&d.name) && !d.name.starts_with("dynbox<") && !d.name.starts_with("dynref<")
@@ -888,7 +892,12 @@ impl AggTab {
 
     /// `Option<&inner>` の `bref` (指す先の集成体が分かるなら `bref#N`)。
     fn bref_for(&mut self, p: &Program, file: &str, inner: &Src) -> Ty {
-        match matches!(inner, Src::Named(..) | Src::Tuple(_)).then(|| self.lower_ty(p, file, inner).ok()).flatten() {
+        // `&&str` (`Arena<&str>.get` など) は `&str` の値 (`fat`) の番地。
+        if matches!(inner, Src::Ref(_, i, _) if matches!(&**i, Src::Prim(s) if s == "str")) {
+            let fat = self.fat();
+            return self.bref_to(fat);
+        }
+        match (matches!(inner, Src::Named(..) | Src::Tuple(_)) || matches!(inner, Src::Prim(s) if s != "str")).then(|| self.lower_ty(p, file, inner).ok()).flatten() {
             Some(t) => self.bref_to(t),
             None => self.bref(),
         }
@@ -1182,6 +1191,9 @@ impl<'a> Lw<'a> {
         let Ty::Agg(fi) = self.vty(v) else { return v };
         if !is_fat_name(&self.agg_def(fi).name) {
             return v;
+        }
+        if let AggKind::Array(_, n) = self.agg_def(ai).kind {
+            self.len_covers(v, n);
         }
         let base = self.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
         let r = self.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: base });
