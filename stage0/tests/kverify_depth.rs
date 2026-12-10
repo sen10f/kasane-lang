@@ -81,7 +81,7 @@ fn recursion_and_indirect_calls_have_no_bound() {
 
 #[test]
 fn spawned_bodies_are_roots() {
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics may\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> u64 capture [] {\n            3u64\n        },\n    )\n    let h = match spawned {\n        Ok(handle) => handle\n        Err(_e) => core.panic.panic(\"spawn failed\")\n    }\n    core.mem.drop(h.join())\n    Ok(())\nend t.main\n";
+    let src = "fn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics may\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> u64 capture [] {\n            3u64\n        },\n    )\n    let h = spawned\n    core.mem.drop(h.join())\n    Ok(())\nend t.main\n";
     let s = stats(&Tmp::new("kvd_spawn", src));
     let sp: Vec<_> = s.iter().filter(|r| r.1 == "spawn").collect();
     assert!(!sp.is_empty() && sp.iter().all(|r| r.0.starts_with("ksn.thr.site.")), "{:?}", s);

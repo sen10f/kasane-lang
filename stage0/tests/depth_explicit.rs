@@ -86,7 +86,7 @@ fn fmt_puts_stack_before_depth() {
 fn spawn_src(spawn: &str, depth_arg: &str, k: u64) -> String {
     format!(
         "fn t.down(n: u64) -> u64 uses [] panics may\n    if n == 0u64 {{\n        return 0u64\n    }}\n    t.down(n.wrapping_sub(1u64)).wrapping_add(1u64)\nend t.down\n\n\
-         fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    let spawned = std.thread.{}(\n        std.alloc.SYSTEM,\n        fn() -> u64 capture [] {{\n            t.down({}u64)\n        }},\n{}    )\n    let h = match spawned {{\n        Ok(handle) => handle\n        Err(_e) => core.panic.panic(\"spawn failed\")\n    }}\n    let r = h.join()\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n",
+         fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may\n    let spawned = std.thread.{}(\n        std.alloc.SYSTEM,\n        fn() -> u64 capture [] {{\n            t.down({}u64)\n        }},\n{}    )\n    let h = spawned\n    let r = h.join()\n    core.mem.drop(std.io.print_line(\"done\"))\n    core.mem.drop(r)\n    Ok(())\nend t.main\n",
         spawn, k, depth_arg
     )
 }

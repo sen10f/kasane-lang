@@ -17,10 +17,7 @@ fn t.adder(rounds: u32) -> std.thread.JoinHandle<(), std.alloc.System> uses [all
             }
         },
     )
-    match spawned {
-        Ok(handle) => handle
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    spawned
 end t.adder
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thread] panics may

@@ -18,10 +18,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
             }
         },
     )
-    let producer = match spawned {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let producer = spawned
     match rx.recv() {
         Ok(n) => core.check.eq(n, 0u32)
         Err(_) => core.panic.panic("recv failed")

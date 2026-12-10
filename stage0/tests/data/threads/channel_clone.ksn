@@ -17,14 +17,8 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
             t.produce(tx_b, 25u32)
         },
     )
-    let producer_a = match first {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
-    let producer_b = match second {
-        Ok(h) => h
-        Err(_) => core.panic.panic("spawn failed")
-    }
+    let producer_a = first
+    let producer_b = second
     let mut total = 0usize
     loop {
         match rx.recv() {

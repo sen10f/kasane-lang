@@ -55,8 +55,5 @@ fn t.worker(writer: bool) -> std.thread.JoinHandle<(), std.alloc.System> uses [a
             }
         },
     )
-    match spawned {
-        Ok(handle) => handle
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    spawned
 end t.worker

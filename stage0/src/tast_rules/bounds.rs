@@ -85,7 +85,7 @@ impl<'a> B<'a> {
             }
             // `()`・生ポインタは比較・複製・出力だけ。Display は持たない。
             Ty::Unit | Ty::Ptr(..) => (!UNIT_TRAITS.contains(&tr)).then(|| t.clone()),
-            // クロージャ (Copy・Clone は呼び出し側の `marker_unsat` が見る) は比較・ハッシュ・Display できない。Debug は `SpawnError<F>` のように閉包を抱える型の unwrap が要るので通す (中身は出さない)。
+            // クロージャ (Copy・Clone は呼び出し側の `marker_unsat` が見る) は比較・ハッシュ・Display できない。Debug は閉包を抱える型の unwrap が要るので通す (中身は出さない)。
             Ty::Closure { .. } => (!(tr.starts_with("core.ops.Fn") || matches!(tr, "core.ops.Copy" | "core.ops.Clone" | "alloc.alloc.TryClone" | "core.fmt.Debug"))).then(|| t.clone()),
             // `dyn Tr` は Tr 自身とその requires だけ。
             Ty::Dyn(n, ..) => (!self.dyn_has(n, tr, 0)).then(|| t.clone()),

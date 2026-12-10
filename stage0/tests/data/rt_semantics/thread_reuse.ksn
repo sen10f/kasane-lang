@@ -9,10 +9,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
                 k
             },
         )
-        let h = match spawned {
-            Ok(h) => h
-            Err(_e) => core.panic.panic("spawn failed")
-        }
+        let h = spawned
         sum = sum + h.join()
         i = i + 1u64
     }

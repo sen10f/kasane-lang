@@ -189,10 +189,7 @@ fn t.worker() -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, thread
             }
         },
     )
-    match spawned {
-        Ok(handle) => handle
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    spawned
 end t.worker
 
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, thread] panics may
@@ -500,10 +497,7 @@ fn t.worker(k: u64) -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, 
             }
         },
     )
-    match spawned {
-        Ok(handle) => handle
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    spawned
 end t.worker
 "#;
 

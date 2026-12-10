@@ -17,7 +17,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console, thread] panics 
             let g = t.M.lock()
             **g.get()
         },
-    ).unwrap()
+    )
     let mut s = std.string.String.new()
     s.push_u64(h.join()).unwrap()
     std.io.print_line(s.as_str()).unwrap()

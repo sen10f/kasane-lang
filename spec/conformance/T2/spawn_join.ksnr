@@ -1,0 +1,11 @@
+fn main() -> Result<(), std::io::Error> {
+    let handle = std::thread::spawn(
+        std::alloc::SYSTEM,
+        || -> u32 {
+            40u32.wrapping_add(2u32)
+        },
+    );
+    core::check::eq(handle.join(), 42u32);
+    std::io::print_line("joined")?;
+    Ok(())
+}

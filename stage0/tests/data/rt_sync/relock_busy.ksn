@@ -11,10 +11,7 @@ fn t.sleeper() -> std.thread.JoinHandle<(), std.alloc.System> uses [alloc, threa
             }
         },
     )
-    match spawned {
-        Ok(handle) => handle
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    spawned
 end t.sleeper
 
 fn t.go() -> () uses [alloc, state, thread, time.mono] panics may

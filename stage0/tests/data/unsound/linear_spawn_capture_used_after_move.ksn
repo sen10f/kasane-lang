@@ -10,10 +10,7 @@ fn t.bad() -> u32 uses [alloc, thread] panics may
             t.close(r)
         },
     )
-    match spawned {
-        Ok(h) => core.mem.drop(h.join())
-        Err(_e) => core.panic.panic("spawn")
-    }
+    core.mem.drop(spawned.join())
     t.close(r)
 end t.bad
 

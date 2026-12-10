@@ -23,10 +23,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, state, thre
             r
         },
     )
-    let worker = match spawned {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    let worker = spawned
     let v = worker.join()
     core.check.eq(v, 3u64)
     core.mem.drop(std.io.print_line("guard while ok"))

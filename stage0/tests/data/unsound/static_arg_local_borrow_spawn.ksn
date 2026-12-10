@@ -15,8 +15,5 @@ fn t.start() -> std.thread.JoinHandle<usize, std.alloc.System> uses [alloc, thre
             r.len()
         },
     )
-    match spawned {
-        Ok(h) => h
-        Err(_e) => core.panic.panic("spawn failed")
-    }
+    spawned
 end t.start

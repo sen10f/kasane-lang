@@ -22,6 +22,6 @@ fn t.main() -> () uses [alloc, state, suspend, thread] panics may
                 v
             })
         },
-    ).unwrap()
+    )
     core.mem.drop(th.join())
 end t.main
