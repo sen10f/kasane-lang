@@ -1478,10 +1478,11 @@ fn derive_try_clone_runs_and_builds_alike() {
     c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache);
     let o = c.output().unwrap();
     let out = text(&o.stdout) + &text(&o.stderr);
-    // `Vec<W>` の `try_clone` はネイティブに下ろせない (下ろせない形は退避せず E9040 で止まる)。下ろせるようになったら、
-    // 実行ファイルの出力が `ksn run` と同じことの確認に戻す。
-    assert_eq!(o.status.code(), Some(1), "{}", out);
-    assert!(out.contains("E9040") && out.contains("try_clone"), "{}", out);
+    assert_eq!(o.status.code(), Some(0), "{}", out);
+    let p = t.0.join("target").join("debug").join(if cfg!(windows) { "t.exe" } else { "t" });
+    let r = Command::new(&p).output().unwrap();
+    assert_eq!(r.status.code(), Some(0), "{}", text(&r.stderr));
+    assert_eq!(text(&r.stdout), text(&interp.stdout), "build and run outputs differ");
     let _ = fs::remove_dir_all(&cache);
 }
 

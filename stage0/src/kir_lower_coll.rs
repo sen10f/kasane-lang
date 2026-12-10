@@ -2684,6 +2684,32 @@ fn try_local_method(lw: &mut Lw, e: &V, s: usize, kind: Kind, m: &str) -> LR<Opt
     method_on(lw, e, line, Some(s), kind, hdr, m, items(&f[1]))
 }
 
+/// 所有物を持たない構造体・列挙型で、利用者が `try_clone` を書いていないもの (derive の TryClone は欄ごとの複製 = 値のコピー)。
+fn plain_cloneable(lw: &Lw, t: Ty) -> bool {
+    let Ty::Agg(ai) = t else { return false };
+    let ag = lw.aggs.borrow();
+    let user_name = ag.generic_args.get(&ai).map_or_else(|| ag.defs[ai as usize].name.clone(), |(fq, _)| fq.clone());
+    !ag.is_vec(t) && !ag.owns_heap(t) && !lw.p.defs.iter().any(|d| d.kw == "fn" && d.name == format!("{}.try_clone", user_name))
+}
+
+/// 受け手 `recv` (型 `rt`。値か参照) が `plain_cloneable` な集成体なら、`Ok(コピー)`。結果の型は式 `e` の型 (`Result<T, AllocError>`)。
+pub(crate) fn plain_try_clone(lw: &mut Lw, e: &V, recv: VId, rt: Ty) -> Option<VId> {
+    let at = match rt {
+        Ty::Agg(_) => rt,
+        Ty::Ref(_, Pointee::Agg(ai)) => Ty::Agg(ai),
+        _ => return None,
+    };
+    if !plain_cloneable(lw, at) {
+        return None;
+    }
+    let res = lw.ty_of(e).ok()?;
+    if !matches!(res, Ty::Res(p, _) if p.ty() == at) {
+        return None;
+    }
+    let v = if rt == at { recv } else { lw.emit(at, Op::Load(recv)) };
+    Some(lw.emit(res, Op::Ok(v)))
+}
+
 /// `v.try_clone()` (`Vec<T>`) の下ろし: 新しいバッファを確保して要素を 1 つずつ複製し、`Ok(Vec)` を返す。
 /// 要素はスカラー (値のコピー) か `String` / `Vec<u8>` のヘッダ (バイト列の複製)。それ以外の集成体は対象外。
 fn vec_try_clone(lw: &mut Lw, e: &V, line: usize, h: VId, el: Ty) -> LR<Option<VId>> {
@@ -2730,6 +2756,9 @@ fn vec_try_clone(lw: &mut Lw, e: &V, line: usize, h: VId, el: Ty) -> LR<Option<V
 /// 入れ子に所有物を持つヘッダや構造体は対象外 (浅いコピーになるため拒む)。
 fn clone_elem_val(lw: &mut Lw, v: VId, t: Ty, line: usize) -> LR<VId> {
     if !matches!(t, Ty::Agg(_)) {
+        return Ok(v);
+    }
+    if plain_cloneable(lw, t) {
         return Ok(v);
     }
     let ag = lw.aggs.borrow();

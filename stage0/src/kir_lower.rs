@@ -1861,6 +1861,12 @@ impl<'a> Lw<'a> {
                 if meth == "try_clone" && args.is_empty() && rt.is_int() {
                     return self.int_cmp_named("try_clone", recv, recv, line);
                 }
+                // 所有物を持たない構造体・列挙型 (derive の TryClone) の `try_clone`: 値のコピーを `Ok` に包む。
+                if meth == "try_clone" && args.is_empty() {
+                    if let Some(r) = coll::plain_try_clone(self, e, recv, rt) {
+                        return Ok(Some(r));
+                    }
+                }
                 if matches!(meth.as_str(), "cmp" | "eq") && args.len() == 1 && rt.is_int() {
                     let Some(b) = self.expr(&args[0])? else { return Ok(None) };
                     return self.int_cmp_named(&meth, recv, b, line);
