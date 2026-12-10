@@ -239,3 +239,50 @@ spec/guarantees.toml の G1 の `strength.stage5` は、`DENY_UNTYPED_IN_USER = 
 ### 検証 (その 5)
 
 `--tier fast --profile dev-fast` の 1 回: 1582 passed、失敗は lock_v4・rt_semantics (上の順序の不具合。直して再実行して通った)・ui_parity (lock 待ち。直さない)。cargo check (既定・`--no-default-features --bins`・`-p ksn-verify`)・`-p ksn-verify` の単体 100・`spec/tools/check_all.py` は通った。
+
+## 続き (2026-12-10 その 6): bref の型つき化・固定長配列・スレッドの環境・realloc
+
+### 数え方の変更
+
+`KSN_UNTYPED_STATS` の目録は、unsafe を持つ全権の関数 (`full_power`。型なしの Ptr の命令を置ける) を `UserFull` と出し、`User` に数えない。前回までの「利用者の関数」の数はこれを含んでいたので、下の表の最初の行 (443) はそのまま、2 行目以降は全権の関数を除く (除いた分は ffi.ascending の `core.ptr.read` など数個)。走査は 67 パッケージ・dev-fast の実行体。
+
+### 再走査の推移 (利用者の関数の型なしの命令 延べ / 関数 / 関数の鍵で重複を除いた形の数)
+
+| | 命令 | 関数 | 形 |
+|---|---|---|---|
+| 開始 (前回の最後) | 443 | 234 | 331 |
+| bref#N (構造体・タプル・列挙型を指す Option<&T>) | 316 | 135 | 231 |
+| Area::Fixed (局所の固定長配列) | 250 | 116 | 165 |
+| 全権の関数を除く + 枠への直の読み書き | 228 | 111 | 143 |
+| スレッドの補助・大域の Rec・Vec ヘッダの bref・realloc | 173 | 90 | 91 |
+| One(agg)⇔Rec の flow 直結 | 99 | 46 | 65 |
+
+最後の 99 個・46 関数・65 形が今の残り。`DENY_UNTYPED_IN_USER` は false のまま。
+
+### 直した根 (その 6)
+
+1. **bref の型つき化**: `Option<&T>` の `bref` を、指す先が構造体・タプル・列挙型・Vec/String のヘッダのとき `bref#N` (番地の欄 `ptr#One(T)`) にした (`AggTab::bref_to`・`is_bref_name`)。作る所 (`lower_ty` の `Option<&T>` と `pay_of`・`pick_elem`・`Some(&x)`) と名前で見る所 (`is_bref_name`) をそろえた。`Some(&x)` は参照から欄の型へ直に bitcast する。`match_ref_option` の bref (Option 自身の番地) とスカラー・`&str` を指す bref は型なし (`bref`) のまま。
+2. **局所の固定長配列**: 区域 `Area::Fixed { elem, n }` (kverify/kir.rs。文面は `area#K fixed <型> <個数>`)。検算器 (ptrcheck): `frame.bytes` の大きさ ≥ n × 要素の大きさ。`ptr.add` の結果は `One(elem)` で、位置が定数なら要素の大きさの倍数で n 個の内、定数でなければ `index_of` で添字を取り添字 < n (分岐の辺の事実。上限は定数 ≤ n)。直の読み書き (`field_of`) は定数の位置が要素の大きさの倍数で n 個の内。先頭の要素への参照 (bitcast)・同じ要素の列 (`fat` の ptr の欄) への読み替え (`fixed_elems_pair`。領域の先頭のときだけ、verify.rs と ptrcheck の両方) を通す。型づけ (`kir_ptrtype::type_fixed_frames`) は枠の使い道が「定数・変数の位置の ptr.add とその結果の要素への参照・読み書き」「先頭の要素への参照」「fat の組を作る make」「枠そのものへの定数の位置の読み書き」だけのものに付ける。通らない所は `repair` が取り下げる。`coerce` は make の ptr の欄へ Fixed → Elems を直に bitcast する (忘れて作り直すと型なしの命令になる)。単体の試験 `fixed_frame_array_needs_const_in_range_or_a_branch_fact`。
+3. **realloc**: `fresh_alloc_elems` を `heap.realloc`・`heap.realloc.lim` の結果にも掛けた (要求バイト数 size までのどのビット列も正しい 1 バイト要素の列。範囲は heap.alloc と同じく添字 < size)。`reserve` が広げた緩衝を見出しの ptr 欄へ書く bitcast が型なしにならず、read_text 系 (`read_to_end`) が 0 になった。補助の関数へは出していない。
+4. **スレッド**: 項目の書き込み (tag・取り込み値・深さ) を `ksn.thr.fill.<key>[.d]`、結果の読みを `ksn.thr.res.<型>` (どちらも origin = rt の補助。uses は `[]`・panic なし。呼び先は `ksn.thr.ent`) に出した。呼ぶ側は call だけ。
+5. **大域の領域 (static の Atomic・Mutex)**: `global.bytes` を、読み書きの欄が決まる関数 (origin ≠ rt) で `Rec` の番地にし、`ptr.add` の定数の位置の結果 (欄 1 つの `One`) を検算器 (`elem_ptradd` の Rec の枝) が通す。`global.bytes` の型は `ptr#k` でもよい (verify.rs・kir の文面の読み)。origin = rt の補助の本体は公理の表の hash に入っているので型づけで書き換えない (書き換えると `ksn.thr.release` の hash が合わず、ネイティブの下ろしが退避して VM の束に落ちる。chan_bounded の `drop_receiver_while_blocked` が VM の協調実行で止まらなくなって見つかった。直して通った)。
+6. **flow の直結**: `kir_ptrtype::flow` が、`One(agg)` ⇔ 同じ配置の `Rec` の間は忘れる bitcast を挟まず直に読み替える (ブロック引数・戻り値・呼び出しの引数。`one_rec_pair` が検算器と同じ判定)。Vec のヘッダの番地を渡す形が 0 になった。
+
+### 残り (99 個・46 関数・65 形)
+
+| 数 | 形 | 次の手 |
+|---|---|---|
+| 12+8+8+… | 列挙型のペイロードの欄への参照 (`ptr.add` で欄の番地 → `bitcast ref<T>`): json.write・ui.event.route/replay・ui.render.batch_* | **判断が要る**。検算器だけで型つきにするには、番地を作る所が「その列挙子の tag を確かめた枝の中」であることを言う規則 (tag を読んだ値と欄の読みが同じ入れ物か、間に書き込みがないか) が要る。重なる欄がすべて int/float なら tag なしでも範囲の内だが、json の `Bool(bool)` のように +8 に bool の列挙子がある型は通らない。もう 1 つは補助の関数 (`ksn.pay.ref.<型>.<位置>` で origin = rt) に出す案: 呼ぶ側の raw は 0 になるが、tag の確かめは下ろしの責任のまま公理に移るだけ。今回は入れていない (ユーザーの判断待ち)。 |
+| 7 | `Vec<Option<T>>` の要素 (ui.state.Arena.get_mut・Tree.commit): 要素が `Option` で区域の要素にできない | `typable_elem` に Option を足す (Option の配置を `Rec` にする) か、`Arena` を Kasane 側で書き換える |
+| 4+2+1.. | `csvtool.agg.parse_num` ・`parse.lex.number`・`parse.lex.last`・`parse.cur.peek`・`fmt.def_range` などの切り出し・窓 (`make<-param:ptr#1`・`mem.load<-Bitcast`) | ブロック引数で持ち回した ptr と長さの組の `make`・読みの証拠 (`slice_pair`・`load_byte_checked` の形) を、`strip_prefix` の下ろしにも広げる |
+| 3 | `make<-ptr.add` (wire.read_request・todo_spa.app.text_of) | `cut_ptradd` の形に合わない切り出し |
+| 数個 | todo.store の `Store.add*` (`ptr.add` の要素の番地が `ptr#15` 等に忘れるもの)・tour.main | 個別 |
+
+### 規則表・保証台帳 (K14・G1)
+
+入れていない (rules_hash が変わり全 lock が E9048 になるため)。K14 の文面に、今回の規則を足す: 「`Area::Fixed` は frame.bytes・static.bytes の先頭の n 個分に収まる領域にだけ置け、`ptr.add` の位置が定数で n 個の内か添字 < n、`Rec` の欄の番地は定数の位置の欄 (位置・型が一致) だけ `One(欄の型)`、`heap.realloc` の結果も確保したばかりの 1 バイト要素の列」。
+
+### 検証 (その 6)
+
+- cargo check 3 通り (既定・`--no-default-features --bins`・`-p ksn-verify`) と `-p ksn-verify` の単体 (101) は下の確かめを参照。
+- kir_ptrtype・kverify_lowered・kverify_stack・kir_native_gaps5/6・vm_lower_arrays・threads・chan_bounded・rt_semantics・lock_v4・kir_rand_optvec は通った。
