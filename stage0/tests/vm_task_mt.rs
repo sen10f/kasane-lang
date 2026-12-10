@@ -95,3 +95,10 @@ fn mutex_spin_poll_vm_matches_native() {
 fn many_waiters_on_a_mutex_flag_vm_matches_native() {
     vm_blocking("blk_waiters", "vm_mt_waiters.ksn", "63");
 }
+
+/// チャネルの端をタスクの閉包 (根の閉包・`std.task.spawn` の閉包) へ move で取り込む形 (7.5)。VM は退避せず、
+/// 送り手と受け手が別のタスクとして切り替わり、ネイティブと同じ 15 になる。
+#[test]
+fn chan_ends_in_task_closures_vm_matches_native() {
+    vm_blocking("chan_cap", "vm_mt_chan_capture.ksn", "15");
+}

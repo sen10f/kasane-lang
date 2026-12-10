@@ -423,6 +423,12 @@ pub struct Parts {
     pub poll: Func,
     pub resume: Func,
     pub pending: Func,
+    /// デバッグ情報の引き継ぎ用: 変換で足した値 → それを作らせた元の値 (中断点の呼び出し)。
+    pub alias: Vec<(VId, VId)>,
+    /// `poll` の各ブロックが辺の外から受け取る値の改名 (元の値番号 → そのブロック内の値番号)。
+    pub rn: Vec<HashMap<VId, VId>>,
+    /// 元の関数の値の数 (これ未満の値番号は元のまま)。
+    pub norig: VId,
 }
 
 /// 関数 `f` の枠の形 (`new` / `poll` / 包み) を作る。`susp` は中断しうる関数の鍵 (葉を含む) → その効果 (`uses`・`may`。枠の new の前の注釈に書く)。
@@ -443,6 +449,8 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
             next = next.max(i.dst + 1);
         }
     }
+    let norig = next;
+    let mut alias: Vec<(VId, VId)> = vec![];
     let mut g = Gen { next, tys, aggs, boxes };
     let fp = g.fresh(Ty::Ptr);
     let ret = f.ret;
@@ -520,7 +528,9 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
                 j += 1;
                 let ch = g.fresh(Ty::Ptr);
                 let (uses, may) = susp[callee].clone();
-                drs[cur].insts.push(Inst { dst: g.fresh(Ty::Unit), ty: Ty::Unit, op: Op::EffNote { uses, may } });
+                let en = g.fresh(Ty::Unit);
+                alias.extend([(en, i.dst), (ch, i.dst)]);
+                drs[cur].insts.push(Inst { dst: en, ty: Ty::Unit, op: Op::EffNote { uses, may } });
                 drs[cur].insts.push(Inst { dst: ch, ty: Ty::Ptr, op: Op::Call { callee: format!("{}.new", callee), args: args.clone() } });
                 let chw = g.fresh(Ty::Ptr);
                 let w = drs.len();
@@ -528,6 +538,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
                 let s = w + 2;
                 let c = w + 3;
                 let r = g.fresh(Ty::Bool);
+                alias.push((r, i.dst));
                 drs[cur].term = Term::Br((w, vec![ch]));
                 // W: 子を進める。
                 drs.push(dr(
@@ -694,6 +705,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
         uses.push(crate::effects::ALLOC.into());
         uses.sort();
     }
+    let rn = cv.rn.clone();
     let poll_fn = Func {
         fqn: format!("{}.poll", f.fqn),
         key: format!("{}.poll", f.key),
@@ -787,7 +799,7 @@ pub fn lower_func(f: &Func, aggs: &[AggDef], boxes: &[(Ty, Ty)], susp: &HashMap<
             blocks: vec![Block { params: vec![], insts: ins, term: Term::Ret(r) }],
         }
     };
-    Ok(Parts { wrapper, new: new_fn, poll: poll_fn, resume: resume_fn, pending: pending_fn })
+    Ok(Parts { wrapper, new: new_fn, poll: poll_fn, resume: resume_fn, pending: pending_fn, alias, rn, norig })
 }
 
 /// `subjects` (鍵と、タスクの番号) を枠の形にする。`tasks` の順 (番号) は `DISPATCH` の表 (`exec_funcs`) と合わせる。
@@ -840,6 +852,7 @@ pub fn transform(m: &mut Module, tasks: &[String]) -> Vec<(String, String)> {
         }
         match lower_func(&f, aggs, &boxes, &susp) {
             Ok(p) => {
+                crate::kir_lower::carry_lines(&f.key, &p.poll, &p.rn, &p.alias, p.norig);
                 if is_susp {
                     out.push(p.wrapper);
                     out.push(p.resume);

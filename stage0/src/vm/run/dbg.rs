@@ -66,6 +66,8 @@ pub struct Fr {
     /// 行を探す命令の位置 (現在のフレームは `Line` 自身、呼び出し元は呼び出し命令)。
     pc: usize,
     base: usize,
+    /// このフレームを持つ協調ワーカー (`Vm::cur_co` と違えば、レジスタは `cos[co]` の中)。
+    co: usize,
 }
 
 pub struct Dbg {
@@ -78,6 +80,10 @@ pub struct Dbg {
     bps: Vec<Bp>,
     next_id: u32,
     mode: Mode,
+    /// 段の動き (`In` / `Over` / `Out`) を数えるワーカー。ほかのワーカーの行では止まらない。
+    step_co: usize,
+    /// DAP の `next` などが指した `threadId` のワーカー (次の `stop` で `step_co` に取り込む)。
+    req_co: Option<usize>,
     pub entry_stop: bool,
     pub started: bool,
     sel: usize,
@@ -130,6 +136,8 @@ pub enum DV {
     Tuple(Vec<DV>),
     Variant(String, Vec<DV>),
     Array(Vec<DV>),
+    /// `HashMap` の (キー, 値) の列 (表示は `{k: v}`)。
+    Map(Vec<(DV, DV)>),
     Opaque(String),
 }
 
@@ -158,13 +166,62 @@ impl DV {
                 }
             }
             DV::Array(xs) => format!("[{}]", xs.iter().map(|x| x.show()).collect::<Vec<_>>().join(", ")),
+            DV::Map(xs) => format!("{{{}}}", xs.iter().map(|(k, v)| format!("{}: {}", k.show(), v.show())).collect::<Vec<_>>().join(", ")),
             DV::Opaque(s) => s.clone(),
         }
     }
 }
 
+/// 型名の最後の名前 (総称の実引数の中の `.` では切らない)。
 fn short(n: &str) -> &str {
-    n.rsplit('.').next().unwrap_or(n)
+    let end = n.find('<').unwrap_or(n.len());
+    let start = n[..end].rfind('.').map_or(0, |i| i + 1);
+    &n[start..end]
+}
+
+/// `HashMap<K, V, A>` の型名から、中身の列の要素 `HashCell<K, V>` の型名を作る。
+fn hash_cell_name(map: &str) -> Option<String> {
+    let inner = map.strip_prefix("alloc.collections.HashMap<")?.strip_suffix('>')?;
+    let (mut depth, mut cuts) = (0usize, vec![]);
+    for (i, c) in inner.char_indices() {
+        match c {
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => cuts.push(i),
+            _ => {}
+        }
+    }
+    let kv = inner.get(..*cuts.get(1)?)?;
+    Some(format!("alloc.collections.HashCell<{}>", kv))
+}
+
+/// 局所の `HashMap` (stdlib の構造体 `cells` / `slots`) から、生きている項目を `{k: v}` として読む。
+/// `cells` の先頭 `slots / 4` 個は索引の格子で、その後ろが `Entry { hash, key, value }` / `Empty`。最大 64 個。
+fn hash_map_value(aggs: &[crate::kir::AggDef], name: &str, fs: &[crate::kir::Field], b: &[u8]) -> Option<DV> {
+    let cell = hash_cell_name(name)?;
+    let ci = aggs.iter().position(|a| a.name == cell)? as u32;
+    let off = |n: &str| fs.iter().find(|f| f.name == n).map(|f| f.off as usize);
+    let h = b.get(off("cells")?..)?;
+    let slots = le(b.get(off("slots")?..)?, 8) as usize;
+    let (p, len) = (le(h, 8) as u64, le(h.get(8..)?, 8) as usize);
+    let base = slots >> 2;
+    let w = size_of(aggs, Ty::Agg(ci)).max(1);
+    if base > len || len > (1 << 32) {
+        return None;
+    }
+    let n = (len - base).min(64);
+    let m = if n == 0 { vec![] } else { read_mem(p + (base * w) as u64, n * w)? };
+    let mut out = vec![];
+    for i in 0..n {
+        if let DV::Variant(v, mut xs) = from_bytes(aggs, Ty::Agg(ci), &m[i * w..], 2) {
+            if v == "Entry" && xs.len() == 3 {
+                let val = xs.pop()?;
+                let key = xs.pop()?;
+                out.push((key, val));
+            }
+        }
+    }
+    Some(DV::Map(out))
 }
 
 fn size_of(aggs: &[crate::kir::AggDef], t: Ty) -> usize {
@@ -270,6 +327,9 @@ fn from_bytes(aggs: &[crate::kir::AggDef], t: Ty, b: &[u8], depth: usize) -> DV 
                     if d.name == "vec" || d.name.starts_with("vec<#") {
                         return vec_value(aggs, &d.name, b);
                     }
+                    if let Some(v) = hash_map_value(aggs, &d.name, fs, b) {
+                        return v;
+                    }
                     DV::Struct(short(&d.name).to_string(), fs.iter().filter(|f| !f.name.starts_with('$')).map(|f| (f.name.clone(), fld(f))).collect())
                 }
                 AggKind::Tuple(fs) => DV::Tuple(fs.iter().map(fld).collect()),
@@ -316,6 +376,20 @@ fn vec_value(aggs: &[crate::kir::AggDef], name: &str, b: &[u8]) -> DV {
     }
 }
 
+/// 要素の型 `et` が分かっている `Vec` のヘッダ {ptr, len, cap} から、最大 64 個の要素を読む。
+fn vec_typed(aggs: &[crate::kir::AggDef], et: Ty, h: &[u8]) -> DV {
+    let (p, n) = (le(h, 8) as u64, le(h.get(8..).unwrap_or(&[]), 8) as usize);
+    let w = size_of(aggs, et).max(1);
+    let k = n.min(64);
+    if k == 0 {
+        return DV::Array(vec![]);
+    }
+    match read_mem(p, k * w) {
+        Some(m) => DV::Array((0..k).map(|i| from_bytes(aggs, et, &m[i * w..], 2)).collect()),
+        None => DV::Opaque(format!("<vec len={}>", n)),
+    }
+}
+
 fn dbg_method(recv: DV, name: &str, args: &[DV]) -> Result<DV, String> {
     let opaque_len = |s: &str| s.strip_prefix("<vec len=").and_then(|x| x.strip_suffix('>')).and_then(|x| x.parse::<i128>().ok());
     match (name, &recv, args) {
@@ -347,17 +421,63 @@ impl<'a> Vm<'a> {
         unsafe { &*self.vers[vi as usize] }
     }
 
+    /// 協調ワーカー (`block_on_threads`) を含む実行中のスレッド (番号は 1 始まりの協調ワーカーの番号、先頭が main)。
+    fn dbg_threads(&self) -> Vec<(usize, String)> {
+        if self.cos.len() <= 1 {
+            return vec![(1, "main".into())];
+        }
+        (0..self.cos.len()).filter(|&i| i == self.cur_co || !self.co_finished(i)).map(|i| (i + 1, if i == 0 { "main".to_string() } else { format!("worker {}", i) })).collect()
+    }
+
+    /// 停止中 (今走っている) のスレッドの番号。
+    fn dbg_tid(&self) -> usize {
+        self.cur_co + 1
+    }
+
     /// 現在の呼び出し列 (内側が先頭)。利用者のコードのフレームだけ。
     fn dbg_frames(&self, cur: Fr, d: &Dbg) -> Vec<Fr> {
         let mut out = vec![cur];
         for fr in self.frames.iter().rev() {
-            out.push(Fr { vi: fr.v, fi: fr.f, pc: (fr.pc as usize).saturating_sub(1), base: fr.base as usize });
+            out.push(Fr { vi: fr.v, fi: fr.f, pc: (fr.pc as usize).saturating_sub(1), base: fr.base as usize, co: self.cur_co });
         }
+        self.retain_user(&mut out, d);
+        out
+    }
+
+    fn retain_user(&self, out: &mut Vec<Fr>, d: &Dbg) {
         out.retain(|f| {
             let file = &self.prog_of(f.vi).funcs[f.fi as usize].file;
             !file.is_empty() && d.user_files.contains(file)
         });
+    }
+
+    /// 止まっていない協調ワーカー `co` の呼び出し列 (内側が先頭)。切り替え点 (`Sched`) で待っている位置から読む。
+    /// まだ始まっていない・終わったワーカーは空。
+    fn dbg_frames_co(&self, co: usize, d: &Dbg) -> Vec<Fr> {
+        if co == self.cur_co {
+            return vec![];
+        }
+        let Some(c) = self.cos.get(co) else { return vec![] };
+        if c.cur == (0, 0, 0, 0) || self.co_finished(co) {
+            return vec![];
+        }
+        let (v, f, pc, base) = c.cur;
+        let mut out = vec![Fr { vi: v, fi: f, pc: (pc as usize).saturating_sub(1), base: base as usize, co }];
+        for fr in c.frames.iter().rev() {
+            out.push(Fr { vi: fr.v, fi: fr.f, pc: (fr.pc as usize).saturating_sub(1), base: fr.base as usize, co });
+        }
+        self.retain_user(&mut out, d);
         out
+    }
+
+    /// ワーカー `co` の呼び出しの深さ (段の比較に使う)。
+    fn co_depth(&self, co: usize) -> usize {
+        if co == self.cur_co { self.frames.len() } else { self.cos.get(co).map_or(0, |c| c.frames.len()) }
+    }
+
+    /// フレーム `f` を持つワーカーのレジスタ。
+    fn regs_for(&self, f: &Fr) -> &[u64] {
+        if f.co == self.cur_co { &self.regs } else { self.cos.get(f.co).map_or(&self.regs[..], |c| &c.regs[..]) }
     }
 
     /// フレームの (行, その行の最初の命令の値番号)。
@@ -376,11 +496,15 @@ impl<'a> Vm<'a> {
     }
 
     /// フレームから見えるローカル変数 (宣言順)。
-    fn fr_vars(&self, f: &Fr) -> Vec<(String, Ty, u32, bool)> {
+    fn fr_vars(&self, f: &Fr) -> Vec<(String, Ty, u32, bool, Option<Ty>)> {
         let (_, vid) = self.fr_pos(f);
         let func = &self.prog_of(f.vi).funcs[f.fi as usize];
         let mut cur: HashMap<u32, Option<&VEv>> = HashMap::new();
+        let blk = (!func.blk_starts.is_empty()).then(|| func.blk_starts.partition_point(|&s| s as usize <= f.pc).saturating_sub(1) as u32);
         for e in &func.evs {
+            if e.blk.is_some() && e.blk != blk {
+                continue;
+            }
             if e.at > vid {
                 break;
             }
@@ -392,20 +516,37 @@ impl<'a> Vm<'a> {
         for (i, (_, e)) in live.iter().enumerate() {
             by_name.insert(e.name.as_str(), i);
         }
-        live.iter().enumerate().filter(|(i, (_, e))| by_name.get(e.name.as_str()) == Some(i)).map(|(_, (_, e))| (e.name.clone(), e.ty, e.slot, e.mem)).collect()
+        live.iter().enumerate().filter(|(i, (_, e))| by_name.get(e.name.as_str()) == Some(i)).map(|(_, (_, e))| (e.name.clone(), e.ty, e.slot, e.mem, e.elem)).collect()
     }
 
-    fn var_value(&self, f: &Fr, ty: Ty, slot: u32, mem: bool) -> DV {
+    /// 変数の値のメモリ上のバイト列 (`mem` なら番地から、レジスタ渡しなら語から)。
+    fn var_raw(&self, f: &Fr, ty: Ty, slot: u32, mem: bool) -> Vec<u8> {
         let aggs = &self.prog_of(f.vi).aggs;
         if mem {
-            let a = self.regs[f.base + slot as usize];
+            return read_mem(self.regs_for(f)[f.base + slot as usize], size_of(aggs, ty)).unwrap_or_default();
+        }
+        let n = slots_of(aggs, ty) as usize;
+        words_to_bytes(&self.regs_for(f)[f.base + slot as usize..f.base + slot as usize + n])
+    }
+
+    fn var_value(&self, f: &Fr, ty: Ty, slot: u32, mem: bool, elem: Option<Ty>) -> DV {
+        let aggs = &self.prog_of(f.vi).aggs;
+        // 要素の型が分かっている `Vec<T>` は、ヘッダ {ptr, len, cap} から T の列として読む (String の見分けに頼らない)。
+        if let (Ty::Ptr, Some(et)) = (ty, elem) {
+            let a = self.regs_for(f)[f.base + slot as usize];
+            if let Some(h) = read_mem(a, 24) {
+                return vec_typed(aggs, et, &h);
+            }
+        }
+        if mem {
+            let a = self.regs_for(f)[f.base + slot as usize];
             return match read_mem(a, size_of(aggs, ty)) {
                 Some(m) => from_bytes(aggs, ty, &m, 0),
                 None => DV::Opaque("<unreadable>".into()),
             };
         }
         let n = slots_of(aggs, ty) as usize;
-        let w = &self.regs[f.base + slot as usize..f.base + slot as usize + n];
+        let w = &self.regs_for(f)[f.base + slot as usize..f.base + slot as usize + n];
         from_bytes(aggs, ty, &words_to_bytes(w), 0)
     }
 
@@ -421,7 +562,7 @@ impl<'a> Vm<'a> {
             self.dbg = Some(d);
             return None;
         }
-        let cur = Fr { vi, fi, pc, base };
+        let cur = Fr { vi, fi, pc, base, co: self.cur_co };
         let depth = self.frames.len();
         let line = line as usize;
         let mut hit: Vec<u32> = vec![];
@@ -451,12 +592,13 @@ impl<'a> Vm<'a> {
             }
         }
         if reason.is_empty() {
-            let stepping = match d.mode {
-                Mode::Run => false,
-                Mode::In => true,
-                Mode::Over(n) => depth <= n,
-                Mode::Out(n) => depth < n,
-            };
+            let stepping = self.cur_co == d.step_co
+                && match d.mode {
+                    Mode::Run => false,
+                    Mode::In => true,
+                    Mode::Over(n) => depth <= n,
+                    Mode::Out(n) => depth < n,
+                };
             if !stepping {
                 self.dbg = Some(d);
                 return None;
@@ -492,7 +634,7 @@ impl<'a> Vm<'a> {
             return;
         }
         if let Some((vi, fi, pc)) = self.panic_at {
-            let cur = Fr { vi, fi, pc: pc as usize, base: self.panic_base };
+            let cur = Fr { vi, fi, pc: pc as usize, base: self.panic_base, co: self.cur_co };
             let frames = self.dbg_frames(cur, &d);
             if !frames.is_empty() {
                 d.stop(self, frames[0], "panic", message, &[]);
@@ -506,7 +648,7 @@ impl<'a> Vm<'a> {
 
 impl Dbg {
     fn lookup(&self, vm: &Vm, f: &Fr, name: &str) -> Option<DV> {
-        vm.fr_vars(f).into_iter().find(|v| v.0 == name).map(|(_, ty, slot, mem)| vm.var_value(f, ty, slot, mem))
+        vm.fr_vars(f).into_iter().find(|v| v.0 == name).map(|(_, ty, slot, mem, el)| vm.var_value(f, ty, slot, mem, el))
     }
 
     pub fn parse_cond(&self, text: &str) -> Result<V, String> {
@@ -516,19 +658,25 @@ impl Dbg {
         Ok(ast)
     }
 
+    /// 名前 `m` で終わる純粋な関数があるか (メソッドの候補。型の照合は呼ぶときにする)。
+    fn has_user_method(&self, m: &str) -> bool {
+        let suffix = format!(".{}", m);
+        self.pure.iter().any(|k| k.ends_with(&suffix))
+    }
+
     fn check_calls(&self, e: &V) -> Result<(), String> {
         use crate::check::strs;
         match nname(e) {
             "Call" if nname(&nf(e)[0]) == "Path" => {
                 let segs = strs(&nf(&nf(e)[0])[0]);
-                if segs.len() >= 2 && !self.pure.contains(&segs.join(".")) && !(segs.len() == 2 && is_dbg_method(&segs[1]) && !segs[0].contains('.')) {
+                if segs.len() >= 2 && !self.pure.contains(&segs.join(".")) && !(segs.len() == 2 && (is_dbg_method(&segs[1]) || self.has_user_method(&segs[1])) && !segs[0].contains('.')) {
                     return Err(format!("`{}` is not allowed in a debugger expression: it is not `uses [] panics never` (or takes `&mut`)", segs.join(".")));
                 }
             }
             "MCall" => {
                 let m = crate::check::st(&nf(e)[1]);
-                if !matches!(m.as_str(), "len" | "is_empty" | "as_str" | "contains" | "starts_with" | "ends_with") {
-                    return Err(format!("method `{}` is not supported in a debugger expression (len is_empty as_str contains starts_with ends_with)", m));
+                if !is_dbg_method(&m) && !self.has_user_method(&m) {
+                    return Err(format!("method `{}` is not supported in a debugger expression (len is_empty as_str contains starts_with ends_with, or a pure `&self` method of the program)", m));
                 }
             }
             _ => {}
@@ -618,7 +766,10 @@ impl Dbg {
                 // `s.len()` は `s` と `len` の 2 部のパスの呼び出しとして読まれる。`s` が局所変数なら受け手 `s` の組み込みメソッド。
                 if segs.len() == 2 && !self.pure.contains(&key) {
                     if let Some(recv) = self.lookup(vm, f, &segs[0]) {
-                        return dbg_method(recv, &segs[1], &args);
+                        return match dbg_method(recv, &segs[1], &args) {
+                            Err(_) if self.has_user_method(&segs[1]) => self.call_method(vm, f, &segs[0], &segs[1], &crate::check::items(&fs[1])),
+                            r => r,
+                        };
                     }
                 }
                 self.call(vm, f, &key, &args)
@@ -627,7 +778,13 @@ impl Dbg {
                 let recv = self.eval(vm, f, &fs[0])?;
                 let name = st(&fs[1]);
                 let args: Vec<DV> = crate::check::items(&fs[2]).iter().map(|a| self.eval(vm, f, a)).collect::<Result<_, _>>()?;
-                dbg_method(recv, &name, &args)
+                match dbg_method(recv, &name, &args) {
+                    Err(e) => match (nname(&fs[0]), self.has_user_method(&name)) {
+                        ("Path", true) if strs(&nf(&fs[0])[0]).len() == 1 => self.call_method(vm, f, &strs(&nf(&fs[0])[0])[0], &name, &crate::check::items(&fs[2])),
+                        _ => Err(e),
+                    },
+                    r => r,
+                }
             }
             "Index" => {
                 let b = self.eval(vm, f, &fs[0])?;
@@ -639,6 +796,101 @@ impl Dbg {
             }
             n => Err(format!("`{}` is not allowed in a debugger expression", n)),
         }
+    }
+
+    /// 局所変数 (または `&x`) を表す式 `node` の、集成体 `want` の生のバイト列 (スロット数に 8 バイト境界で詰める)。
+    fn agg_arg_bytes(&self, vm: &Vm, f: &Fr, node: &V, want: Ty) -> Result<Vec<u8>, String> {
+        use crate::check::strs;
+        let mut n = node;
+        while nname(n) == "Unary" {
+            n = &nf(n)[1];
+        }
+        let segs = if nname(n) == "Path" { strs(&nf(n)[0]) } else { vec![] };
+        let [name] = segs.as_slice() else { return Err("a struct argument must be a local variable (or `&variable`) in a debugger call".into()) };
+        let (ty, mut b) = vm.fr_vars(f).into_iter().find(|v| v.0 == *name).map(|(_, ty, slot, mem, _)| (ty, vm.var_raw(f, ty, slot, mem))).ok_or(format!("no such variable `{}`", name))?;
+        if ty != want {
+            return Err(format!("the type of `{}` does not match the parameter", name));
+        }
+        b.resize(slots_of(&vm.prog_of(f.vi).aggs, want) as usize * 8, 0);
+        Ok(b)
+    }
+
+    /// 利用者のメソッド (`uses [] panics never`) の呼び出し `recv.m(args)`。受け手は局所変数 `var`。
+    /// 受け手・構造体の引数は、その値の生のバイト列を呼び出しの間だけ持つ領域の写しに置いて渡す (値渡しの `self` は語で渡す)。
+    /// `&mut self` も写しの上で走るので、変数そのものは書き換わらない。型は先頭引数の集成体 (参照でも値でも) で決める。
+    fn call_method(&mut self, vm: &mut Vm, f: &Fr, var: &str, m: &str, nodes: &[V]) -> Result<DV, String> {
+        let (ty, bytes) = vm.fr_vars(f).into_iter().find(|v| v.0 == var).map(|(_, ty, slot, mem, _)| (ty, vm.var_raw(f, ty, slot, mem))).ok_or(format!("no such variable `{}`", var))?;
+        let prog = vm.prog_of(f.vi);
+        let Ty::Agg(ai) = ty else { return Err(format!("method `{}` is not supported on this value in a debugger expression", m)) };
+        let suffix = format!(".{}", m);
+        let cands: Vec<u32> = prog.funcs.iter().enumerate().filter(|(_, g)| {
+            self.pure.contains(&g.key) && g.key.ends_with(&suffix) && match g.ptys.first() {
+                Some(Ty::Ref(_, p)) => p.ty() == Ty::Agg(ai),
+                Some(t) => *t == Ty::Agg(ai),
+                None => false,
+            }
+        }).map(|(i, _)| i as u32).collect();
+        let [idx] = cands.as_slice() else {
+            return Err(if cands.is_empty() {
+                format!("method `{}` of this type is not in the running program (it is generic or could not be lowered for the VM)", m)
+            } else {
+                format!("no unique method `{}` (`uses [] panics never`) on this value", m)
+            });
+        };
+        let func = &prog.funcs[*idx as usize];
+        if func.ptys.len() != nodes.len() + 1 {
+            return Err(format!("`{}` takes {} arguments", func.key, func.ptys.len() - 1));
+        }
+        let mut copies: Vec<usize> = vec![];
+        let r = self.build_and_run(vm, f, *idx, &bytes, ty, nodes, &mut copies);
+        for c in copies {
+            super::super::arena::free(c);
+        }
+        r
+    }
+
+    /// `call_method` の本体。領域に置いた写しの番地は `copies` に積む (呼び出しの後に解放する)。
+    #[allow(clippy::too_many_arguments)]
+    fn build_and_run(&mut self, vm: &mut Vm, f: &Fr, idx: u32, recv: &[u8], recv_ty: Ty, nodes: &[V], copies: &mut Vec<usize>) -> Result<DV, String> {
+        let prog = vm.prog_of(f.vi);
+        let func = &prog.funcs[idx as usize];
+        // VM のメモリ検査は領域 (arena) の番地しか通さないので、参照で渡す写しは領域に置く。
+        let mut put = |b: &[u8], copies: &mut Vec<usize>| -> Result<u64, String> {
+            let a = super::super::arena::alloc(b.len().max(8));
+            if a == 0 {
+                return Err("out of memory for the argument copy".into());
+            }
+            copies.push(a as usize);
+            unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), a as *mut u8, b.len()) };
+            Ok(a as u64)
+        };
+        let to_words = |b: &[u8]| -> Vec<u64> { b.chunks(8).map(|c| { let mut w = [0u8; 8]; w[..c.len()].copy_from_slice(c); u64::from_le_bytes(w) }).collect() };
+        let mut words: Vec<u64> = vec![];
+        let mut rb = recv.to_vec();
+        rb.resize(slots_of(&prog.aggs, recv_ty) as usize * 8, 0);
+        match func.ptys[0] {
+            Ty::Ref(..) => words.push(put(&rb, copies)?),
+            _ => words.extend(to_words(&rb)),
+        }
+        for (node, t) in nodes.iter().zip(func.ptys[1..].iter()) {
+            match t {
+                Ty::Ref(_, p) if matches!(p.ty(), Ty::Agg(_)) => {
+                    let b = self.agg_arg_bytes(vm, f, node, p.ty())?;
+                    words.push(put(&b, copies)?);
+                }
+                Ty::Agg(_) => {
+                    let b = self.agg_arg_bytes(vm, f, node, *t)?;
+                    words.extend(to_words(&b));
+                }
+                _ => match (self.eval(vm, f, node)?, t) {
+                    (DV::Int(x, _), t) if t.is_int() => words.push(x as u64),
+                    (DV::Bool(b), Ty::Bool) => words.push(b as u64),
+                    (DV::F64(x), Ty::F64) => words.push(x.to_bits()),
+                    _ => return Err("only integer, bool, float and struct (local variable) arguments are supported in a debugger call".into()),
+                },
+            }
+        }
+        self.run_idx(vm, f, idx, &words)
     }
 
     /// 純粋な関数 `key` を、停止中の VM の上で走らせる (ネストした実行)。
@@ -661,13 +913,23 @@ impl Dbg {
                 _ => return Err("only integer, bool and float arguments are supported in a debugger call".into()),
             }
         }
+        self.run_idx(vm, f, idx, &words)
+    }
+
+    /// 関数 `idx` を語の引数で、停止中の VM の上でネストして走らせ、結果を読む。
+    fn run_idx(&mut self, vm: &mut Vm, f: &Fr, idx: u32, words: &[u64]) -> Result<DV, String> {
+        if f.co != vm.cur_co {
+            return Err("calls are not available in the frame of another worker (select a frame of the stopped worker)".into());
+        }
+        let prog = vm.prog_of(f.vi);
+        let func = &prog.funcs[idx as usize];
         let cur_func = &prog.funcs[f.fi as usize];
         let saved_top = vm.top;
         let saved_res = vm.result.clone();
         let saved_panic = (vm.panic_at, vm.panic_base);
         vm.top = f.base + cur_func.nslots as usize + 64;
         // 呼び出し元の現在のフレームより上だけを使う (最も内側のフレームの `nslots` を超える部分)。
-        let r = vm.exec(f.vi, idx, &words, true);
+        let r = vm.exec(f.vi, idx, words, true);
         let out = vm.result.clone();
         vm.top = saved_top;
         vm.result = saved_res;
@@ -675,7 +937,8 @@ impl Dbg {
         match r {
             Ok(Outcome::Value(_)) => Ok(from_bytes(&prog.aggs, func.ret, &words_to_bytes(&out), 0)),
             Ok(Outcome::Panic(m)) => Err(format!("the call panicked: {}", m)),
-            _ => Err("the call did not finish".into()),
+            Ok(o) => Err(format!("the call did not finish ({:?})", o)),
+            Err(e) => Err(format!("the call failed ({})", e)),
         }
     }
 }
@@ -798,6 +1061,8 @@ impl Dbg {
             bps: vec![],
             next_id: 1,
             mode: Mode::Run,
+            step_co: 0,
+            req_co: None,
             entry_stop: false,
             started: false,
             sel: 0,
@@ -835,7 +1100,7 @@ impl Dbg {
         lines.get(line.wrapping_sub(1)).map(|l| l.trim().to_string()).unwrap_or_default()
     }
 
-    /// 文の桁 (1 始まり)。書き方は 1 通りなので、1 行に 1 文で、桁は字下げの幅 + 1。
+    /// 文の桁 (1 始まり)。下ろしが構文木から記した桁 (`VFunc::cols`) が無い行の近似で、書き方は 1 通りなので、1 行に 1 文で、桁は字下げの幅 + 1。
     fn col_of(&mut self, file: &str, line: usize) -> usize {
         let lines = self.src_cache.entry(file.to_string()).or_insert_with(|| std::fs::read_to_string(file).unwrap_or_default().lines().map(String::from).collect());
         lines.get(line.wrapping_sub(1)).map_or(1, |l| l.len() - l.trim_start().len() + 1)
@@ -952,7 +1217,7 @@ impl Dbg {
             text.push(format!("#{} {} {}:{}", i, j["function"].as_str().unwrap_or(""), j["file"].as_str().unwrap_or(""), j["line"]));
             arr.push(j);
         }
-        self.emit(json!({"event": "stack", "thread": 1, "frames": arr}), text.join("\n"));
+        self.emit(json!({"event": "stack", "thread": vm.dbg_tid(), "frames": arr}), text.join("\n"));
     }
 
     fn cmd_locals(&mut self, vm: &Vm, frames: &[Fr], arg: &str) {
@@ -960,8 +1225,8 @@ impl Dbg {
         let Some(f) = frames.get(idx) else { return self.err("no such frame") };
         let mut arr = vec![];
         let mut text = vec![];
-        for (name, ty, slot, mem) in vm.fr_vars(f) {
-            let s = vm.var_value(f, ty, slot, mem).show();
+        for (name, ty, slot, mem, el) in vm.fr_vars(f) {
+            let s = vm.var_value(f, ty, slot, mem, el).show();
             text.push(format!("{} = {}", name, s));
             arr.push(json!({"name": name, "value": s}));
         }
@@ -1103,7 +1368,14 @@ impl Dbg {
                     self.cmd_print(vm, fr, rest);
                 }
             }
-            "threads" => self.emit(json!({"event": "threads", "threads": [{"id": 1, "name": "main"}]}), "1 main".into()),
+            "threads" => {
+                let ts: Vec<(usize, String)> = match &stop {
+                    Some((vm, _)) => vm.dbg_threads(),
+                    None => vec![(1, "main".into())],
+                };
+                let text = ts.iter().map(|(i, n)| format!("{} {}{}", i, n, if stop.as_ref().is_some_and(|(vm, _)| vm.dbg_tid() == *i) { " (stopped)" } else { "" })).collect::<Vec<_>>().join("\n");
+                self.emit(json!({"event": "threads", "threads": ts.iter().map(|(i, n)| json!({"id": i, "name": n})).collect::<Vec<_>>()}), text);
+            }
             "quit" | "q" | "exit" => return Flow::Resume(Resume::Quit),
             "" => {}
             c => self.err(&format!("unknown command `{}` (break delete breakpoints run continue step next finish bt frame locals print threads quit)", c)),
@@ -1145,14 +1417,17 @@ impl Dbg {
         let frames = vm.dbg_frames(cur, self);
         self.sel = 0;
         let r = if self.dap.is_some() { self.dap_stopped(vm, &frames, reason, message, bp_ids) } else { self.term_stopped(vm, &frames, reason, message, bp_ids) };
-        let depth = vm.frames.len();
+        // 段の動きは、止まったワーカー (DAP が `threadId` で別のワーカーを指したらそのワーカー) の行と深さで数える。
+        let co = self.req_co.take().filter(|&c| c < vm.cos.len().max(1)).unwrap_or(vm.cur_co);
+        self.step_co = co;
+        let depth = vm.co_depth(co);
         self.mode = match r {
             Resume::Continue => Mode::Run,
             Resume::In => Mode::In,
             Resume::Next => Mode::Over(depth),
             Resume::Out => {
                 let ty = vm.prog_of(cur.vi).funcs[cur.fi as usize].ret;
-                self.finish = vm.frames.last().map(|fr| (ty, fr.dst, fr.base as usize));
+                self.finish = if co == vm.cur_co { vm.frames.last().map(|fr| (ty, fr.dst, fr.base as usize)) } else { None };
                 Mode::Out(depth)
             }
             Resume::Quit => Mode::Run,
@@ -1173,7 +1448,7 @@ impl Dbg {
                 t.push_str(&format!(" ({})", message));
             }
             t.push_str(&format!("\n  {} | {}", line, src));
-            self.emit(json!({"event": "stopped", "reason": reason, "message": message, "breakpoints": bp_ids, "thread": 1, "frame": fj}), t);
+            self.emit(json!({"event": "stopped", "reason": reason, "message": message, "breakpoints": bp_ids, "thread": vm.dbg_tid(), "frame": fj}), t);
         }
         loop {
             let Some(line) = Self::read_line() else { break Resume::Quit };
@@ -1251,6 +1526,7 @@ fn children_of(v: &DV) -> Vec<(String, DV)> {
         DV::Struct(_, fs) => fs.clone(),
         DV::Tuple(xs) | DV::Array(xs) => xs.iter().enumerate().map(|(i, x)| (i.to_string(), x.clone())).collect(),
         DV::Variant(_, xs) => xs.iter().enumerate().map(|(i, x)| (i.to_string(), x.clone())).collect(),
+        DV::Map(xs) => xs.iter().map(|(k, v)| (k.show(), v.clone())).collect(),
         _ => vec![],
     }
 }
@@ -1365,11 +1641,23 @@ impl Dbg {
                 respond(req, true, json!({}), None);
                 return DFlow::Run;
             }
-            "threads" => respond(req, true, json!({"threads": [{"id": 1, "name": "main"}]}), None),
+            "threads" => {
+                let ts = stop.as_ref().map_or(vec![(1, "main".to_string())], |(vm, _)| vm.dbg_threads());
+                respond(req, true, json!({"threads": ts.iter().map(|(i, n)| json!({"id": i, "name": n})).collect::<Vec<_>>()}), None);
+            }
             "stackTrace" => {
                 let Some((vm, frames)) = stop.as_ref() else {
                     respond(req, true, json!({"stackFrames": [], "totalFrames": 0}), None);
                     return DFlow::Stay;
+                };
+                // 止まっているワーカーは `frames`、ほかのワーカーは切り替え点で待つ位置から読む (フレームの id に持ち主の番号を載せる)。
+                let co = a["threadId"].as_u64().map_or(vm.cur_co, |t| (t as usize).saturating_sub(1));
+                let other;
+                let frames: &[Fr] = if co == vm.cur_co {
+                    frames
+                } else {
+                    other = vm.dbg_frames_co(co, self);
+                    &other
                 };
                 let start = a["startFrame"].as_u64().unwrap_or(0) as usize;
                 let levels = a["levels"].as_u64().filter(|&n| n > 0).map_or(usize::MAX, |n| n as usize);
@@ -1377,10 +1665,10 @@ impl Dbg {
                 for (i, f) in frames.iter().enumerate().skip(start).take(levels) {
                     let func = &vm.prog_of(f.vi).funcs[f.fi as usize];
                     let (line, _) = vm.fr_pos(f);
-                    let col = self.col_of(&func.file, line);
+                    let col = func.cols.iter().find(|c| c.0 as usize == line).map_or_else(|| self.col_of(&func.file, line), |c| c.1 as usize);
                     let name = std::path::Path::new(&func.file).file_name().map_or(String::new(), |n| n.to_string_lossy().to_string());
                     out.push(json!({
-                        "id": i + 1, "name": func.key,
+                        "id": (co << 20) + i + 1, "name": func.key,
                         "source": {"name": name, "path": func.file},
                         "line": self.line_out(line), "column": self.col_out(col),
                         "presentationHint": "normal",
@@ -1389,7 +1677,7 @@ impl Dbg {
                 respond(req, true, json!({"stackFrames": out, "totalFrames": frames.len()}), None);
             }
             "scopes" => {
-                let fid = a["frameId"].as_u64().unwrap_or(1) as usize - 1;
+                let fid = (a["frameId"].as_u64().unwrap_or(1) as usize).saturating_sub(1);
                 let r = self.new_ref(VarRef::Locals(fid));
                 respond(req, true, json!({"scopes": [{"name": "Locals", "variablesReference": r, "expensive": false}]}), None);
             }
@@ -1407,8 +1695,16 @@ impl Dbg {
                 match kind {
                     Some((Some(idx), _)) => {
                         if let Some((vm, frames)) = stop.as_ref() {
+                            let other;
+                            let (co, idx) = (idx >> 20, idx & 0xFFFFF);
+                            let frames: &[Fr] = if co == vm.cur_co {
+                                frames
+                            } else {
+                                other = vm.dbg_frames_co(co, self);
+                                &other
+                            };
                             if let Some(f) = frames.get(idx) {
-                                let vals: Vec<(String, DV)> = vm.fr_vars(f).into_iter().map(|(n, ty, slot, mem)| (n, vm.var_value(f, ty, slot, mem))).collect();
+                                let vals: Vec<(String, DV)> = vm.fr_vars(f).into_iter().map(|(n, ty, slot, mem, el)| (n, vm.var_value(f, ty, slot, mem, el))).collect();
                                 for (k, v) in vals {
                                     out.push(self.var_json(&k, &v));
                                 }
@@ -1425,12 +1721,12 @@ impl Dbg {
                 respond(req, true, json!({"variables": out}), None);
             }
             "evaluate" => {
-                let idx = match a["frameId"].as_u64() {
-                    Some(f) if f >= 1 => f as usize - 1,
-                    _ => 0,
-                };
+                let fid = a["frameId"].as_u64().filter(|&f| f >= 1).map(|f| f as usize - 1);
                 let r = match stop.as_mut() {
-                    Some((vm, frames)) => match frames.get(idx).copied() {
+                    Some((vm, frames)) => match ({
+                        let idx = fid.unwrap_or(vm.cur_co << 20);
+                        if idx >> 20 == vm.cur_co { frames.get(idx & 0xFFFFF).copied() } else { vm.dbg_frames_co(idx >> 20, self).get(idx & 0xFFFFF).copied() }
+                    }) {
                         Some(f) => self.parse_cond(a["expression"].as_str().unwrap_or("")).and_then(|ast| self.eval(vm, &f, &ast)),
                         None => Err("no frame (the program is not stopped)".to_string()),
                     },
@@ -1451,6 +1747,7 @@ impl Dbg {
                 }
                 let body = if cmd == "continue" { json!({"allThreadsContinued": true}) } else { json!({}) };
                 respond(req, true, body, None);
+                self.req_co = a["threadId"].as_u64().map(|t| (t as usize).saturating_sub(1));
                 return DFlow::Resume(match cmd {
                     "continue" => Resume::Continue,
                     "next" => Resume::Next,
@@ -1485,7 +1782,7 @@ impl Dbg {
         dap.stopped_now = true;
         dap.refs.clear();
         let rs = if reason == "panic" { "exception" } else { reason };
-        let mut body = json!({"reason": rs, "threadId": 1, "allThreadsStopped": true});
+        let mut body = json!({"reason": rs, "threadId": vm.dbg_tid(), "allThreadsStopped": true});
         if !message.is_empty() {
             body["text"] = json!(message);
             body["description"] = json!(if reason == "panic" { format!("panic: {}", message) } else { message.to_string() });

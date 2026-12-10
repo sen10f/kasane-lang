@@ -23,11 +23,11 @@ pub(in crate::vm) enum CoSt {
 }
 
 pub(in crate::vm) struct Co {
-    regs: Vec<u64>,
-    frames: Vec<Frame>,
+    pub(in crate::vm) regs: Vec<u64>,
+    pub(in crate::vm) frames: Vec<Frame>,
     allocs: Vec<*mut std::ffi::c_void>,
     top: usize,
-    cur: Cur,
+    pub(in crate::vm) cur: Cur,
     tls: Vec<Vec<u8>>,
     st: CoSt,
     pub(in crate::vm) idx: usize,
@@ -68,6 +68,11 @@ impl<'a> Vm<'a> {
     /// 協調ワーカーが 2 本以上いて、切り替えてよい (C のコールバックの中ではない) か。
     pub(super) fn coop(&self) -> bool {
         self.mt.on && self.cos.len() > 1 && self.nested == 0
+    }
+
+    /// 協調ワーカー `i` (`cos` の添字) が終わっているか (デバッガのスレッド一覧用)。
+    pub(super) fn co_finished(&self, i: usize) -> bool {
+        matches!(self.cos[i].st, CoSt::Done)
     }
 
     fn co_done(&self, idx: usize) -> Option<bool> {
