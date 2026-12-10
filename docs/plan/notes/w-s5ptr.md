@@ -92,3 +92,58 @@ KIR の文面の版の行が `kir 1` → `kir 2` になったので、KIR の ha
 - 型つき化で壊れた下ろしを直した: 同じ区域の ptr#k どうしの bitcast を検算器で許す、kir_debug・メソッドの受け手・fs/proc の出力・クロージャの引数・core.mem の &mut を ptr#k に対応 (is_ptr / ty_ok)、fat<fat> と fat<?> の食い違いは typable_elem から fat 系を外して揃えた。asshared の診断に型と集成体名を足した。
 - DENY_UNTYPED_IN_USER は false のまま。K14 は未追加 (追加すると rules_hash が変わり全 lock が E9048)。G1 も未変更。理由: 利用者の関数に型なしの命令が 1252 関数に残る (窓の探索ループ find/split/contains の不変量・桁あふれなし、trim の x-1<x と phi 帰納、heap.alloc の緩衝の型づけ、型の混ざったブロック引数、std 関数の型づけ未着手)。csvtool の最後の測定: mem.load<-ptr.add 270、mem.load<-param:ptr 250、mem.store<-param:ptr 205、make<-Bitcast 170 ほか。全パッケージの再測定は未実施。
 - 試験: ksn-verify 89 通過、kir_ptrtype 3、kverify_depth/lowered/parity 通過、kir_native_gaps6 他の fast の失敗は直して再実行で通過。残る失敗は既知: E2088 の試験入力 (kir_native の llvm_build_debug…、kir_lower の ieq、kir_lower2 の kir_agg* 系)、ui_parity は kasane.lock の stdlib 前提 (E9048。lock は書き換えない指示のため未更新)。
+
+## 続き (2026-12-10 その 4): 全パッケージの再走査と根の撤去 (a)〜(e) の一部
+
+### 目録の取り方
+
+`KSN_UNTYPED_STATS=3 ksn build` (build が通らないパッケージは `ksn test`) をパッケージごとに新しい `KSN_CACHE_DIR` で走らせ、`UNTYPED <起源> <関数> <数>` と `UOP <起源> <関数> <形>` を集計した (`cache hit` だと目録が出ないので、キャッシュ置き場を毎回消す)。走査の対象は apps・examples・ui・selfhost・stage0/tests/data (kasane.toml のあるもの) の 69 パッケージ。bench の参照解 (kasane.toml が無い .ksn) と stdlib (origin = std。利用者の関数ではない) は数えていない。`rc 1` のパッケージ (selfhost/fmt・resolve・types・lower 系の一部、ui の一部、stage0/tests/data の多く) は kasane.lock の stdlib 前提 (E9048) などで build が止まり、止まる前に下ろせた分の数しか出ない (過小)。同じ ui の関数が ui/kasane 系の複数パッケージに重ねて出るので、数は「関数×パッケージ」の延べ。
+
+### 基準 (この回の最初。先端 3901c389)
+
+利用者の関数 862 本、型なしの命令 5092 個。形ごと (上位):
+
+| 数 | 形 |
+|---|---|
+| 1035 | mem.load<-ptr.add (要素・窓の探索ループの読み。添字 < 長さが言えない) |
+| 694 | make<-Bitcast (型なしの ptr から作る組。String の複製・切り出し・trim) |
+| 425 | mem.load<-field (チャネルの状態 `Sender`/`Receiver` の `ptr` 欄の先の欄の読み。todo・shortener の pool) |
+| 282 | bitcast ptr->ptr#k <-ptr.add |
+| 239 | ptr.add<-mem.load |
+| 192 | mem.store<-ptr.add |
+| 176 | bitcast ptr->ptr#k <-borrow |
+| 174 | mem.load<-Bitcast |
+| 163+163 | ptr.add<-HeapAlloc / bitcast ptr->ptr#k <-HeapAlloc (確保した緩衝のコピーのループ) |
+| 155 | make<-field |
+| 145 | bitcast ptr->ptr#k <-mem.load |
+| 140+133 | bitcast ptr->ref<agg> <-field / <-ptr.add |
+| 76+69 | mem.load / mem.store <-param:ptr (ブロック引数が型なしに落ちたもの) |
+
+パッケージ別の上位: selfhost/driver 1299、apps/todo 635、examples/shortener 454、selfhost/emit 372、apps/wiki 305、apps/csvtool 290。
+
+### 直した根
+
+1. **(c) ブロック引数の型 (kir_ptrtype `retype`)**: ループで持ち回す見出しの番地は、引数どうしが輪になるので「どの入り口も同じ型」を求める従来の判定が自分自身で食い違って型なしに落ちていた。型なしの引数を「未定」から始めて、入り口の型の合流 (一致か食い違い) を変わらなくなるまで回す形にした。信頼しない側の推測で、検算器が型の流れを見直す。
+2. **集成体 1 つの区域 (`One(agg)`) の読み書き**: `Vec<String>` などの要素への `ptr.add` の結果は `One(agg)` だが、そこから欄を読むには見出しの区域 (`Rec`) が要る。`One(agg)` ⇔ 同じ配置の `Rec` の bitcast を検算器 (ptrcheck `one_rec_pair`・verify.rs の bitcast) が、欄ごとの型が同じと確かめたときだけ通す。下ろしの側 (`rec_views`) は読み書きの前にその見方を置き、同じブロックの同じ番地は使い回す (読んだ ptr と長さの組が同じ入れ物からと分かるように)。型つき化した後の `retype` を毎回走らせ、借用の複製・読みの結果の型を行き渡らせる (`type_ref_casts` の後の再推測)。
+3. **(d) 窓の探索・走査ループ (kir_lower_for / kir_lower_str)**: `for c in s.chars()` を `i == len` で抜ける形から `i < len` で続ける形にし、2〜4 バイトの読みと chars の `next`・`split_once`・`starts_with`・`ends_with`・`find`・`split_at`・`split` の窓の比較の読みは `load_byte_checked` (添字 < 長さを分岐で確かめてから読む。外れたら 0 で、正しい UTF-8・`i ≤ len` の下では起きない) にした。`checked_slice` (`from ≤ end ≤ len` を分岐で確かめてから `ptr.add(from)` と `len = end - from` を作る。外れたら空) を `trim`・`trim_start`・`trim_end`・`strip_prefix`・`strip_suffix`・`split_once`・`split_at`・`split` の片に使った。分岐の辺の事実が、検算器の「添字 < 長さ」「切り出し」の規則 (`reach`・`cut_ptradd`) をそのまま満たす。
+4. **(e) trim の `x - 1 < x`**: 末尾を削るループは `j - 1 < len` が帰納でしか言えないので、`load_byte_checked` の確かめで読む形にした (算術の証明を足さない)。長さ 0 (と cap 0) の組は、どの番地とでも組める証拠として `slice_pair` が受ける (`checked_slice` の「外れたら空」の側。要素が 1 つも範囲に入らない)。
+5. **(b) `heap.alloc` の緩衝**: 確保したばかりの 1 バイト要素 (u8・i8) の列 (`heap.alloc n` / `heap.alloc.lim n` の結果を要素の列にする `bitcast ptr → ptr#k`) は、どのビット列も正しい要素なので型なしの Ptr の命令に数えない (検算器 `fresh_alloc_elems`)。範囲は `ptr.add` の添字 < n (確保のバイト数。分岐の辺の事実)・`make` の長さ (と cap) ≤ n で見る。切り出しは通さない。下ろしの側 (`type_allocs`) は、`coerce` が組の ptr の欄へ置く型つきの番地を確保の直後に置き直し、コピーの書き込み先の `ptr.add` の基点にする。`String::from`・`clone`・`try_clone` のコピーのループが通る。
+6. 検算器の試験: `one_agg_and_its_rec_cast_both_ways`・`fresh_alloc_copy_needs_the_size_fact` を足した (`-p ksn-verify` 91)。
+
+### 再走査 (この回の途中、(1)〜(5) の split・chars_next を入れる前の実行体で測った数)
+
+利用者の関数 449 本、型なしの命令 1785 個 (基準の 35%)。形ごと:
+
+| 数 | 形 |
+|---|---|
+| 425 | mem.load<-field (チャネル) |
+| 201 | mem.load<-ptr.add |
+| 158 | make<-ptr.add (`split` の片・chars_next。後で直した分を含む) |
+| 143 | make<-Bitcast |
+| 140 | bitcast ptr->ref<agg> <-field (Box の中身・Option<Box>) |
+| 124 | mem.load<-Bitcast |
+| 94+80 | bitcast ptr->ptr#k / ref<agg> <-ptr.add |
+| 74 | bitcast ptr->ptr#k <-Bitcast |
+| 70 | ptr.add<-mem.load |
+
+パッケージ別: selfhost/driver 335 (1299)、apps/todo 317 (635)、examples/shortener 302 (454)、examples/threads 88 (88)、ui_demo 66 (98)、selfhost/borrow・effects・lower 各 65 (204)、apps/wiki 33 (305)、apps/csvtool 6 (290)、apps/notes 14 (169)、selfhost/emit 34 (372)。

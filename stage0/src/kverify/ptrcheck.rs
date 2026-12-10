@@ -261,6 +261,9 @@ pub fn scan_ex(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>, Vec<VId>) {
                             tyv(*a)?;
                             if matches!(c.area(k)?, Area::Elems { .. }) && region_bytes(&c, *a).is_some() {
                                 0
+                            } else if fresh_alloc_elems(&c, k, *a).is_some() {
+                                // 確保したばかりの 1 バイト要素の列 (`heap.alloc n` の結果)。どのビット列も正しい要素で、範囲は下の `ptr.add`・`make` が n で見る。
+                                0
                             } else {
                                 1
                             }
@@ -272,7 +275,7 @@ pub fn scan_ex(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>, Vec<VId>) {
                         (Ty::Ptr(j), Ty::Ptr(k)) if j != k => return Err("型つきの ptr どうしの bitcast は使えない (忘れる向きは型の流れ、作る向きは型なしの ptr から)".into()),
                         _ => 0,
                     },
-                    Op::Make { variant: None, fields } => slice_pair(&c, i.ty, fields)?,
+                    Op::Make { variant: None, fields } => slice_pair(&c, at, i.ty, fields)?,
                     // 組の欄 (ptr・長さ・cap) の 1 つだけを取り替えると、組が食い違う。証拠の形が無いので数える。
                     Op::SetField { off, .. } if slice_shape(&c, i.ty).is_some_and(|fs| fs.iter().any(|f| f.off == *off)) => 1,
                     // 局所の領域を型つきの番地にする (Vec・String の見出しなど): 区域の配置がフレームの大きさに収まること。
@@ -391,7 +394,7 @@ fn slice_shape<'a>(c: &Ctx<'a>, t: Ty) -> Option<&'a [Field]> {
 /// `make` が「要素の列の ptr と長さ」の組 (`fat` の形: +0 が型つきの要素の列の ptr、+len_off が usize) を作るとき、組が食い違わない証拠があるか。
 /// 証拠の形: (1) 大きさの分かる領域の先頭と、それに収まる定数の長さ、(2) 同じ入れ物の ptr の欄と長さの欄を読んだもの (複写)。
 /// 無ければ型なしの Ptr の命令 1 つと数える (組の食い違いは、後の `ptr.add` の範囲の検算の前提を壊す)。
-fn slice_pair(c: &Ctx, t: Ty, fields: &[VId]) -> Result<usize, String> {
+fn slice_pair(c: &Ctx, at: (usize, usize), t: Ty, fields: &[VId]) -> Result<usize, String> {
     let Some(fs) = slice_shape(c, t) else { return Ok(0) };
     let Ty::Ptr(k) = fs[0].ty else { return Ok(0) };
     let Area::Elems { elem, .. } = *c.area(k)? else { return Ok(0) };
@@ -409,6 +412,27 @@ fn slice_pair(c: &Ctx, t: Ty, fields: &[VId]) -> Result<usize, String> {
             break;
         }
         p = *q;
+    }
+    // 確保したばかりの 1 バイト要素の列 (`heap.alloc n`): 残りの欄 (len・cap) がすべて n 以下と分岐の事実から言えること。
+    if let Some(n) = fresh_alloc_elems(c, k, p) {
+        if fs.iter().zip(fields).skip(1).all(|(f, v)| f.ty == Ty::Usize && c.reach(at, *v, false, &|x| x == n)) {
+            return Ok(0);
+        }
+    }
+    // 先頭から n 個 (ptr は入れ物自身の ptr、長さ n ≤ 同じ入れ物の長さ。`s[..end]`)。cap の欄を持つ組には使わない。
+    if fs.len() == 2 && fs[1].ty == Ty::Usize {
+        if let Ok((h, po, is_mem)) = origin(c, p) {
+            if let Some(len_at) = po.checked_add(fs[1].off) {
+                // 長さの欄の読みそのもの (複写) は下の複写の規則 (間に書き込みがないこと) で見る。
+                if !is_len_of(c, fields[1], h, len_at, is_mem) && c.reach(at, fields[1], false, &|v| is_len_of(c, v, h, len_at, is_mem)) {
+                    return Ok(0);
+                }
+            }
+        }
+    }
+    // 長さ (と cap) がすべて定数 0 なら、どの番地とでも組める (要素が 1 つも範囲に入らない)。
+    if fs.iter().zip(fields).skip(1).all(|(f, v)| f.ty == Ty::Usize && c.const_of(*v) == Some(0)) {
+        return Ok(0);
     }
     let sz = size_of(&c.m.aggs, elem) as i128;
     // 組の残りの欄 (len と、あれば cap の usize) が、すべて領域に収まる定数か、同じ入れ物の同じ位置の欄の読みか。
@@ -477,6 +501,24 @@ fn origin(c: &Ctx, mut p: VId) -> Result<(VId, u32, bool), String> {
     Err("要素の列の番地は見出しの記憶 (mem.load) か fat の欄 (field) から読んだ値のはず".into())
 }
 
+/// `p` が `heap.alloc n` (か `heap.alloc.lim n`) の結果を 1 バイトの要素 (u8・i8) の列 (区域 `k`) にしたもの (オフセット 0 の `ptr.add` を通り抜ける) なら、その n (確保のバイト数 = 要素数)。
+/// `a` を直に渡すと、`a` 自体が確保の結果のときも見る (bitcast の被演算子の側)。
+fn fresh_alloc_elems(c: &Ctx, k: u32, mut a: VId) -> Option<VId> {
+    if !matches!(c.area(k), Ok(Area::Elems { elem: Ty::U8 | Ty::I8, .. })) {
+        return None;
+    }
+    for _ in 0..8 {
+        match &c.defs.get(&a)?.2.op {
+            Op::HeapAlloc(n) | Op::HeapAllocL(n) => return Some(*n),
+            Op::Bitcast { src: Ty::Ptr(0), a: b } => a = *b,
+            Op::Bitcast { src: Ty::Ptr(j), a: b } if *j == k => a = *b,
+            Op::PtrAdd { p: q, off } if c.const_of(*off) == Some(0) => a = *q,
+            _ => return None,
+        }
+    }
+    None
+}
+
 /// 位置 `off` が `i * size` (size 1 なら `i` そのもの) の形のときの `i`。
 fn index_of(c: &Ctx, off: VId, size: i128) -> Result<VId, String> {
     match c.defs.get(&off).map(|d| &d.2.op) {
@@ -502,6 +544,13 @@ fn elem_ptradd(c: &Ctx, at: (usize, usize), dst: VId, a: u32, r: u32, p: VId, of
     let Area::Elems { elem, len_off } = *c.area(a)? else {
         return Err(format!("区域 {} は要素の列ではない (ptr.add の結果を型つきにできるのは要素の列の番地だけ)", a));
     };
+    if let Some(n) = fresh_alloc_elems(c, a, p) {
+        // 確保したばかりの 1 バイト要素の列 (`heap.alloc n`): 添字 < n (確保したバイト数) が言えれば範囲の内。切り出しは通さない。
+        if r != a && matches!(c.area(r)?, Area::One(t) if *t == elem) && c.reach(at, off, true, &|v| v == n) {
+            return Ok(());
+        }
+        return Err("確保したばかりの列の番地に、添字 < 確保したバイト数を言う支配する分岐がない".into());
+    }
     let (h, po, is_mem) = origin(c, p)?;
     let len_at = po.checked_add(len_off).ok_or("len_off が大きすぎる")?;
     let size = size_of(&c.m.aggs, elem) as i128;
@@ -816,5 +865,51 @@ mod tests {
         assert_eq!(check(&m, &m.funcs[0]), Ok(0));
         let m = module(ar, &b(3));
         assert!(check(&m, &m.funcs[0]).is_err());
+    }
+
+    #[test]
+    fn one_agg_and_its_rec_cast_both_ways() {
+        // 構造体 1 つの区域 ⇔ 同じ配置の見出しの区域。配置が違う区域とは変換できない。
+        let ar = "agg#0 struct vec size=24 align=8 {ptr:ptr#3@0 len:usize@8 cap:usize@16}\narea#1 one agg#0\narea#2 rec 24 0:ptr#3,8:usize,16:usize\narea#3 elems u8 8\narea#4 rec 24 0:ptr#3,8:usize,16:u64\n";
+        let b = |k: u32| format!("  b0(%0: ptr#1):\n    %1: ptr#{k} = bitcast.ptr#{k}.ptr#1 %0\n    %2: usize = mem.load.usize %1 +8\n    %3: unit = const.unit ()\n    ret %3\n");
+        let m = module(ar, &b(2));
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0));
+        assert!(verify_module(&m).is_empty());
+        let m = module(ar, &b(4));
+        assert!(!verify_module(&m).is_empty());
+    }
+
+    #[test]
+    fn fresh_alloc_copy_needs_the_size_fact() {
+        // `heap.alloc n` を u8 の列にして、i < n の辺で 1 バイトずつ書き、長さ n の組にする (String の複製の形)。
+        let ar = "agg#0 struct fat size=16 align=8 {ptr:ptr#1@0 len:usize@8}\narea#1 elems u8 8\narea#2 one u8\n";
+        let body = "  b0(%0: usize):
+    %1: ptr = heap.alloc %0
+    %2: ptr#1 = bitcast.ptr#1.ptr %1
+    %3: usize = const.usize 0
+    br b1(%3)
+  b1(%4: usize):
+    %5: bool = icmp.lt.usize %4, %0
+    br_if %5, b2(), b3()
+  b2():
+    %6: ptr#2 = ptr.add %2, %4
+    %7: u8 = const.u8 0
+    %8: unit = mem.store.u8 %6 +0, %7
+    %9: usize = const.usize 1
+    %10: usize = add.usize.wrap %4, %9
+    br b1(%10)
+  b3():
+    %11: agg#0 = make(%2, %0)
+    %12: unit = const.unit ()
+    ret %12
+";
+        let m = module(ar, body);
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0));
+        // 添字の辺の事実が無い (本体が偽の辺) と通らない。
+        let m = module(ar, &body.replace("br_if %5, b2(), b3()", "br_if %5, b3(), b2()"));
+        assert!(check(&m, &m.funcs[0]).is_err());
+        // 組の長さが確保の大きさ以下と言えないと数える。
+        let m = module(ar, &body.replace("make(%2, %0)", "make(%2, %4)"));
+        assert_eq!(check(&m, &m.funcs[0]), Ok(1));
     }
 }

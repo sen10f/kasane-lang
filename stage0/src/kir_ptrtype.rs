@@ -71,6 +71,12 @@ pub fn legalize(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg::
         repair(m, &mut f);
         coerce(m, &mut f, &sigs);
         repair(m, &mut f);
+        // 型つきにした確保 (`coerce` が組の ptr の欄へ置く `bitcast ptr → ptr#k`) の、途中の書き込み先の型を引き直す。
+        if type_allocs(m, &mut f) {
+            retype(m, &mut f, &one_of);
+            coerce(m, &mut f, &sigs);
+            repair(m, &mut f);
+        }
         m.funcs[fi] = f;
     }
     // 目録 (KSN_UNTYPED_STATS=1): 型なしの Ptr の命令が残る関数と数。=2 は利用者の関数の本体、=3 は命令の種類ごとの数。
@@ -144,6 +150,46 @@ fn type_ref_casts(m: &mut Module, tab: &std::cell::RefCell<crate::kir_lower::agg
             m.areas = tab.borrow().areas.clone();
         }
     }
+}
+
+/// 確保したばかりのバイト列 (`heap.alloc n`) を後で 1 バイト要素の列の型つきの番地にしている (`bitcast ptr → ptr#k`) とき、
+/// 確保の直後にその型つきの番地を置き、途中の `ptr.add` の基点をそれにする (コピーのループの書き込み先)。
+fn type_allocs(m: &Module, f: &mut Func) -> bool {
+    let mut want: HashMap<VId, Ty> = HashMap::new();
+    for i in f.blocks.iter().flat_map(|b| b.insts.iter()) {
+        if let (Op::Bitcast { src: Ty::Ptr(0), a }, Ty::Ptr(k)) = (&i.op, i.ty) {
+            if k != 0 && matches!(m.areas.get(k as usize - 1), Some(Area::Elems { elem: Ty::U8 | Ty::I8, .. })) {
+                want.entry(*a).or_insert(i.ty);
+            }
+        }
+    }
+    if want.is_empty() {
+        return false;
+    }
+    let mut next = fresh(f);
+    let mut alias: HashMap<VId, VId> = HashMap::new();
+    for b in f.blocks.iter_mut() {
+        let old = std::mem::take(&mut b.insts);
+        for i in old {
+            let (dst, is_alloc) = (i.dst, matches!(i.op, Op::HeapAlloc(_) | Op::HeapAllocL(_)));
+            b.insts.push(i);
+            if let (true, Some(t)) = (is_alloc, want.get(&dst)) {
+                b.insts.push(Inst { dst: next, ty: *t, op: Op::Bitcast { src: Ty::Ptr(0), a: dst } });
+                alias.insert(dst, next);
+                next += 1;
+            }
+        }
+    }
+    let mut any = false;
+    for i in f.blocks.iter_mut().flat_map(|b| b.insts.iter_mut()) {
+        if let Op::PtrAdd { p, .. } = &mut i.op {
+            if let Some(a) = alias.get(p) {
+                *p = *a;
+                any = true;
+            }
+        }
+    }
+    any
 }
 
 /// 構造体 `ai` の配置そのものの `Rec` (欄がスカラー・番地・usize だけのもの)。

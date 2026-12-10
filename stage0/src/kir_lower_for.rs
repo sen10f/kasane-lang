@@ -145,10 +145,9 @@ fn split_for(lw: &mut Lw, _line: usize, s: VId, sep: VId, name: Option<String>, 
         lw.rebind_slot(*s, chp[k2 + 3], slot_tys[k2]);
     }
     let ck = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: t1i, b: t1k });
-    let sp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: s_ptr, off: ck });
-    let sb = lw.emit(Ty::U8, Op::MemLoad { p: sp, off: 0 });
-    let cp = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: sep_ptr, off: t1k });
-    let cb = lw.emit(Ty::U8, Op::MemLoad { p: cp, off: 0 });
+    // `i + k < s_len` と `k < sep_len` は算術・等値の分岐からは言えないので、確かめて読む (外れたら 0。起きない)。
+    let sb = load_byte_checked(lw, s_ptr, ck, s_len);
+    let cb = load_byte_checked(lw, sep_ptr, t1k, sep_len);
     let diff = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Ne, ty: Ty::U8, a: sb, b: cb });
     let ni = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: t1i, b: one });
     let k1 = lw.emit(Ty::Usize, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: t1k, b: one });
@@ -162,10 +161,8 @@ fn split_for(lw: &mut Lw, _line: usize, s: VId, sep: VId, name: Option<String>, 
     for (k, s) in slots.iter().enumerate() {
         lw.rebind_slot(*s, bp[k + 2], slot_tys[k]);
     }
-    let piece_ptr = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: s_ptr, off: bfrom });
-    let piece_len = lw.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: bend, b: bfrom });
     let fat = lw.fat_ty();
-    let piece = lw.emit(fat, Op::Make { variant: None, fields: vec![piece_ptr, piece_len] });
+    let piece = checked_slice(lw, fat, s_ptr, s_len, bfrom, bend);
     lw.scopes.push(vec![]);
     let depth = lw.scopes.len() - 1;
     if let Some(n) = &name {
@@ -377,7 +374,7 @@ fn width_block(lw: &mut Lw, n: u32, lead_mask: u32, lead_shift: u32,
 }
 
 /// `ptr[idx]` を `idx < len` を確かめて読む (外れたら 0。正しい UTF-8 では起きない)。確かめる辺の事実が、検算器に添字 < 長さを言わせる。呼び出し後の `lw.cur` は合流のブロック。
-fn load_byte_checked(lw: &mut Lw, ptr: VId, idx: VId, len: VId) -> VId {
+pub(super) fn load_byte_checked(lw: &mut Lw, ptr: VId, idx: VId, len: VId) -> VId {
     let lt = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Lt, ty: Ty::Usize, a: idx, b: len });
     let (okb, _) = lw.new_block(&[]);
     let (badb, _) = lw.new_block(&[]);
@@ -390,6 +387,47 @@ fn load_byte_checked(lw: &mut Lw, ptr: VId, idx: VId, len: VId) -> VId {
     lw.cur = Some(badb);
     let z = lw.emit(Ty::U8, Op::Const(0));
     lw.goto(mb, vec![z]);
+    lw.cur = Some(mb);
+    mp[0]
+}
+
+/// `s[from..end]` (`s` = {sp, sl}) を作る。`from ≤ end ≤ sl` を分岐で確かめてから切る (外れたら空。下ろしの作りでは起きない)。
+/// 確かめる分岐の辺の事実が、検算器に切り出しの範囲 (`ptr.add(from)` と長さ `end - from`) を言わせる。呼び出し後の `lw.cur` は合流のブロック。
+pub(super) fn checked_slice(lw: &mut Lw, fat: Ty, sp: VId, sl: VId, from: VId, end: VId) -> VId {
+    let c1 = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Le, ty: Ty::Usize, a: from, b: end });
+    let c2 = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Le, ty: Ty::Usize, a: end, b: sl });
+    let both = lw.emit(Ty::Bool, Op::Bool(BoolOp::And, c1, c2));
+    let (okb, _) = lw.new_block(&[]);
+    let (badb, _) = lw.new_block(&[]);
+    let (mb, mp) = lw.new_block(&[fat]);
+    lw.branch(both, (okb, vec![]), (badb, vec![]));
+    lw.cur = Some(okb);
+    let np = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: sp, off: from });
+    let nl = lw.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: end, b: from });
+    let v = lw.emit(fat, Op::Make { variant: None, fields: vec![np, nl] });
+    lw.goto(mb, vec![v]);
+    lw.cur = Some(badb);
+    let z = lw.emit(Ty::Usize, Op::Const(0));
+    let v = lw.emit(fat, Op::Make { variant: None, fields: vec![sp, z] });
+    lw.goto(mb, vec![v]);
+    lw.cur = Some(mb);
+    mp[0]
+}
+
+/// `s[..end]` (`s` = {sp, sl}) を作る。`end ≤ sl` を分岐で確かめてから、同じ ptr と長さ `end` の組にする (外れたら空)。
+pub(super) fn checked_prefix(lw: &mut Lw, fat: Ty, sp: VId, sl: VId, end: VId) -> VId {
+    let ok = lw.emit(Ty::Bool, Op::Cmp { cc: Cc::Le, ty: Ty::Usize, a: end, b: sl });
+    let (okb, _) = lw.new_block(&[]);
+    let (badb, _) = lw.new_block(&[]);
+    let (mb, mp) = lw.new_block(&[fat]);
+    lw.branch(ok, (okb, vec![]), (badb, vec![]));
+    lw.cur = Some(okb);
+    let v = lw.emit(fat, Op::Make { variant: None, fields: vec![sp, end] });
+    lw.goto(mb, vec![v]);
+    lw.cur = Some(badb);
+    let z = lw.emit(Ty::Usize, Op::Const(0));
+    let v = lw.emit(fat, Op::Make { variant: None, fields: vec![sp, z] });
+    lw.goto(mb, vec![v]);
     lw.cur = Some(mb);
     mp[0]
 }
