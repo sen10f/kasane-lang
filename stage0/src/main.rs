@@ -35,8 +35,6 @@ mod git_tags;
 mod registry;
 mod infer;
 mod fmath;
-mod kir;
-mod kir_axioms;
 mod kir_borrowck;
 mod kir_exec;
 mod assets;
@@ -45,16 +43,21 @@ mod kir_llvm;
 #[cfg(feature = "embedded-llvm")]
 mod embed_llvm;
 mod ir_check;
+/// spawn の子に既定で渡す環境の基本の組 (細分化 4.4、段 2a の EF13)。`CHILD_ENV_VERSION`・`CHILD_ENV_BASE`・`CHILD_ENV_WINDOWS` (Windows でだけ足す組)。
+/// 正本は sysrt.c の表で、build.rs が写す (Rust と C で同じ表)。検算器のクレートは build.rs を持たないので、もと effects.rs にあったこの表は ksn 側に置く。
+#[allow(dead_code)]
+mod child_env {
+    include!(concat!(env!("OUT_DIR"), "/child_env.rs"));
+}
+pub use ksn_verify::{effects, kir, kir_axioms, kverify, ptrwidth}; // 検算器のクレート (stage0/src/kverify)
 mod kir_lower;
 mod kir_opt;
 mod kir_suspend;
 mod cert;
 mod provenance;
 mod kir_term;
-mod kverify;
 mod d3_table;
 mod rule1b;
-mod effects;
 mod leaves_v2;
 mod kir_scalar;
 mod fmt;
@@ -69,6 +72,8 @@ mod lint;
 mod lockapi;
 mod allow_scope;
 mod confine;
+#[cfg(test)]
+mod confine_sys;
 mod lsp;
 mod policy;
 mod approvals;
@@ -79,7 +84,6 @@ mod task;
 mod natives;
 mod net;
 mod process;
-mod ptrwidth;
 mod unsafe_report;
 mod value;
 mod parser;

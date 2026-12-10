@@ -645,7 +645,10 @@ fn timed_out() -> std::io::Error {
 #[panics(never)]
 fn unix_path_ok(p: &[u8]) -> bool {
     let n = p.len();
-    if n < 2usize || at(p, 0usize) != 47usize || at(p, n.wrapping_sub(1usize)) == 47usize {
+    if n < 2usize {
+        return false
+    }
+    if at(p, 0usize) != 47usize || at(p, n - 1usize) == 47usize {
         return false
     }
     for i in core::iter::range(0usize, n) {

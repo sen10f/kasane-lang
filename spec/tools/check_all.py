@@ -133,6 +133,10 @@ rc, out = run(['tools/gen_num_sig.py'])
 cur = open('stdlib/core/num.sig', encoding='utf8', newline='').read()
 step('generated: stdlib/core/num.sig matches tools/gen_num_sig.py output', rc == 0 and out.replace('\r\n', '\n') == cur)
 
+# 5b. intrinsic の印 (.sigx の `//@ sys=`) から作る .sig と公理の表 (kverify/kir_intrinsics.rs) のドリフト (段 5 の D4・CONS-1)
+rc, out = run(['tools/gen_intrinsics.py', '--check'])
+step('generated: spec/stdlib/**/*.sig and kverify/kir_intrinsics.rs match tools/gen_intrinsics.py (the .sigx marks)', rc == 0, out.strip())
+
 # 6. 保証の台帳 (guarantees.toml の語彙と、書いた試験の名前が実在すること)
 rc, out = run(['tools/check_guarantees.py'])
 step('guarantees: spec/guarantees.toml names existing tests', rc == 0, only('FAIL', out, rc))
@@ -143,16 +147,21 @@ names = re.findall(r'(?:starts_with|ends_with)\("[^"]*"\)', src.split('#[cfg(tes
 names += [p for p in files('../stage0/src/**/*.rs') if 'exempt_uses' in open(p, encoding='utf8').read()]
 step('kir: the verifier exempts no callee or caller by a name prefix', not names, ', '.join(names))
 
-# 7b. 検算器の閉包 (kverify/*.rs と kir・effects・kir_axioms・ptrwidth) が下ろし・型推論・TAST を参照しない (段 3。同じ検査を kverify/mod.rs の試験も持つ)
-allowed = {'kir', 'kverify', 'effects', 'kir_axioms', 'ptrwidth'}
-bad = []
-for p in files('../stage0/src/kverify/*.rs') + [f'../stage0/src/{n}.rs' for n in ('kir', 'effects', 'kir_axioms', 'ptrwidth')]:
+# 7b. 検算器 (別クレート stage0/src/kverify = ksn-verify) が依存なしで、ksn の内部 (下ろし・型推論・TAST など) を参照しない (段 3・段 5。同じ検査を lib.rs の試験も持つ)。
+#     境界はクレートの境界そのもの (Cargo.toml に依存が 0 本)。加えて、`crate::` の頭がクレート内のモジュールだけであることを文面でも見る。
+import tomllib
+cm = tomllib.load(open('../stage0/src/kverify/Cargo.toml', 'rb'))
+bad = [f'{k}: {sorted(cm[k])}' for k in ('dependencies', 'dev-dependencies', 'build-dependencies', 'target') if cm.get(k)]
+lib = open('../stage0/src/kverify/lib.rs', encoding='utf8').read()
+allowed = set(re.findall(r'pub mod (\w+)\b', lib)) | set(re.findall(r'^mod (\w+);', lib, re.M))
+for p in files('../stage0/src/kverify/*.rs') + ['../stage0/src/effects.rs']:
     code = open(p, encoding='utf8').read().split('#[cfg(test)]')[0]
     code = '\n'.join(l.split('//')[0] for l in code.split('\n'))
     for m_ in re.finditer(r'crate::(?:\{([^}]*)\}|(\w+))', code):
         heads = [h.strip().split('::')[0] for h in m_.group(1).split(',')] if m_.group(1) is not None else [m_.group(2)]
         bad += [f'{os.path.basename(p)}: crate::{h}' for h in heads if h and h not in allowed]
-step('kverify: the verifier closure depends only on kir and its tables (no lowering, inference or TAST)', not bad, ', '.join(bad))
+    bad += [f'{os.path.basename(p)}: {m_.group(0)}' for m_ in re.finditer(r'\b(?:serde_json|sha2|regex|toml|libc|syn)::|extern crate', code)]
+step('kverify: the verifier crate has no dependencies and refers to no ksn internals (no lowering, inference or TAST)', not bad, ', '.join(bad))
 
 # 8. 「仕様 n.m」の参照が spec/language.md の実在する節を指す (段 0 の D1)
 rc, out = run(['tools/spec_refs.py'])
@@ -203,7 +212,7 @@ def rules_problems():
     if len(ids) != len(set(ids)):
         bad.append('duplicate rule id')
     # kverify の部品 (測定だけの memstats 以外) が、検算器の表に 1 つ以上ある
-    mods = set(re.findall(r'pub mod (\w+);', rd('stage0/src/kverify/mod.rs'))) - {'memstats'}
+    mods = set(re.findall(r'pub mod (\w+);', rd('stage0/src/kverify/lib.rs'))) - {'memstats', 'kir', 'kir_axioms', 'kir_intrinsics', 'ptrwidth', 'sha256', 'effects'}
     used = {os.path.basename(r['file'])[:-3] for r in load('kverify.toml')['rule']}
     if not mods <= used:
         bad.append(f'kverify modules without a rule: {sorted(mods - used)}')
@@ -229,6 +238,9 @@ def rules_problems():
         bad.append(f'effects.toml leaves differ from effects.rs: {sorted(set(ef["leaves"]) ^ set(leaves))}')
     if load('axioms.toml')['status'] != '未整備' and not load('axioms.toml').get('axiom'):
         bad.append('axioms.toml: status 整備 without axiom rows')
+    for a in load('axioms.toml').get('axiom', []):
+        if not isf(a['file']) or a['sym'] not in rd(a['file']):
+            bad.append(f'axioms.toml {a["id"]}: {a["sym"]} not in {a["file"]}')
     return bad
 
 
