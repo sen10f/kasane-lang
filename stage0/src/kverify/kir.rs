@@ -1375,7 +1375,7 @@ pub struct Module {
     pub contracts: Vec<Contract>,
 }
 
-/// 契約の片辺: 原子 ± 定数 (`Const` は定数だけ)。`Param` は関数の引数の添字、`Len` は `&T` の引数の `len()` (検算器は項にしない)。
+/// 契約の片辺: 原子 ± 定数 (`Const` は定数だけ)。`Param` は関数の引数の添字、`Len` は `&T` の引数の `len()` (`&[T]` の引数の `len()` だけ、前段と検算器が値として読む。`CTerm::len_as_param`)。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CSide {
     Param(usize, i128),
@@ -1442,8 +1442,18 @@ pub fn cc_flip(cc: Cc) -> Cc {
 }
 
 impl CTerm {
+    /// `&[T]` の引数 `i` の `len()` を、引数の並びの後ろに足した仮の引数 `np + i` として読む形にする (前段と検算器が `len()` の項を値どうしの比較に直す共通の写し)。
+    /// `result.len()` (`usize::MAX`) など範囲外の添字はそのまま `Len` に残す。
+    pub fn len_as_param(&self, np: usize) -> CTerm {
+        let side = |s: CSide| match s {
+            CSide::Len(i, a) if i < np => CSide::Param(np + i, a),
+            s => s,
+        };
+        CTerm { cc: self.cc, l: side(self.l), r: side(self.r) }
+    }
+
     /// `pre` を入口で成り立つ事実にしたもの (前段と検算器が同じ導出を使う)。引数どうしは `x - y` の区間、引数と定数は `x` の区間から、
-    /// オフセットなしの比較 (`Lt`・`Le`・`Gt`・`Ge`・`Ne`) に弱める。`Result`・`Len` を含む項は事実にしない。
+    /// オフセットなしの比較 (`Lt`・`Le`・`Gt`・`Ge`・`Ne`) に弱める。`Result`・`Len` を含む項は事実にしない (`len_as_param` で `Len` を引数にしてから呼ぶと `len()` の項も事実になる)。
     pub fn entry_facts(&self) -> Vec<(Cc, FSide, FSide)> {
         let (cc, l, r) = (self.cc, self.l, self.r);
         let mut out = vec![];

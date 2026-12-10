@@ -3485,6 +3485,23 @@ impl<'a> Checker<'a> {
         tag(&t) == "prim" && st(tel(&t, 1)).starts_with('u')
     }
 
+    /// `x.get() + k` などが範囲型の区間から溢れないと言えるか (下ろし `kir_lower::range_get_fits` と同じ判定。検算器 K12 が区間の事実から確かめ直す)。
+    fn range_get_fits(&self, e: &V, env: &Env) -> bool {
+        let f = nf(e);
+        // `x.get()` の型は ty_of が決めないことがあるので、接尾辞のあるリテラルの側から取る。
+        let (lt, rt) = (self.ty_of(&f[1], env), self.ty_of(&f[2], env));
+        let t = if tag(self.strip(&lt)) == "prim" { self.strip(&lt) } else { self.strip(&rt) };
+        if tag(t) != "prim" || !crate::program::DISTINCT_BASES.contains(&st(tel(t, 1)).as_str()) {
+            return false;
+        }
+        let rng = |g: &V| {
+            let gt = self.ty_of(g, env);
+            let gt = self.strip(&gt);
+            (tag(gt) == "named").then(|| self.p.types.get(&st(tel(gt, 1))).and_then(|&i| self.p.defs[i].range)).flatten()
+        };
+        crate::kir_lower::range_get_fits(&st(&f[0]), &f[1], &f[2], crate::program::int_bounds(&st(tel(t, 1))), &rng)
+    }
+
     /// 除数が `x.get()` で、`x` が 0 を含まない範囲型 (`u32 range 1..=..` など。下端が 1 以上) の値か (下ろし・検算器と同じ判定。段 6 の NonZero)。
     fn nonzero_get(&self, r: &V, env: &Env) -> bool {
         let Some(recv) = crate::kir_lower::get_recv(r) else { return false };
@@ -4964,7 +4981,7 @@ impl<'a> Checker<'a> {
                     let what = format!("operator `{}`", st(&f[0]));
                     // 段 1b の DV: 正のリテラルでの `/` `%` は panic しない (下ろしと同じ判定)。
                     let divlit = matches!(st(&f[0]).as_str(), "/" | "%") && (crate::kir_lower::pos_int_lit(&f[2]) || self.nonzero_get(&f[2], env));
-                    if !divlit && !self.arith_proven(e, env) {
+                    if !divlit && !self.range_get_fits(e, env) && !self.arith_proven(e, env) {
                         self.int_op_may_panic(&what, nline(e));
                     }
                 }

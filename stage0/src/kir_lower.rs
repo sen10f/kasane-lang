@@ -1535,7 +1535,8 @@ impl<'a> Lw<'a> {
                         let v = match op.as_str() { "+" => a.checked_add(b), "-" => a.checked_sub(b), "*" => a.checked_mul(b), _ => None };
                         v.is_some_and(|v| t.in_range(v))
                     });
-                let proven = lits_fit || (matches!(op.as_str(), "+" | "-") && self.arith_proven(e, t));
+                let range_fit = t.bits() <= 64 && range_get_fits(op.as_str(), l, r, (t.min(), t.max()), &|g| self.range_of_recv(g));
+                let proven = lits_fit || range_fit || (matches!(op.as_str(), "+" | "-") && self.arith_proven(e, t));
                 if !safe_div && !proven && !self.def.panics.as_deref().map_or(true, |p| p == "may") {
                     return self.err(line, "panics never の関数に整数演算子 (溢れの検査が要る)");
                 }
@@ -2831,6 +2832,22 @@ pub(crate) fn get_recv(r: &V) -> Option<V> {
         }
         _ => None,
     }
+}
+
+/// `x.get() + k` / `k + x.get()` / `x.get() - k` (`x` は範囲型、`k` は 0 以上の整数リテラル) が型の範囲 `bounds` (64 ビット以下) に収まると言えるか。
+/// 検算器 (K12 の `proven`) が範囲型の欄の区間を事実にして同じ形を確かめ直す。`rng` は `get` の受け手の範囲型の区間 (下ろしと検査で受け手の型の引き方が違う)。
+pub(crate) fn range_get_fits(op: &str, l: &V, r: &V, (min, max): (i128, i128), rng: &dyn Fn(&V) -> Option<(i128, i128)>) -> bool {
+    if !matches!(op, "+" | "-") || min < i64::MIN as i128 || max > u64::MAX as i128 {
+        return false;
+    }
+    let lit = |x: &V| (nname(x) == "Lit" && st(&nf(x)[0]) == "int").then(|| parse_int(&nf(x)[1])).flatten().filter(|&k| k >= 0 && k <= max);
+    let (x, k) = match (lit(r), lit(l)) {
+        (Some(k), _) => (l, k),
+        (None, Some(k)) if op == "+" => (r, k),
+        _ => return false,
+    };
+    let Some((lo, hi)) = get_recv(x).and_then(|g| rng(&g)).filter(|&(lo, hi)| lo >= min && hi <= max) else { return false };
+    if op == "+" { hi + k <= max } else { lo - k >= min }
 }
 
 pub(crate) fn pos_int_lit(r: &V) -> bool {
