@@ -7,6 +7,7 @@
   tests/repro_check.py ksn [--repo <リポジトリ>] [--rev <リビジョン>]
       ksn 自身 (信頼の変換 4.4 の 1): 同じリビジョンを 2 つの別のパスへ `git worktree` で出し、それぞれ
       `cargo build --release --locked` (別の CARGO_TARGET_DIR、パスは --remap-path-prefix で消す) して実行体を比べる。
+      環境も変える (TZ・LANG・USER・SOURCE_DATE_EPOCH・並列数・パスの深さ)。--target-dir で置き場を 1 つに、--keep で写しを残す。
       時間とディスクが要る (1 本 約 3.5 GB)。ksn の実行体の出どころの確かめなので、日常の run_tests.py には入れない。
 
 終了コード: 0 一致 / 1 不一致 / 2 作れなかった。
@@ -70,27 +71,53 @@ def cmd_pkg(a):
     return 1 if bad else 0
 
 
+def cargo_home():
+    return os.environ.get("CARGO_HOME") or os.path.expanduser("~/.cargo")
+
+
 def cmd_ksn(a):
+    """同じリビジョンを 2 つの別の場所・別の環境で作り、実行体のバイト一致を見る (段 5。信頼の変換 4.4)。
+
+    環境 A と B で変えるもの: 作業ツリーの絶対パス (深さも)・TZ・LANG/LC_ALL・USER/LOGNAME・HOSTNAME・cargo の並列数・
+    SOURCE_DATE_EPOCH (A は固定、B は別の値)。変えないもの: rustc・clang・LLVM・lld・crt/libc (同じ機械、または同じ CI の像)。
+    パスは --remap-path-prefix で消す (build.rs は remap の値を KSN_BUILD_ID に混ぜない)。
+    --target-dir を渡すと、2 本を同じ CARGO_TARGET_DIR で順に作る (置き場を増やさない。間に `cargo clean --release` する)。
+    """
     repo = os.path.abspath(a.repo)
-    outs = []
+    hashes, keep = [], []
+    envs = [
+        dict(TZ="UTC", LANG="C", LC_ALL="C", USER="repro-a", LOGNAME="repro-a", HOSTNAME="host-a", SOURCE_DATE_EPOCH="1700000000", jobs=a.jobs),
+        dict(TZ="Asia/Tokyo", LANG="C.UTF-8", LC_ALL="C.UTF-8", USER="repro-b", LOGNAME="repro-b", HOSTNAME="host-b", SOURCE_DATE_EPOCH="1800000000", jobs=max(1, a.jobs - 1)),
+    ]
     with tempfile.TemporaryDirectory(prefix="repro_ksn_") as base:
         wts = []
-        for n in ("a", "bb"):
+        for n, e in zip(("a", os.path.join("deeper", "bb")), envs):
             wt = os.path.join(base, n, "src")
-            tgt = os.path.join(base, n, "target")
+            tgt = a.target_dir or os.path.join(base, n, "target")
             os.makedirs(os.path.dirname(wt))
             if subprocess.run(["git", "-C", repo, "worktree", "add", "--detach", wt, a.rev]).returncode != 0:
                 return 2
             wts.append(wt)
-            flags = f"--remap-path-prefix={wt}=/ksn-src --remap-path-prefix={os.path.expanduser('~/.cargo')}=/cargo"
-            env = dict(os.environ, CARGO_TARGET_DIR=tgt, RUSTFLAGS=flags)
-            if subprocess.run(["cargo", "build", "--release", "--locked"], cwd=os.path.join(wt, "stage0"), env=env).returncode != 0:
+            flags = f"--remap-path-prefix={wt}=/ksn-src --remap-path-prefix={cargo_home()}=/cargo --remap-path-prefix={os.path.expanduser('~/.rustup')}=/rustup" + (" " + a.rustflags if a.rustflags else "")
+            env = dict(os.environ, CARGO_TARGET_DIR=tgt, RUSTFLAGS=flags, CARGO_BUILD_JOBS=str(e["jobs"]))
+            env.update({k: v for k, v in e.items() if k != "jobs"})
+            if a.target_dir:
+                subprocess.run(["cargo", "clean", "--release"], cwd=os.path.join(wt, "stage0"), env=env)
+            cmd = ["cargo", "build", "--release", "--locked"] + a.cargo_args
+            if subprocess.run(cmd, cwd=os.path.join(wt, "stage0"), env=env).returncode != 0:
                 return 2
-            outs.append(os.path.join(tgt, "release", "ksn"))
-        same = sha(outs[0]) == sha(outs[1])
+            exe = os.path.join(tgt, "release", "ksn")
+            hashes.append(sha(exe))
+            if a.keep:  # 同じ target-dir は次のビルドで消えるので、不一致の調べ用に写す (2 本だけ)
+                os.makedirs(a.keep, exist_ok=True)
+                dst = os.path.join(a.keep, f"ksn-{len(hashes)}")
+                shutil.copyfile(exe, dst)
+                keep.append(dst)
         for wt in wts:
             subprocess.run(["git", "-C", repo, "worktree", "remove", "--force", wt])
-    print("repro_check ksn: " + ("一致" if same else "不一致"))
+    same = hashes[0] == hashes[1]
+    print(f"repro_check ksn: A={hashes[0]} B={hashes[1]}")
+    print("repro_check ksn: " + ("一致" if same else "不一致 (cmp -l で調べる: " + " ".join(keep) + ")"))
     return 0 if same else 1
 
 
@@ -104,6 +131,11 @@ def main():
     k = sp.add_parser("ksn")
     k.add_argument("--repo", default=ROOT)
     k.add_argument("--rev", default="HEAD")
+    k.add_argument("--target-dir", help="2 本とも同じ CARGO_TARGET_DIR で順に作る (間に cargo clean --release)")
+    k.add_argument("--rustflags", default="", help="RUSTFLAGS に足す旗 (RUSTFLAGS は ~/.cargo/config.toml の rustflags を置き換えるので、リンカの旗などをここへ)")
+    k.add_argument("--keep", help="実行体の写しを置く場所 (不一致の調べ用)")
+    k.add_argument("--jobs", type=int, default=4, help="A の cargo 並列数 (B は 1 少ない)")
+    k.add_argument("--cargo-args", nargs=argparse.REMAINDER, default=[], help="cargo build の追加の引数 (例: --no-default-features)")
     args = p.parse_args()
     sys.exit(cmd_pkg(args) if args.mode == "pkg" else cmd_ksn(args))
 

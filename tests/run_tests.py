@@ -369,6 +369,20 @@ for rel in ui_pkgs:
         step(f'ui: ksn {" ".join(args)} {rel}', r.returncode == 0, (r.stdout + r.stderr)[-800:])
 print(f'     ui の ksn check / fmt --check / test --both: {len(ui_pkgs)} パッケージ, {time.monotonic() - t0:.1f} 秒')
 
+# 13. 再現の確かめ (段 5・F8): 同じ入力を 2 つの別の作業ツリーで作ってバイト一致。
+#     pkg: examples/demo (ネイティブを作れない環境は returncode 2 で skip)。
+#     ksn: ksn 自身を 2 つの作業ツリー・2 つの環境で作る (cargo build --release 2 回。約 7 GB・長いので KSN_REPRO_KSN=1 のときだけ。CI の repro ジョブが回す)。
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'repro_check.py'), 'pkg', os.path.join(ROOT, 'examples', 'demo'), '--ksn', RSEXE],
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+if r.returncode == 2:
+    print('skip repro_check pkg (ネイティブのビルドが出来ない環境)')
+else:
+    step('tests/repro_check.py pkg (2 つの作業ツリーで同じ成果物)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
+if os.environ.get('KSN_REPRO_KSN') == '1':
+    r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'repro_check.py'), 'ksn', '--repo', ROOT],
+                       capture_output=True, text=True, encoding='utf-8', errors='replace')
+    step('tests/repro_check.py ksn (2 つの作業ツリー・環境で同じ ksn)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
+
 print()
 print('ALL TESTS PASSED' if not failures else f'{len(failures)} FAILED: {failures}')
 sys.exit(1 if failures else 0)
