@@ -1017,7 +1017,11 @@ impl<'a> Lw<'a> {
                     let fat = self.emit(Ty::Agg(ai), Op::Load(v));
                     self.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 })
                 }
-                _ => self.coerce_fn(v, ret),
+                _ => {
+                    // 配列を返す: 本体の値 (`{ptr, len}`、領域は関数のフレーム) をいま読んで値にする (戻ると領域は無くなる)。
+                    let v = self.fat_to_array(v, ret);
+                    self.coerce_fn(v, ret)
+                }
             };
             if self.vty(v) != ret {
                 return Err(format!("本体の値の型が戻り値の型と合わない ({} / {})", self.name_ty_dbg(self.vty(v)), self.name_ty_dbg(ret)));
@@ -1557,7 +1561,8 @@ impl<'a> Lw<'a> {
                         let v = match op.as_str() { "+" => a.checked_add(b), "-" => a.checked_sub(b), "*" => a.checked_mul(b), _ => None };
                         v.is_some_and(|v| t.in_range(v))
                     });
-                let proven = lits_fit || (matches!(op.as_str(), "+" | "-") && self.arith_proven(e, t));
+                let range_fit = t.bits() <= 64 && range_get_fits(op.as_str(), l, r, (t.min(), t.max()), &|g| self.range_of_recv(g));
+                let proven = lits_fit || range_fit || (matches!(op.as_str(), "+" | "-") && self.arith_proven(e, t));
                 if !safe_div && !proven && !self.def.panics.as_deref().map_or(true, |p| p == "may") {
                     return self.err(line, "panics never の関数に整数演算子 (溢れの検査が要る)");
                 }
@@ -2141,6 +2146,8 @@ impl<'a> Lw<'a> {
             (cd.name.clone(), HashMap::new())
         };
         let gn = mono::tnames(cd);
+        // 呼び先の型の中の const パラメータ (`[u8; M]`) の長さを、この呼び出しの束縛で読む。
+        let _cs = crate::types::ConstScope::new(mono::const_map(&tmap));
         let mut pts = vec![];
         for (_, t) in &cd.params {
             match coll::sig_ty(self, &mono::subst_ty(&from_v(t, &gn), &tmap)) {
@@ -2853,6 +2860,22 @@ pub(crate) fn get_recv(r: &V) -> Option<V> {
     }
 }
 
+/// `x.get() + k` / `k + x.get()` / `x.get() - k` (`x` は範囲型、`k` は 0 以上の整数リテラル) が型の範囲 `bounds` (64 ビット以下) に収まると言えるか。
+/// 検算器 (K12 の `proven`) が範囲型の欄の区間を事実にして同じ形を確かめ直す。`rng` は `get` の受け手の範囲型の区間 (下ろしと検査で受け手の型の引き方が違う)。
+pub(crate) fn range_get_fits(op: &str, l: &V, r: &V, (min, max): (i128, i128), rng: &dyn Fn(&V) -> Option<(i128, i128)>) -> bool {
+    if !matches!(op, "+" | "-") || min < i64::MIN as i128 || max > u64::MAX as i128 {
+        return false;
+    }
+    let lit = |x: &V| (nname(x) == "Lit" && st(&nf(x)[0]) == "int").then(|| parse_int(&nf(x)[1])).flatten().filter(|&k| k >= 0 && k <= max);
+    let (x, k) = match (lit(r), lit(l)) {
+        (Some(k), _) => (l, k),
+        (None, Some(k)) if op == "+" => (r, k),
+        _ => return false,
+    };
+    let Some((lo, hi)) = get_recv(x).and_then(|g| rng(&g)).filter(|&(lo, hi)| lo >= min && hi <= max) else { return false };
+    if op == "+" { hi + k <= max } else { lo - k >= min }
+}
+
 pub(crate) fn pos_int_lit(r: &V) -> bool {
     nname(r) == "Lit" && st(&nf(r)[0]) == "int" && parse_int(&nf(r)[1]).is_some_and(|v| v > 0)
 }
@@ -3335,7 +3358,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
         if drop.is_empty() {
             let gen = GEN.with(|g| g.borrow().iter().filter(|k| keys.contains(*k)).cloned().collect());
-            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, heap: 0, gen, sigs: aggs.borrow().sigs.clone(), areas: aggs.borrow().areas.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: vec![], contracts: vec![] };
+            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, heap: 0, gen, sigs: aggs.borrow().sigs.clone(), areas: aggs.borrow().areas.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: vec![], contracts: vec![], trust: vec![], owners: vec![] };
             crate::kir_ptrtype::legalize(&mut m, &aggs);
             m.contracts = contracts_of(p, &m);
             // 中断する関数と閉包の本体を、枠の形 (`.new` / `.poll`) にする (設計_KIR.md 26 章)。変換できなければ落とす。
@@ -3410,7 +3433,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     }
     let depth = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].depth).unwrap_or(0);
     let heap = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].heap).unwrap_or(0);
-    let mut module = Module { funcs, aggs: all_aggs, depth, heap, gen, sigs: aggs.borrow().sigs.clone(), areas: aggs.borrow().areas.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: unlowered_of(&bad), contracts: vec![] };
+    let mut module = Module { funcs, aggs: all_aggs, depth, heap, gen, sigs: aggs.borrow().sigs.clone(), areas: aggs.borrow().areas.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: unlowered_of(&bad), contracts: vec![], trust: vec![], owners: vec![] };
     module.decls = decls_of(p, &module);
     crate::kir_ptrtype::legalize(&mut module, &aggs);
     module.contracts = contracts_of(p, &module);

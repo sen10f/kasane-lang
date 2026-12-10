@@ -1262,6 +1262,24 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
     }
     let externs: HashSet<String> = extern_links.values().cloned().collect();
     crate::ir_check::check(&out, &externs)?;
+    // 関数ごとの照合 (信頼の変換 5.2 の絞った形): KIR の整数の除算・剰余の数を、複製 (`.d`・`.slow`・`.w`) も含め define の上限にする。
+    let mut budget: HashMap<String, usize> = HashMap::new();
+    // 本体を手書きの IR に差し替える関数 (thread_override: チャネルの待ちなど、処理系の固定の文面) は KIR と対応しないので照らさない。
+    for f in m.funcs.iter().filter(|f| thread_override(&f.key, m).is_none()) {
+        // 除算・剰余を出す命令: 割り算そのもの、Option を返す checked の割り算、シフト (量を `urem` で幅に畳む)。
+        let n = f
+            .blocks
+            .iter()
+            .flat_map(|b| &b.insts)
+            .filter(|i| matches!(i.op, Op::Arith { op: Aop::Div | Aop::Rem, .. } | Op::Checked { op: Aop::Div | Aop::Rem, .. } | Op::Shift { .. }))
+            .count();
+        let base = fname(&f.key);
+        let base = &base[2..base.len() - 1];
+        for suf in ["", ".d", ".slow", ".w"] {
+            budget.insert(format!("{}{}", base, suf), n);
+        }
+    }
+    crate::ir_check::per_function(&out, &budget)?;
     Ok(out)
 }
 
@@ -1301,12 +1319,28 @@ fn on_big_stack(cx: &mut Ctx, main: String, depth: u64, target: Option<Target>) 
         }
         cx.globals.push_str("@ksn.rt.mctx = internal global [8192 x i8] zeroinitializer, align 16\n@ksn.rt.nctx = internal global [8192 x i8] zeroinitializer, align 16\n@ksn.rt.code = internal global i32 0\n");
         let size = main_stack_bytes(depth);
+        // 隠しの計測 (G12 の (s)): ビルドのときの環境変数 KSN_STACK_PEAK で、入口の終わりに使ったスタックの量 (`STACKPEAK <バイト>`) を stderr に出す。
+        // 入口のスタック [sp - size + 2 頁, sp) を低い方から語ごとに読み、最初の 0 でない語までを使った量とする (触れていない頁は 0)。
+        // 走査は IR の中だけで (レジスタだけ)、測る道具が積む分を実測に混ぜない。
+        let peak = if std::env::var_os("KSN_STACK_PEAK").is_some() {
+            cx.decl("declare i32 @dprintf(i32, ptr, ...)");
+            cx.globals.push_str(
+                "@ksn.rt.peakfmt = private constant [16 x i8] c\"STACKPEAK %llu\\0A\\00\"\n\
+                 define internal void @ksn.rt.stack_peak(i64 %top, i64 %size) nounwind {\nentry:\n  %b = sub i64 %top, %size\n  %lo = add i64 %b, 8192\n  br label %loop\n\
+                 loop:\n  %p = phi i64 [ %lo, %entry ], [ %n, %next ]\n  %q = inttoptr i64 %p to ptr\n  %v = load volatile i64, ptr %q\n  %nz = icmp ne i64 %v, 0\n  %e = icmp uge i64 %p, %top\n  %st = or i1 %nz, %e\n  br i1 %st, label %done, label %next\n\
+                 next:\n  %n = add i64 %p, 8\n  br label %loop\n\
+                 done:\n  %u = sub i64 %top, %p\n  %r = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr @ksn.rt.peakfmt, i64 %u)\n  ret void\n}\n",
+            );
+            format!("  call void @ksn.rt.stack_peak(i64 %sp, i64 {})\n", size)
+        } else {
+            String::new()
+        };
         return format!(
-            "define internal ptr @ksn.rt.entry(ptr %p) nounwind null_pointer_is_valid {{\nentry:\n  %spp = call ptr @llvm.stacksave.p0()\n  %sp = ptrtoint ptr %spp to i64\n  %fl0 = sub i64 %sp, {fl}\n  store i64 %fl0, ptr @ksn.floor\n  store i64 {dm}, ptr @ksn.dmax\n  %a = load i32, ptr @ksn.rt.main_argc\n  %v = load ptr, ptr @ksn.rt.main_argv\n  %c = call i32 @ksn.rt.entry0(i32 %a, ptr %v)\n  store i32 %c, ptr @ksn.rt.code\n  ret ptr null\n}}\n\n\
+            "define internal ptr @ksn.rt.entry(ptr %p) nounwind null_pointer_is_valid {{\nentry:\n  %spp = call ptr @llvm.stacksave.p0()\n  %sp = ptrtoint ptr %spp to i64\n  %fl0 = sub i64 %sp, {fl}\n  store i64 %fl0, ptr @ksn.floor\n  store i64 {dm}, ptr @ksn.dmax\n  %a = load i32, ptr @ksn.rt.main_argc\n  %v = load ptr, ptr @ksn.rt.main_argv\n  %c = call i32 @ksn.rt.entry0(i32 %a, ptr %v)\n{peak}  store i32 %c, ptr @ksn.rt.code\n  ret ptr null\n}}\n\n\
              define internal void @ksn.rt.entryc() nounwind null_pointer_is_valid {{\nentry:\n  %r = call ptr @ksn.rt.entry(ptr null)\n  ret void\n}}\n\n\
              define i32 @main(i32 %argc, ptr %argv) nounwind null_pointer_is_valid {{\nentry:\n  store i32 %argc, ptr @ksn.rt.main_argc\n  store ptr %argv, ptr @ksn.rt.main_argv\n  %stk = call ptr @mmap(ptr null, i64 {sz}, i32 3, i32 148514, i32 -1, i64 0)\n  %si = ptrtoint ptr %stk to i64\n  %bad = icmp eq i64 %si, -1\n  br i1 %bad, label %direct, label %sw\nsw:\n  %g = call i32 @mprotect(ptr %stk, i64 4096, i32 0)\n  %g0 = call i32 @getcontext(ptr @ksn.rt.nctx)\n  %l = getelementptr i8, ptr @ksn.rt.nctx, i64 8\n  store ptr @ksn.rt.mctx, ptr %l\n  %ssp = getelementptr i8, ptr @ksn.rt.nctx, i64 16\n  store ptr %stk, ptr %ssp\n  %ssf = getelementptr i8, ptr @ksn.rt.nctx, i64 24\n  store i32 0, ptr %ssf\n  %sss = getelementptr i8, ptr @ksn.rt.nctx, i64 32\n  store i64 {sz}, ptr %sss\n  call void (ptr, ptr, i32, ...) @makecontext(ptr @ksn.rt.nctx, ptr @ksn.rt.entryc, i32 0)\n  %sc = call i32 @swapcontext(ptr @ksn.rt.mctx, ptr @ksn.rt.nctx)\n  %code = load i32, ptr @ksn.rt.code\n  ret i32 %code\ndirect:\n  %spp2 = call ptr @llvm.stacksave.p0()\n  %sp2 = ptrtoint ptr %spp2 to i64\n  %fl2 = sub i64 %sp2, 6291456\n  store i64 %fl2, ptr @ksn.floor\n  store i64 {dm}, ptr @ksn.dmax\n  %d = call i32 @ksn.rt.entry0(i32 %argc, ptr %argv)\n  ret i32 %d\n}}\n\n\
              define internal i32 @ksn.rt.entry0(i32 %argc, ptr %argv) nounwind null_pointer_is_valid {{\nentry:\n{rest}",
-            sz = size, fl = size - STACK_MARGIN, dm = crate::kir_exec::depth_limit(depth), rest = rest
+            sz = size, peak = peak, fl = size - STACK_MARGIN, dm = crate::kir_exec::depth_limit(depth), rest = rest
         );
     }
     format!(
@@ -1342,7 +1376,7 @@ fn emit_program_main(cx: &mut Ctx, m: &Module, f: &Func) -> R<String> {
         // 実行器が動いていない (正常に終わった) か、`exit` を通った (panic など) なら、何もせず -2 を返す。
         s.push_str("@ksn_exited = external global i32\n");
         s.push_str(&format!(
-            "define i32 @ksn_resume(i32 %h, i32 %v) \"wasm-export-name\"=\"ksn_resume\" nounwind null_pointer_is_valid {{\nentry:\n  %ex = load i32, ptr @ksn_exited\n  %exd = icmp ne i32 %ex, 0\n  br i1 %exd, label %dead, label %live\nlive:\n  %running = call i1 {}()\n  br i1 %running, label %active, label %dead\nactive:\n  %put = call i1 {}(i32 %h, i32 %v)\n  %r = call {} {}()\n  %pend = call i1 {}()\n  br i1 %pend, label %waiting, label %go\nwaiting:\n  ret i32 -1\ngo:\n",
+            "define i32 @ksn_resume(i32 %h, i32 %v) \"wasm-export-name\"=\"ksn_resume\" nounwind null_pointer_is_valid {{\nentry:\n  %ex = load i32, ptr @ksn_exited\n  %exd = icmp ne i32 %ex, 0\n  br i1 %exd, label %dead, label %live\nlive:\n  %running = call i1 {}()\n  br i1 %running, label %active, label %dead\nactive:\n  %put = call i8 {}(i32 %h, i32 %v)\n  %r = call {} {}()\n  %pend = call i1 {}()\n  br i1 %pend, label %waiting, label %go\nwaiting:\n  ret i32 -1\ngo:\n",
             fname("ksn.task.running"),
             fname("ksn.js.put"),
             rt,

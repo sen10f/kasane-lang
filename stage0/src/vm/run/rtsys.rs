@@ -184,6 +184,7 @@ impl<'a> Vm<'a> {
             NetSock::Listener(l) => Some(l.as_raw_fd()),
             NetSock::Stream(s) => Some(s.as_raw_fd()),
             NetSock::Udp(u) => Some(u.as_raw_fd()),
+            NetSock::UListener(l) => Some(l.as_raw_fd()),
         }
     }
 

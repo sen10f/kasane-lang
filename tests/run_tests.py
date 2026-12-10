@@ -39,20 +39,19 @@ r = subprocess.run(['cargo', 'check', '--release', '--no-default-features', '--b
                    env=dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, 'stage0', 'target', 'nodef')))
 step('stage0: cargo check --no-default-features', r.returncode == 0, r.stderr[-800:])
 
-# 0b. 検算器 (別クレート ksn-verify) が ksn と切り離して単独でビルドでき、行数が決定 39 の上限に収まること (段 5)
+# 0b. 参照実行器 kir_exec の入口 (隠しの KSN_REF_ENGINE=kir_exec は feature `test-hooks` の ksn だけで効く)。信頼の変換 5.6 の基準
+#     (適合試験の脚・engine_compare・fuzz3 が `--ref-ksn` で使う)。target は 2a と同じ `target/hooks`。
+r = subprocess.run(['cargo', 'build', '--release', '--features', 'test-hooks'], cwd=os.path.join(ROOT, 'stage0'), capture_output=True, text=True,
+                   encoding='utf-8', errors='replace', env=dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, 'stage0', 'target', 'hooks')))
+step('stage0: cargo build --features test-hooks (kir_exec の入口)', r.returncode == 0, r.stderr[-500:])
+_ksn_ref = os.path.join(ROOT, 'stage0', 'target', 'hooks', 'release', 'ksn' + ('.exe' if os.name == 'nt' else ''))
+# 0c. 検算器 (別クレート ksn-verify) が ksn と切り離して単独でビルドでき、行数が決定 39 の上限に収まること (段 5)
 r = subprocess.run(['cargo', 'check', '--release', '-p', 'ksn-verify'], cwd=os.path.join(ROOT, 'stage0'),
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
 step('stage0: cargo check -p ksn-verify (依存なしの別クレート)', r.returncode == 0, r.stderr[-800:])
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'kverify_lines.py')],
                    capture_output=True, text=True, encoding='utf-8')
 step('tests/kverify_lines.py (検算器の行数 <= 1 万行)', r.returncode == 0, r.stdout[-800:])
-
-# 0c. 参照実行器 kir_exec の入口 (隠しの KSN_REF_ENGINE=kir_exec は feature `test-hooks` の ksn だけで効く)。信頼の変換 5.6 の基準
-#     (適合試験の脚・engine_compare・fuzz3 が `--ref-ksn` で使う)。target は 2a と同じ `target/hooks`。
-r = subprocess.run(['cargo', 'build', '--release', '--features', 'test-hooks'], cwd=os.path.join(ROOT, 'stage0'), capture_output=True, text=True,
-                   encoding='utf-8', errors='replace', env=dict(os.environ, CARGO_TARGET_DIR=os.path.join(ROOT, 'stage0', 'target', 'hooks')))
-step('stage0: cargo build --features test-hooks (kir_exec の入口)', r.returncode == 0, r.stderr[-500:])
-_ksn_ref = os.path.join(ROOT, 'stage0', 'target', 'hooks', 'release', 'ksn' + ('.exe' if os.name == 'nt' else ''))
 
 # 1. 仕様の機械検証
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'spec', 'tools', 'check_all.py')],
@@ -100,6 +99,11 @@ step('effect link: ヘッダと KIR の効果が食い違わない (E9065 が 0)
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'term_stats.py'), '--check'],
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
 step('term stats: G13 の total の割合が tests/term_baseline.json を下回らない', r.returncode == 0, r.stdout + r.stderr)
+
+# 9c. 段 5 の終わりの条件: TAST の判定 (arith_proof) と KIR の区間の検算 (kverify::arith) の食い違いが 0 件 (全パッケージ・bench の参照解)。fuzz は --fuzz N で別に回す。
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'ivl_stats.py'), '--check'],
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+step('ivl stats: TAST の判定と KIR の区間の食い違いが 0 件', r.returncode == 0, r.stdout + r.stderr)
 
 # 9c. const の初期化式の評価 (kir_exec): コーパス全体で extern・unsafe・std.process に届く初期化式が 0。
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'const_stats.py')],
@@ -369,6 +373,20 @@ for rel in ui_pkgs:
                            encoding='utf-8', errors='replace')
         step(f'ui: ksn {" ".join(args)} {rel}', r.returncode == 0, (r.stdout + r.stderr)[-800:])
 print(f'     ui の ksn check / fmt --check / test --both: {len(ui_pkgs)} パッケージ, {time.monotonic() - t0:.1f} 秒')
+
+# 13. 再現の確かめ (段 5・F8): 同じ入力を 2 つの別の作業ツリーで作ってバイト一致。
+#     pkg: examples/demo (ネイティブを作れない環境は returncode 2 で skip)。
+#     ksn: ksn 自身を 2 つの作業ツリー・2 つの環境で作る (cargo build --release 2 回。約 7 GB・長いので KSN_REPRO_KSN=1 のときだけ。CI の repro ジョブが回す)。
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'repro_check.py'), 'pkg', os.path.join(ROOT, 'examples', 'demo'), '--ksn', RSEXE],
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+if r.returncode == 2:
+    print('skip repro_check pkg (ネイティブのビルドが出来ない環境)')
+else:
+    step('tests/repro_check.py pkg (2 つの作業ツリーで同じ成果物)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
+if os.environ.get('KSN_REPRO_KSN') == '1':
+    r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'repro_check.py'), 'ksn', '--repo', ROOT],
+                       capture_output=True, text=True, encoding='utf-8', errors='replace')
+    step('tests/repro_check.py ksn (2 つの作業ツリー・環境で同じ ksn)', r.returncode == 0, r.stdout[-1500:] + r.stderr[-500:])
 
 print()
 print('ALL TESTS PASSED' if not failures else f'{len(failures)} FAILED: {failures}')

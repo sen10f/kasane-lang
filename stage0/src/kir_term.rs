@@ -10,6 +10,7 @@ use crate::kverify::term::judge;
 /// (tests/term_stats.py が数える。KSN_D5_STATS と同じ形)。下ろせなかった関数は `unlowered`。合否は変えない。
 /// あわせて `TERMV	<ファイル>	<鍵>	<前段の判定>	<最終の KIR の判定|absent|error:…>` を出す (段 3 の終わりの条件の照合)。
 pub fn stats_hidden(prog: Option<&crate::program::Program>, user: &[usize]) {
+    ivl_stats_hidden(prog, user); // cli.rs を触らずに同じ呼び口から出す
     if std::env::var_os("KSN_TERM_STATS").is_none() {
         return;
     }
@@ -38,6 +39,63 @@ pub fn stats_hidden(prog: Option<&crate::program::Program>, user: &[usize]) {
         for (k, _) in lo.unsupported.iter().filter(|(k, _)| *k == d.name || k.starts_with(&pre)) {
             eprintln!("TERM	{}	{}	unlowered", d.file, k);
         }
+    }
+}
+
+/// 隠しの計測 `KSN_IVL_STATS=1` (段 5 の終わりの条件。TAST の判定と KIR の区間の突き合わせ): 最終の KIR (TERMV と同じ) の関数ごとに
+/// `IVL<TAB>ファイル<TAB>鍵<TAB>user|stdlib|stdlib-inst|rt<TAB>never|may<TAB>kir_ok=<N>,kir_bad=<N>,tast=<N|->,why=<種類:数,..>` を stderr に出す。
+/// kir_ok/kir_bad は検算器 `kverify::arith::unproven` が証拠を読めた/読めなかった義務 (`+` `-` の溢れ・`/` `%` の除数・index.check・契約の pre/post)。
+/// tast は前段 (`arith_proof::prove`) が示した `+` `-` と契約の呼び出しの節点数 (利用者の総称でない関数だけ)。合否は変えない。
+/// 食い違い = (a) never の関数で kir_bad > 0 (前段が通したのに検算器が示せない。ネイティブでは E9072)、(b) tast > kir_ok の加減・契約 (前段の過大な主張)。
+pub fn ivl_stats_hidden(prog: Option<&crate::program::Program>, user: &[usize]) {
+    use crate::kir::{Aop, Mode, Op};
+    if std::env::var_os("KSN_IVL_STATS").is_none() {
+        return;
+    }
+    let Some(p) = prog else { return };
+    let lo = crate::kir_lower::lower_user(p, user);
+    let m = match crate::kir_opt::optimize(&lo.module).and_then(|m| crate::kir::parse_module(&crate::kir::print_module(&m))) {
+        Ok(m) => m,
+        Err(e) => return eprintln!("IVLERR	{}", e.replace(['\t', '\n'], " ")),
+    };
+    let tast: HashMap<&str, usize> = user
+        .iter()
+        .map(|&i| &p.defs[i])
+        .filter(|d| !crate::project::is_stdlib_file(&d.file))
+        .map(|d| (d.name.as_str(), crate::arith_proof::prove(p, d).values().filter(|s| s.wrap.is_none()).count()))
+        .collect();
+    for f in m.funcs.iter().filter(|f| f.link.is_none() && !f.blocks.is_empty()) {
+        let bad = crate::kverify::arith::unproven(&m, f);
+        let kind = |s: &str| {
+            if s.contains("溢れない") { "addsub" } else if s.contains("index.check") { "index" } else if s.contains("除数") { "div" } else if s.contains("pre が") { "pre" } else { "post" }
+        };
+        let mut why: std::collections::BTreeMap<&str, usize> = Default::default();
+        for b in &bad {
+            *why.entry(kind(b)).or_default() += 1;
+        }
+        // 義務の総数 (検算器が見る形): 加減・除算・index.check・契約のある関数の呼び出し・post の ret。
+        let sites = f
+            .blocks
+            .iter()
+            .flat_map(|b| &b.insts)
+            .filter(|i| match &i.op {
+                Op::Arith { mode: Mode::Trap, op: Aop::Add | Aop::Sub | Aop::Div | Aop::Rem, .. } | Op::IndexCheck { .. } => true,
+                Op::Call { callee, .. } => m.contracts.iter().any(|c| c.key == *callee && !c.pre.is_empty()),
+                _ => false,
+            })
+            .count();
+        let posts = f.blocks.iter().filter(|b| matches!(b.term, crate::kir::Term::Ret(_))).count() * m.contracts.iter().filter(|c| c.key == f.key && !c.post.is_empty()).count();
+        let ok = (sites + posts).saturating_sub(bad.len());
+        let o = match f.origin {
+            crate::kir::Origin::User => "user",
+            crate::kir::Origin::Stdlib if f.key.contains('<') => "stdlib-inst",
+            crate::kir::Origin::Stdlib => "stdlib",
+            crate::kir::Origin::Rt => "rt",
+        };
+        let t = if f.origin == crate::kir::Origin::User && f.key == f.fqn { tast.get(f.fqn.as_str()).map_or("-".to_string(), |n| n.to_string()) } else { "-".to_string() };
+        let w: Vec<String> = why.iter().map(|(k, n)| format!("{}:{}", k, n)).collect();
+        let file = lo.lines.get(&f.key).map_or("?", |l| l.file.as_str());
+        eprintln!("IVL	{}	{}	{}	{}	kir_ok={},kir_bad={},tast={},why={}", file, f.key, o, if f.may_panic { "may" } else { "never" }, ok, bad.len(), t, w.join(";"));
     }
 }
 
@@ -97,6 +155,25 @@ pub fn depth_stats_hidden(prog: Option<&crate::program::Program>, user: &[usize]
                 Err(w) => format!("unbounded:{}", w.join(",")),
             };
             eprintln!("DEPTH	{}	{}	{}	{}", file, root, kind, v);
+        }
+        // G12 の (s): KSN_FRAME_SIZES_IN (ビルドのときの KSN_FRAME_SIZES_OUT の出力) があれば、根ごとの S(r) (バイト) も出す。
+        // 枠の表に無い関数は 0 (LLVM が枠を持たない・全部畳んだ)。入口は実行系の `ksn.rt.entryc`・`ksn.rt.entry`・`ksn.rt.entry0` (畳まれて無ければ 0) の枠も足す。
+        if let Some(path) = std::env::var_os("KSN_FRAME_SIZES_IN") {
+            let tab = std::fs::read_to_string(path).unwrap_or_default();
+            let mut fr: HashMap<&str, usize> = HashMap::new();
+            for l in tab.lines() {
+                if let Some((n, b)) = l.split_once('\t') {
+                    let e = fr.entry(n).or_default();
+                    *e = (*e).max(b.parse().unwrap_or(usize::MAX / 4));
+                }
+            }
+            let frame = |k: &str| ["", ".slow", ".d", ".w"].iter().map(|x| fr.get(format!("k.{}{}", k, x).as_str()).copied().unwrap_or(0)).max().unwrap_or(0);
+            let base = ["ksn.rt.entryc", "ksn.rt.entry", "ksn.rt.entry0"].iter().map(|k| fr.get(k).copied().unwrap_or(0) + 8).sum::<usize>();
+            for ((file, root, kind), b) in roots.iter().zip(crate::kverify::depth::stack_bytes(&lo.module, &keys, &builtin, &frame)) {
+                if let Ok(s) = b {
+                    eprintln!("STACK	{}	{}	{}	{}", file, root, kind, s + if *kind == "entry" { base } else { 0 });
+                }
+            }
         }
     }
 }

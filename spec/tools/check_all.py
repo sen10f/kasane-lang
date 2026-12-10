@@ -133,6 +133,10 @@ rc, out = run(['tools/gen_num_sig.py'])
 cur = open('stdlib/core/num.sig', encoding='utf8', newline='').read()
 step('generated: stdlib/core/num.sig matches tools/gen_num_sig.py output', rc == 0 and out.replace('\r\n', '\n') == cur)
 
+# 5b. intrinsic の印 (.sigx の `//@ sys=`) から作る .sig と公理の表 (kverify/kir_intrinsics.rs) のドリフト (段 5 の D4・CONS-1)
+rc, out = run(['tools/gen_intrinsics.py', '--check'])
+step('generated: spec/stdlib/**/*.sig and kverify/kir_intrinsics.rs match tools/gen_intrinsics.py (the .sigx marks)', rc == 0, out.strip())
+
 # 6. 保証の台帳 (guarantees.toml の語彙と、書いた試験の名前が実在すること)
 rc, out = run(['tools/check_guarantees.py'])
 step('guarantees: spec/guarantees.toml names existing tests', rc == 0, only('FAIL', out, rc))
@@ -210,7 +214,7 @@ def rules_problems():
     # kverify の部品 (測定だけの memstats 以外) が、検算器の表に 1 つ以上ある
     # ptrcheck (型つきの Ptr。段 5) は、下ろしが利用者の関数を型つきで出して検算を有効にするとき (ptrcheck::DENY_UNTYPED_IN_USER) に K14 として載せる。
     # 載せると規則の一覧の hash (cert.rs の rules_hash) が変わり、全パッケージの kasane.lock が E9048 になるので、それまでは載せない。
-    mods = set(re.findall(r'pub mod (\w+);', rd('stage0/src/kverify/lib.rs'))) - {'memstats', 'kir', 'kir_axioms', 'ptrwidth', 'sha256', 'effects', 'ptrcheck'}
+    mods = set(re.findall(r'pub mod (\w+);', rd('stage0/src/kverify/lib.rs'))) - {'memstats', 'kir', 'kir_axioms', 'kir_intrinsics', 'ptrwidth', 'sha256', 'effects', 'trust', 'ptrcheck'}  # trust: 規則の行 (K) を足すと ruleset の hash が変わり lock が作り直しになるので、行は lock を書き直す段で足す (docs/plan/notes/w-s5trust.md)
     used = {os.path.basename(r['file'])[:-3] for r in load('kverify.toml')['rule']}
     if not mods <= used:
         bad.append(f'kverify modules without a rule: {sorted(mods - used)}')
@@ -236,6 +240,9 @@ def rules_problems():
         bad.append(f'effects.toml leaves differ from effects.rs: {sorted(set(ef["leaves"]) ^ set(leaves))}')
     if load('axioms.toml')['status'] != '未整備' and not load('axioms.toml').get('axiom'):
         bad.append('axioms.toml: status 整備 without axiom rows')
+    for a in load('axioms.toml').get('axiom', []):
+        if not isf(a['file']) or a['sym'] not in rd(a['file']):
+            bad.append(f'axioms.toml {a["id"]}: {a["sym"]} not in {a["file"]}')
     return bad
 
 

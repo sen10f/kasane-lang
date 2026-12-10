@@ -283,3 +283,64 @@ fn below_index_rejects_wide_ranges_plain_indices_and_growable_sequences() {
         assert!(got.iter().any(|c| c == code), "{name}: {code} not in {got:?}");
     }
 }
+
+/// 範囲型の `x.get() + k` / `k + x.get()` / `x.get() - k` は、区間から溢れないと言えれば `panics never` で書け (前段 = check と下ろし)、
+/// 検算器 (K12) が範囲型の欄の区間から確かめ直す (最適化したネイティブの組み立ても E9072 にならない)。区間が足りない形は E4004。
+#[test]
+fn range_get_arithmetic_is_proven_from_the_interval_and_agrees_on_vm_and_native() {
+    let src = "\
+type t.Pct = u8 range 0..=100 pub
+
+type t.Pos = u32 range 1..=50 pub
+
+fn t.inc(p: t.Pct) -> u8 uses [] panics never pub
+    p.get() + 155u8
+end t.inc
+
+fn t.inc2(p: t.Pct) -> u8 uses [] panics never pub
+    1u8 + p.get()
+end t.inc2
+
+fn t.dec(p: t.Pos) -> u32 uses [] panics never pub
+    p.get() - 1u32
+end t.dec
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main
+
+test t.inc.test_range_arith
+    core.check.eq(t.inc(t.Pct.new(100u8)), 255u8)
+    core.check.eq(t.inc2(t.Pct.new(100u8)), 101u8)
+    core.check.eq(t.dec(t.Pos.new(1u32)), 0u32)
+    core.check.eq(t.dec(t.Pos.new(50u32)), 49u32)
+end t.inc.test_range_arith
+";
+    let t = Tmp::new_strict("range_get_arith_ok", src);
+    let c = run(&["check", "--json"], &t.0);
+    assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
+    let o = run(&["test", "--both"], &t.0);
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert_eq!(o.status.code(), Some(0), "{}", all);
+    assert!(all.contains("1 passed") && all.contains("bundle fallback 0") && !all.contains("falling back"), "{}", all);
+    let b = run(&["build", "--release"], &t.0);
+    assert_eq!(b.status.code(), Some(0), "{}{}", text(&b.stdout), text(&b.stderr));
+}
+
+/// 区間が溢れを除けない形・区間を持たない形は E4004 のまま (前段は K12 が確かめ直せる形だけを通す)。
+#[test]
+fn range_get_arithmetic_needs_the_interval_to_fit() {
+    let cases: [(&str, &str); 6] = [
+        ("add_over", "type t.P = u8 range 0..=100\n\nfn t.f(p: t.P) -> u8 uses [] panics never\n    p.get() + 156u8\nend t.f\n"),
+        ("sub_under", "type t.P = u8 range 0..=100\n\nfn t.f(p: t.P) -> u8 uses [] panics never\n    p.get() - 1u8\nend t.f\n"),
+        ("sub_lit_left", "type t.P = u8 range 0..=100\n\nfn t.f(p: t.P) -> u8 uses [] panics never\n    200u8 - p.get()\nend t.f\n"),
+        ("two_gets", "type t.P = u8 range 0..=10\n\nfn t.f(p: t.P) -> u8 uses [] panics never\n    p.get() + p.get()\nend t.f\n"),
+        ("mul", "type t.P = u8 range 0..=10\n\nfn t.f(p: t.P) -> u8 uses [] panics never\n    p.get() * 2u8\nend t.f\n"),
+        ("plain_distinct", "type t.Id = u8\n\nfn t.f(p: t.Id) -> u8 uses [] panics never\n    p.get() + 1u8\nend t.f\n"),
+    ];
+    for (name, body) in cases {
+        let got = code_of(&format!("range_get_{name}"), body);
+        // `x.get() + y.get()` は型検査が整数と決めないので E4004 でなく、下ろせない警告 (W9040。`--release` では E9040) になる。どちらでも受理はされない。
+        assert!(got.iter().any(|c| c == "E4004" || (name == "two_gets" && c == "W9040")), "{name}: E4004 not in {got:?}");
+    }
+}

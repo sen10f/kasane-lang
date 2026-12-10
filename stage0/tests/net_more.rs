@@ -229,3 +229,37 @@ fn net_without_scope_is_unchanged_and_tree_walk_stops_with_scope() {
     assert_ne!(o.status.code(), Some(0), "{}", log);
     assert!(log.contains("do not enforce the [scope]"), "{}", log);
 }
+
+/// `unix:/絶対パス` の宛先 (パス名の UNIX ソケット)。範囲に書いたパスだけ通り、他のパス・`..`・相対・末尾の `/` は照合で拒む。
+/// 範囲の外の TCP は拒まれたまま。VM とネイティブで同じ出力。
+#[test]
+fn net_scope_unix_socket_destinations() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let pid = std::process::id();
+    let (sock, other) = (format!("/tmp/ksn_unix_{}.sock", pid), format!("/tmp/ksn_unix_other_{}.sock", pid));
+    let src = include_str!("data/net_unix.ksn").replace("@SOCK@", &sock).replace("@OTHER@", &other);
+    let t = Tmp::new("netunix", &src);
+    let allow = "[allow]\nt = [\"io.console.out\", \"io.fs.write\", \"io.net.connect\", \"io.net.listen\"]\n\n";
+    let scope = format!("[scope]\n\"io.fs.write\" = [\"/tmp\"]\n\"io.net.connect\" = [\"unix:{}\"]\n\"io.net.listen\" = [\"unix:{}\"]\n", sock, sock);
+    fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", &format!("{}{}\n[dependencies]", allow, scope), 1)).unwrap();
+    accept_root_scope(&t.0);
+    let vm = scoped_vm(&t);
+    expect_lines(
+        &vm,
+        &[
+            "unix listen: ok",
+            "unix roundtrip: ok",
+            "unix connect no listener: os",
+            "unix connect other path: denied",
+            "unix listen other path: denied",
+            "unix connect dotdot: invalid",
+            "unix connect relative: invalid",
+            "unix connect trailing slash: invalid",
+            "tcp still denied: denied",
+        ],
+    );
+    assert_eq!(scoped_native(&t), vm, "VM とネイティブの出力が違う");
+    let _ = fs::remove_file(&sock);
+}

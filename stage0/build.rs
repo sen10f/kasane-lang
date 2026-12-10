@@ -487,9 +487,13 @@ fn main() {
     let env = |k: &str| std::env::var(k).unwrap_or_default();
     part(&mut h, "pkg", env("CARGO_PKG_VERSION").as_bytes());
     part(&mut h, "rustc", &Command::new(env("RUSTC")).arg("-vV").output().map(|o| o.stdout).unwrap_or_default());
-    for k in ["CARGO_ENCODED_RUSTFLAGS", "PROFILE", "OPT_LEVEL", "DEBUG", "TARGET", "KSN_VM_PROF"] {
+    for k in ["PROFILE", "OPT_LEVEL", "DEBUG", "TARGET", "KSN_VM_PROF"] {
         part(&mut h, k, env(k).as_bytes());
     }
+    // 再現ビルド (段 5): `--remap-path-prefix` の値は作業ツリーの絶対パスなので識別子に混ぜない (置き場が違っても同じ識別子にする)。
+    // 消したあとの出力は置き場に依らないので、残りの旗だけを混ぜる。
+    let flags: Vec<String> = env("CARGO_ENCODED_RUSTFLAGS").split('\x1f').filter(|f| !f.is_empty() && !f.starts_with("--remap-path-prefix")).map(String::from).collect();
+    part(&mut h, "CARGO_ENCODED_RUSTFLAGS", flags.join("\x1f").as_bytes());
 
     let mut files = vec![manifest.join("Cargo.toml"), manifest.join("Cargo.lock"), manifest.join("build.rs"), grammar];
     walk(&manifest.join("src"), &mut files);

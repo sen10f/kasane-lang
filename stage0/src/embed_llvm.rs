@@ -130,6 +130,18 @@ unsafe fn ir_to_object_in(ctx: LLVMContextRef, ll: &str, opt: &str, triple: &str
     r
 }
 
+static FRAMES: std::sync::Mutex<Vec<(String, u64)>> = std::sync::Mutex::new(Vec::new());
+
+/// G12 の (s) の計測: 診断 `stack frame size (N) exceeds limit (0) in function 'f'` から関数ごとの枠の大きさを集める。
+extern "C" fn frame_diag(d: llvm_sys::prelude::LLVMDiagnosticInfoRef, _: *mut std::os::raw::c_void) {
+    let m = unsafe { take_msg(llvm_sys::core::LLVMGetDiagInfoDescription(d)) };
+    let n = m.split("stack frame size (").nth(1).and_then(|r| r.split(')').next()).and_then(|n| n.parse::<u64>().ok());
+    let f = m.split("in function '").nth(1).and_then(|r| r.strip_suffix('\''));
+    if let (Some(n), Some(f)) = (n, f) {
+        FRAMES.lock().unwrap().push((f.to_string(), n));
+    }
+}
+
 unsafe fn emit_module(module: LLVMModuleRef, opt: &str, triple: &str, obj: &std::path::Path) -> Result<(), String> {
     (|| {
         let triple_c = if triple.is_empty() {
@@ -178,10 +190,31 @@ unsafe fn emit_module(module: LLVMModuleRef, opt: &str, triple: &str, obj: &std:
                 llvm_sys::error::LLVMDisposeErrorMessage(m);
                 return Err(format!("LLVM の最適化が失敗した: {}", s));
             }
+            // 隠しの計測 `KSN_FRAME_SIZES_OUT=<ファイル>`: 関数ごとの枠の大きさ (`名前\t バイト`) を追記する (kir_term の STACK が読む)。
+            let frames_out = std::env::var_os("KSN_FRAME_SIZES_OUT");
+            if frames_out.is_some() {
+                let ctx = LLVMGetModuleContext(module);
+                let a = LLVMCreateStringAttribute(ctx, c"warn-stack-size".as_ptr(), 15, c"0".as_ptr(), 1);
+                let mut f = LLVMGetFirstFunction(module);
+                while !f.is_null() {
+                    if LLVMCountBasicBlocks(f) > 0 {
+                        LLVMAddAttributeAtIndex(f, llvm_sys::LLVMAttributeFunctionIndex, a);
+                    }
+                    f = LLVMGetNextFunction(f);
+                }
+                LLVMContextSetDiagnosticHandler(ctx, Some(frame_diag), std::ptr::null_mut());
+            }
             let path = CString::new(obj.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
             let mut err: *mut c_char = std::ptr::null_mut();
             if LLVMTargetMachineEmitToFile(tm, module, path.as_ptr() as *mut c_char, LLVMCodeGenFileType::LLVMObjectFile, &mut err) != 0 {
                 return Err(format!("LLVM の目的ファイル生成が失敗した: {}", take_msg(err)));
+            }
+            if let Some(p) = frames_out {
+                use std::io::Write;
+                let mut fh = std::fs::OpenOptions::new().create(true).append(true).open(p).map_err(|e| e.to_string())?;
+                for (n, b) in FRAMES.lock().unwrap().drain(..) {
+                    writeln!(fh, "{}\t{}", n, b).map_err(|e| e.to_string())?;
+                }
             }
             Ok(())
         })();

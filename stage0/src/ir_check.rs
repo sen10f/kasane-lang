@@ -193,6 +193,120 @@ pub fn check(ir: &str, externs: &HashSet<String>) -> Result<(), String> {
     }
 }
 
+/// 括弧 (`()[]{}<>`) の外のコンマで分ける。
+fn split_top(s: &str) -> Vec<String> {
+    let (mut out, mut depth, mut cur) = (vec![], 0i32, String::new());
+    for c in s.chars() {
+        match c {
+            '(' | '[' | '{' | '<' => depth += 1,
+            ')' | ']' | '}' | '>' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(cur.trim().to_string());
+                cur.clear();
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(c);
+    }
+    if !cur.trim().is_empty() {
+        out.push(cur.trim().to_string());
+    }
+    out
+}
+
+/// `@name(...)` の (名前, `@` の前の文面, 引数の型の並び)。引数は最後の語 (値・仮引数の名前) を落とした型。
+fn sig_of(code: &str) -> Option<(String, String, Vec<String>)> {
+    let at = code.find('@')?;
+    let rest = &code[at + 1..];
+    let (name, after) = if let Some(r) = rest.strip_prefix('"') {
+        let e = r.find('"')?;
+        (r[..e].to_string(), &r[e + 1..])
+    } else {
+        let e = rest.find('(')?;
+        (rest[..e].to_string(), &rest[e..])
+    };
+    let inner = after.strip_prefix('(')?;
+    let (mut depth, mut end) = (1i32, None);
+    for (i, c) in inner.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(i);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let params = split_top(&inner[..end?])
+        .iter()
+        .map(|a| {
+            let w: Vec<&str> = a.split_whitespace().collect();
+            w[..w.len().saturating_sub(1)].join(" ")
+        })
+        .collect();
+    Some((name, code[..at].to_string(), params))
+}
+
+/// 関数ごとの照合 (段 5 の F7、信頼の変換 5.2 を未定義動作に関わる命令に絞った形)。
+/// (1) 呼び出しの規約: 同じモジュールの `define` を直接呼ぶ `call` は、引数の個数と型・戻り値の型がその `define` と同じ
+///     (ABI の取り違えは未定義動作になる)。可変長 `...` と間接呼び出しは見ない。
+/// (2) `budget` (define の名前 → 対応する KIR の関数が持つ整数の除算・剰余の命令の数) にある define は、`sdiv`・`udiv`・`srem`・`urem` の数が
+///     それを超えない (KIR に無い除算を出していない)。
+pub fn per_function(ir: &str, budget: &HashMap<String, usize>) -> Result<(), String> {
+    const CC: &[&str] = &["internal", "private", "dso_local", "hidden", "alwaysinline", "tail", "notail", "musttail", "define", "call"];
+    let words = |h: &str| h.split_whitespace().filter(|w| !CC.contains(w)).collect::<Vec<_>>().join(" ");
+    let mut sigs: HashMap<String, (String, Vec<String>)> = HashMap::new();
+    for l in ir.lines().filter(|l| l.starts_with("define ")) {
+        // 名前は `@"k.a.b"` と引用されるので、文字列の中身を落とす code_of でなく元の行から取る。
+        if let Some((n, head, ps)) = sig_of(l) {
+            sigs.insert(n, (words(&head), ps));
+        }
+    }
+    let (mut errs, mut func, mut divs) = (vec![], String::new(), 0usize);
+    let flush = |func: &str, divs: usize, errs: &mut Vec<String>| {
+        if let Some(&b) = budget.get(func) {
+            if divs > b && errs.len() < 8 {
+                errs.push(format!("{}: {} integer div/rem instructions, but the KIR function has {}", func, divs, b));
+            }
+        }
+    };
+    for l in ir.lines() {
+        if l.starts_with("define ") {
+            flush(&func, divs, &mut errs);
+            func = declared_name(l).unwrap_or("").to_string();
+            divs = 0;
+            continue;
+        }
+        let code = code_of(l);
+        if let Some((_, op, _)) = parse_inst(&code) {
+            if matches!(op.as_str(), "sdiv" | "udiv" | "srem" | "urem") {
+                divs += 1;
+            }
+        }
+        let (Some(_), Some(ci)) = (code.find(" call "), l.find(" call ")) else { continue };
+        let Some((name, head, args)) = sig_of(&l[ci + 1..]) else { continue };
+        let Some((ret, ps)) = sigs.get(&name) else { continue };
+        if code.contains("...") {
+            continue;
+        }
+        // `%r = call i64 @f(..)` の戻り値の型は `call` と `@` の間。
+        let r = words(&head);
+        if (args != *ps || r != *ret) && errs.len() < 8 {
+            errs.push(format!("{}: call of @{} does not match its define (args {:?} vs {:?}, ret `{}` vs `{}`)", func, name, args, ps, r, ret));
+        }
+    }
+    flush(&func, divs, &mut errs);
+    if errs.is_empty() {
+        Ok(())
+    } else {
+        Err(format!("E9042: the emitted LLVM IR does not match the KIR function by function (a bug in ksn; please report it):\n  {}", errs.join("\n  ")))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,6 +348,24 @@ mod tests {
         assert!(check("declare double @cbrt(double)\n", &HashSet::from(["cbrt".to_string()])).is_ok());
         // 違反の文面は E9042
         assert!(ok("  %x = add nuw i64 %a, %b\n").unwrap_err().starts_with("E9042"));
+    }
+
+    #[test]
+    fn per_function_checks_call_conventions_and_division_budget() {
+        let d = "define internal i64 @f(i64 %a, ptr %p) null_pointer_is_valid {\nentry:\n  ret i64 %a\n}\n";
+        let call = |c: &str| format!("{}define internal void @g() null_pointer_is_valid {{\nentry:\n  {}\n  ret void\n}}\n", d, c);
+        let none = HashMap::new();
+        assert!(per_function(&call("%r = call i64 @f(i64 1, ptr null)"), &none).is_ok());
+        assert!(per_function(&call("%r = call i64 @f(i64 1)"), &none).is_err());
+        // 引用された名前どうしを取り違えない (code_of は文字列の中身を落とす)。
+        let q = "define internal i8 @\"k.a\"(ptr %arg0) null_pointer_is_valid {\nentry:\n  ret i8 0\n}\ndefine internal i1 @\"k.b\"(i64 %a, i64 %b) null_pointer_is_valid {\nentry:\n  %r = call i8 @\"k.a\"(ptr null)\n  ret i1 0\n}\n";
+        assert!(per_function(q, &none).is_ok());
+        assert!(per_function(&q.replace("call i8 @\"k.a\"(ptr null)", "call i8 @\"k.a\"(i64 1)"), &none).is_err());
+        assert!(per_function(&call("%r = call i32 @f(i64 1, ptr null)"), &none).is_err());
+        assert!(per_function(&call("%r = call i64 @f(i32 1, ptr null)"), &none).is_err());
+        let dv = "define internal i64 @h(i64 %a) null_pointer_is_valid {\nentry:\n  %x = udiv i64 %a, 7\n  ret i64 %x\n}\n";
+        assert!(per_function(dv, &HashMap::from([("h".to_string(), 1)])).is_ok());
+        assert!(per_function(dv, &HashMap::from([("h".to_string(), 0)])).is_err());
     }
 
     #[test]

@@ -417,8 +417,7 @@ pub(crate) fn ref_array_len(pt: &V) -> Option<u32> {
     if fs.len() < 3 || st(&fs[0]) != "ref" { return None; }
     let V::L(inner) = &fs[2] else { return None };
     if inner.is_empty() || st(&inner[0]) != "array" { return None; }
-    let V::N(n) = &inner[2] else { return None };
-    n.parse::<u32>().ok()
+    crate::types::array_len(&inner[2]).and_then(|n| u32::try_from(n).ok())
 }
 
 /// `&[T; N]` のパラメータのスロット `s` の長さ N。

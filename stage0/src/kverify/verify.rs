@@ -1011,6 +1011,13 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
                 continue;
             }
         }
+        // 標準ライブラリの intrinsic (extern で来た本体の無い関数) は、名前でなく表の行 (spec/stdlib の fn の行から作った kir_intrinsics) と照らす。
+        if f.origin == Origin::Stdlib && f.link.is_some() {
+            if let Err(e) = crate::kir_axioms::check_intrinsic(f) {
+                out.push((f.key.clone(), e));
+                continue;
+            }
+        }
         if let Err(e) = verify_func(m, f, &notes) {
             out.push((f.key.clone(), e));
         } else {
@@ -1025,6 +1032,7 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
         }
     }
     out.extend(verify_decls(m));
+    out.extend(crate::kverify::trust::check(m));
     // 使う値の定義がその使いを支配すること (検算器の型と SSA の規則の 1 つ目。信頼の変換 3.3)。
     let dv: Vec<(String, String)> = m.funcs.iter().filter_map(|f| crate::kverify::dom::check(f).err().map(|e| (f.key.clone(), e))).collect();
     out.extend(dv);

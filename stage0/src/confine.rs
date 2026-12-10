@@ -24,7 +24,7 @@ pub const ALWAYS_DENY: &[&str] = &[
 ];
 
 /// 葉のどれも無いときに拒む (葉の集合, 拒むシステムコール)。io.display は UNIX ソケットで表示サーバへつなぐので socket を残す。
-const DENY_WITHOUT: &[(&[&str], &[&str])] = &[
+pub(crate) const DENY_WITHOUT: &[(&[&str], &[&str])] = &[
     (&["process.spawn"], &["execve", "execveat"]),
     (&["io.net.connect", "io.net.listen", "io.display"], &["socket"]),
 ];
@@ -111,12 +111,16 @@ fn is_ip_host(h: &str) -> bool {
     h.parse::<std::net::IpAddr>().is_ok()
 }
 
+fn is_unix(s: &str) -> bool {
+    s.starts_with(allow_scope::UNIX_PREFIX)
+}
+
 fn port_ranges(items: &[Item]) -> Vec<(u16, u16)> {
     let mut v: Vec<(u16, u16)> = items
         .iter()
         .filter_map(|i| match i {
-            Item::Lit(s) => Some(allow_scope::hostport_parts(s).1),
-            Item::Prefix(_) => None,
+            Item::Lit(s) if !is_unix(s) => Some(allow_scope::hostport_parts(s).1),
+            _ => None,
         })
         .collect();
     v.sort();
@@ -196,10 +200,14 @@ pub fn plan(effects: &BTreeSet<String>, m: &Value, fs: &str, spawn: &str) -> Pla
         deny_sock.push("inet");
     }
     if scoped {
-        if !has("io.display") {
+        // 範囲に `unix:` の宛先を書いたら AF_UNIX の socket は拒めない (宛先のパスは Landlock ABI 4 も seccomp も見られない。
+        // 入口 (std.net) の照合だけが守る)。
+        let unix_dest = net_leaves.iter().any(|l| sc[*l].iter().any(|i| matches!(i, Item::Lit(s) if is_unix(s))));
+        if !has("io.display") && !unix_dest {
             deny_sock.push("unix");
         }
-        if net_leaves.iter().all(|l| sc[*l].iter().all(|i| matches!(i, Item::Lit(s) if is_ip_host(allow_scope::hostport_parts(s).0)))) {
+        let ip_only = |i: &Item| matches!(i, Item::Lit(s) if is_unix(s) || is_ip_host(allow_scope::hostport_parts(s).0));
+        if net_leaves.iter().all(|l| sc[*l].iter().all(ip_only)) {
             deny_sock.push("udp");
         }
     }
@@ -413,6 +421,10 @@ mod tests {
         assert_eq!(sock(&mk(&["io.net.connect", "io.net.listen"], ips)), "");
         assert_eq!(sock(&mk(&[], ips)), "");
         assert_eq!(sock(&mk(&["io.display"], "")), "sock inet");
+        // `unix:` の宛先を書いたら AF_UNIX は拒めない。UDP は IP・unix だけなら拒む。ポートの表には入らない。
+        let uds = "[scope]\n\"io.net.connect\" = [\"unix:/run/app.sock\", \"10.0.0.0/8:80\"]\n";
+        assert_eq!(sock(&mk(&["io.net.connect"], uds)), "sock udp");
+        assert_eq!(mk(&["io.net.connect"], uds).connect, Net::Ports(vec![(80, 80)]));
     }
 
     #[test]

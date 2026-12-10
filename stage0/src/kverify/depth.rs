@@ -14,6 +14,15 @@ use super::callgraph;
 /// `missing:<呼び先>` (モジュールに無い呼び先。根そのものが無いときも)。fail-closed で、分からない形はどれかに入れる。
 /// `builtin` は、モジュールに無くても実行系が枠を積まずに処理する呼び先 (VM の `Rt`・ポインタの検査) を見分ける。
 pub fn bounds(m: &Module, roots: &[&str], builtin: &dyn Fn(&str) -> bool) -> Vec<Result<usize, Vec<String>>> {
+    weighted(m, roots, builtin, &|_| 1)
+}
+
+/// G12 の (s): 鎖の重みを関数ごとの枠のバイト数 (`frame` は鍵 → 枠。戻り番地の分は足す) にした S(r)。上界の有無の判定は `bounds` と同じ。
+pub fn stack_bytes(m: &Module, roots: &[&str], builtin: &dyn Fn(&str) -> bool, frame: &dyn Fn(&str) -> usize) -> Vec<Result<usize, Vec<String>>> {
+    weighted(m, roots, builtin, &|k| frame(k) + 8)
+}
+
+fn weighted(m: &Module, roots: &[&str], builtin: &dyn Fn(&str) -> bool, weight: &dyn Fn(&str) -> usize) -> Vec<Result<usize, Vec<String>>> {
     let idx: HashMap<&str, usize> = m.funcs.iter().enumerate().map(|(i, f)| (f.key.as_str(), i)).collect();
     let adj = callgraph::calls(m);
     let cyc = callgraph::cycles(&adj);
@@ -71,7 +80,7 @@ pub fn bounds(m: &Module, roots: &[&str], builtin: &dyn Fn(&str) -> bool) -> Vec
                         work.push((adj[v][e], 0));
                     }
                 } else {
-                    height[v] = Some(1 + adj[v].iter().map(|&c| height[c].unwrap_or(0)).max().unwrap_or(0));
+                    height[v] = Some(weight(&m.funcs[v].key) + adj[v].iter().map(|&c| height[c].unwrap_or(0)).max().unwrap_or(0));
                     work.pop();
                 }
             }
@@ -104,6 +113,16 @@ mod tests {
         let m = module(vec![func("main", vec![call("a"), call("c")]), func("a", vec![call("b")]), func("b", vec![call("c"), call("rt.x")]), func("c", vec![])]);
         let r = bounds(&m, &["main", "b"], &|c| c == "rt.x");
         assert_eq!(r, vec![Ok(4), Ok(2)]);
+    }
+
+    #[test]
+    fn stack_bytes_sums_frames_plus_return_addresses_on_the_longest_chain() {
+        // main(16) → a(32) → c(8) と main → b(100): 最長は main + b = (16+8) + (100+8)。上界の無い根は理由のまま。
+        let m = module(vec![func("main", vec![call("a"), call("b")]), func("a", vec![call("c")]), func("b", vec![]), func("c", vec![]), func("r", vec![call("r")])]);
+        let frame = |k: &str| match k { "main" => 16, "a" => 32, "b" => 100, "c" => 8, _ => 0 };
+        let r = stack_bytes(&m, &["main", "r"], &|_| false, &frame);
+        assert_eq!(r[0], Ok(132));
+        assert_eq!(r[1], Err(vec!["recursion:r".to_string()]));
     }
 
     #[test]

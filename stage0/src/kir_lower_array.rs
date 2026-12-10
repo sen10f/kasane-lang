@@ -164,7 +164,7 @@ impl<'a> Lw<'a> {
     /// 式 `e` が欄の読み (`s.arr`・`self.arr`) のときだけ。配列の配列の要素 (`let r = aa[1]`) は、局所の配列が要素を `{ptr, len}` で
     /// 並べるのに添字の読みが `[T; M]` の値として読むので、ここで包むと番地を値として読んでしまう (従来どおり下ろしの検査で断る)。
     pub(super) fn array_to_fat(&mut self, e: &V, v: VId) -> VId {
-        let field = nname(e) == "Field" || (nname(e) == "Path" && crate::check::strs(&nf(e)[0]).len() > 1);
+        let field = matches!(nname(e), "Field" | "Call" | "MCall") || (nname(e) == "Path" && crate::check::strs(&nf(e)[0]).len() > 1);
         let Ty::Agg(ai) = self.vty(v) else { return v };
         if !field {
             return v;
@@ -192,14 +192,19 @@ impl<'a> Lw<'a> {
             // 整数リテラルで書かれた定数 (`[x; t.N]`)
             crate::parser::V::L(xs) if xs.len() == 2 && crate::check::st(&xs[0]) == "cname" => {
                 let name = crate::check::st(&xs[1]);
-                match self.p.defs.iter().find(|d| d.kw == "const" && d.name == name) {
-                    Some(d) => match d.init.as_ref() {
-                        Some(init) if crate::check::nname(init) == "Lit" && crate::check::st(&nf(init)[0]) == "int" => {
-                            super::parse_int(&nf(init)[1]).and_then(|v| u64::try_from(v).ok())
-                        }
+                // const パラメータ (`[x; M]`): いま下ろしている単相インスタンスの束縛 (`ConstScope`)。
+                if let Some(n) = crate::types::array_len(&f[1]) {
+                    u64::try_from(n).ok()
+                } else {
+                    match self.p.defs.iter().find(|d| d.kw == "const" && d.name == name) {
+                        Some(d) => match d.init.as_ref() {
+                            Some(init) if crate::check::nname(init) == "Lit" && crate::check::st(&nf(init)[0]) == "int" => {
+                                super::parse_int(&nf(init)[1]).and_then(|v| u64::try_from(v).ok())
+                            }
+                            _ => None,
+                        },
                         _ => None,
-                    },
-                    _ => None,
+                    }
                 }
             }
             _ => None,
