@@ -2161,7 +2161,7 @@ end t.main
             assert!(names.contains(&want), "型表に {} がない: {:?}", want, names);
         }
         // `fat` / `vec` は、利用者の型ではなくスライス・`Vec` のヘッダ (他の module の `fn` (`std.json` など) を下ろすときに入る)。`(fat,fat)` は `std.path` の `split_at` の結果。
-        for d in lo.module.aggs.iter().filter(|d| !super::STD_TYPES.contains(&d.name.as_str()) && !super::is_fat_name(&d.name) && d.name != "split_it" && !is_bref_name(&d.name) && !super::is_vec_name(&d.name) && d.name != "(fat,fat)") {
+        for d in lo.module.aggs.iter().filter(|d| !super::STD_TYPES.contains(&d.name.as_str()) && !super::is_fat_name(&d.name) && d.name != "split_it" && !super::is_bref_name(&d.name) && !super::is_vec_name(&d.name) && d.name != "(fat,fat)") {
             // 期待値は、削除した clif.rs の `layout` / `enum_layout` が出していた配置 (C と同じ規則) を固定したもの。
             let (size, align, offs, vars): (u32, u32, Vec<u32>, Vec<Vec<u32>>) = match d.name.as_str() {
                 "t.A" => (24, 8, vec![0, 8, 16], vec![]),
