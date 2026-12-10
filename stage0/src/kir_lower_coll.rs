@@ -223,6 +223,7 @@ pub(crate) fn value_ty(lw: &Lw, t: &Src) -> Option<Ty> {
         Src::Named(n, _, _) if is_vecn(n) || n == STRING => Some(Ty::Ptr),
         Src::Prim(s) if s == "str" => Some(lw.fat_ty()),
         Src::Slice(e) if conv(e).or_else(|| lw.conv_t(e)).and_then(|t| elem_size(lw, t)).is_some() => Some(lw.fat_ty()),
+        Src::Named(n, args, _) if n == "core.slice.Iter" && args.len() == 1 && conv(&args[0]).or_else(|| lw.conv_t(&args[0])).and_then(|t| elem_size(lw, t)).is_some() => Some(lw.fat_ty()),
         Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, eff, .. } => Some(lw.aggs.borrow_mut().fn_val_ty(eff)),
         Src::Closure { .. } => Some(Ty::Unit),
         _ => None,
@@ -367,6 +368,8 @@ pub(super) fn kind_of(lw: &Lw, t: &Src) -> Option<Kind> {
         // `elem_size` で弾く (F32/F64 など `elem_size` が `None` を返す型は早期に拒否し、
         // 行番号を正しく保つ)。
         Src::Slice(e) => Some(Kind::Slice(arr_elem_ty(lw, e))),
+        // `v.iter()` の値 (`core.slice.Iter<T>`): 残りの要素の `fat` (スライスと同じ表現)。
+        Src::Named(n, args, _) if n == "core.slice.Iter" && args.len() == 1 => Some(Kind::Slice(arr_elem_ty(lw, &args[0]))),
         // 固定長配列 `&[T; N]` の要素型。長さ N は `arr_len` で別途追跡する。
         Src::Array(e, _) => Some(Kind::Slice(arr_elem_ty(lw, e))),
         _ => None,
@@ -2646,6 +2649,12 @@ pub(super) fn method_on(lw: &mut Lw, e: &V, line: usize, slot: Option<usize>, ki
         };
         return Ok(Some(clone_bytes_hdr(lw, h, t)));
     }
+    // 局所の `v.iter()` の `next()`: 残りの `fat` を 1 つ進める。
+    if let (Some(s), Kind::Slice(Some(elem)), "next", 0) = (slot, &kind, m, args.len()) {
+        if lw.slots[s].1 == lw.fat_ty() {
+            return lw.slice_next(e, s, *elem);
+        }
+    }
     if m == "get" {
         return get_elem(lw, line, slot, &kind, h, args);
     }
@@ -2822,7 +2831,7 @@ pub(super) fn coll_method(lw: &mut Lw, line: usize, kind: Kind, h: VId, m: &str,
     if matches!(kind, Kind::Closure { .. }) {
         return lw.err(line, format!("メソッド {} は段階 1 の対象外", m));
     }
-    if !matches!(m, "len" | "is_empty" | "as_bytes" | "as_str" | "as_slice" | "as_mut_slice") {
+    if !matches!(m, "len" | "is_empty" | "as_bytes" | "as_str" | "as_slice" | "as_mut_slice" | "iter" | "count") {
         return lw.err(line, format!("メソッド {} は段階 1 の対象外 (戻り値が Option / Result / 参照のため)", m));
     }
     if nargs != 0 {
@@ -2845,6 +2854,10 @@ pub(super) fn coll_method(lw: &mut Lw, line: usize, kind: Kind, h: VId, m: &str,
         // `String` のメソッドだけが書く (非公開のフィールド、8.3)。`Buf<u8>.as_str` は検査つき (`alloc/raw.sig`)。
         "as_str" if kind == Kind::String => Ok(Some(hdr_view(lw, h))),
         "as_slice" | "as_mut_slice" if matches!(kind, Kind::Vec(_)) => Ok(Some(hdr_view(lw, h))),
+        // `v.iter()` の値は残りの要素の `fat` (`as_slice` と同じ。`for` / 連なりの `iter()` は別の経路)。`count()` は残りの長さ。
+        "iter" if matches!(kind, Kind::Vec(_)) => Ok(Some(hdr_view(lw, h))),
+        "iter" if matches!(kind, Kind::Slice(_)) => Ok(Some(h)),
+        "count" if matches!(kind, Kind::Slice(_)) => Ok(Some(fat_len(lw, h))),
         // 配列の局所 (`{ptr, len}` の値) の `as_slice()` / `as_mut_slice()` は同じ値。
         "as_slice" | "as_mut_slice" if matches!(kind, Kind::Slice(_)) => Ok(Some(h)),
         // `&str.as_str()` はそのまま。

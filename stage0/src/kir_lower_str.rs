@@ -949,4 +949,38 @@ impl<'a> Lw<'a> {
         self.assign_slot(s, nf2);
         Ok(Some(jp[0]))
     }
+
+    /// 局所の `v.iter()` (`core.slice.Iter<T>`。値は残りの要素の `fat` `{ptr, len}`) の `next()`: 先頭の要素への参照を `Some` に、
+    /// 残りを 1 つ進める。空なら `None`。
+    pub(super) fn slice_next(&mut self, e: &V, s: usize, elem: Ty) -> LR<Option<VId>> {
+        let line = nline(e);
+        let res = self.ty_of(e)?;
+        let Ty::Opt(p) = res else {
+            return self.err(line, "slice の next の結果が Option ではない");
+        };
+        let fat = self.fat_ty();
+        let cur = self.read_slot(s);
+        let ptr = self.emit(Ty::Ptr, Op::Field { a: cur, off: 0 });
+        let len = self.emit(Ty::Usize, Op::Field { a: cur, off: 8 });
+        let zero = self.emit(Ty::Usize, Op::Const(0));
+        let (some_b, _) = self.new_block(&[]);
+        let (join, jp) = self.new_block(&[res, Ty::Ptr, Ty::Usize]);
+        let empty = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Usize, a: len, b: zero });
+        let none = self.emit(res, Op::Const(0));
+        self.branch(empty, (join, vec![none, ptr, len]), (some_b, vec![]));
+        self.cur = Some(some_b);
+        // `Option<&T>` のペイロードは参照先の値 (T のスカラー)。
+        let r = self.emit(p.ty(), Op::MemLoad { p: ptr, off: 0 });
+        let some = self.emit(res, Op::Some(r));
+        let sz = crate::kir::size_of(&self.aggs.borrow().defs, elem);
+        let w = self.emit(Ty::Usize, Op::Const(sz as i128));
+        let np = self.emit(Ty::Ptr, Op::PtrAdd { p: ptr, off: w });
+        let one = self.emit(Ty::Usize, Op::Const(1));
+        let nl = self.emit(Ty::Usize, Op::Arith { op: Aop::Sub, mode: Mode::Wrap, a: len, b: one });
+        self.goto(join, vec![some, np, nl]);
+        self.cur = Some(join);
+        let nf2 = self.emit(fat, Op::Make { variant: None, fields: vec![jp[1], jp[2]] });
+        self.assign_slot(s, nf2);
+        Ok(Some(jp[0]))
+    }
 }

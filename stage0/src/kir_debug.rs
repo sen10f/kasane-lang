@@ -48,6 +48,11 @@ pub fn eq_key(name: &str) -> String {
     format!("{}.$eq", name)
 }
 
+/// 型 `name` の順序の関数 `(a, b) -> usize` の鍵 (0 = 小さい、1 = 等しい、2 = 大きい)。
+pub fn cmp_key(name: &str) -> String {
+    format!("{}.$cmp", name)
+}
+
 /// 入口の `main` の `Err(e)` を表示する関数の鍵 (`e` の型の表示の関数を呼ぶだけ)。LLVM の入口がこれを呼ぶ。
 pub const ENTRY_DEBUG: &str = "ksn.entry.debug";
 
@@ -869,6 +874,274 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// 元の型 `src` (KIR の型 `ty`) の順序の関数 `(a, b) -> usize` (0 = 小さい、1 = 等しい、2 = 大きい) の鍵。
+    /// 整数・bool・char・`&str` / `String`・`Option` / `Result`・派生の `Ord` (または手書きの `cmp`) を持つ構造体・列挙型。
+    pub fn need_cmp(&mut self, src: &Src, ty: Ty, file: &str) -> Result<String, String> {
+        let fat = self.fat()?;
+        let (src, ty) = Self::scalar_ref_src(src, ty);
+        match (src, ty) {
+            (Src::Prim(s), Ty::Bool) if s == "bool" => Ok(self.scalar_cmp("bool", ty, fat)),
+            (Src::Prim(s), Ty::U32) if s == "char" => Ok(self.scalar_cmp("char", ty, fat)),
+            (Src::Prim(_), t) if t.is_int() => {
+                let n = t.name();
+                Ok(self.scalar_cmp(&n, t, fat))
+            }
+            (_, t) if is_str(src, t, fat) => Ok(self.str_cmp(fat, fat, "str")),
+            (Src::Named(name, _, _), t) if name == "alloc.string.String" && matches!(t, Ty::Agg(_)) => Ok(self.str_cmp(fat, t, "string")),
+            (_, t) if two_arms(src, t).is_some() => self.two_cmp(src, t, file),
+            (Src::Named(name, args, _), Ty::Agg(i)) => {
+                if !args.is_empty() {
+                    let inst = self.aggs.borrow().generic_args.get(&i).filter(|(fq, _)| fq == name).map(|(fq, as_)| {
+                        format!("{}<{}>", fq, as_.iter().map(show).collect::<Vec<_>>().join(",")).replace(' ', "")
+                    });
+                    let Some(inst) = inst else { return Err(format!("型 {} ({}) の順序は未対応", show(src), ty.name())) };
+                    return self.agg_cmp(name, &inst, i, file);
+                }
+                self.agg_cmp(name, name, i, file)
+            }
+            (Src::Ref(_, inner, _), t) => self.need_cmp(inner, t, file),
+            (other, t) => Err(format!("型 {} ({}) の順序は未対応", show(other), t.name())),
+        }
+    }
+
+    fn scalar_cmp(&mut self, name: &str, ty: Ty, fat: Ty) -> String {
+        let k = cmp_key(name);
+        if self.done.insert(k.clone()) {
+            let mut b = Fb::new(&[ty, ty], fat);
+            let (v, w) = (b.v, b.w);
+            let lt = b.cmp(Cc::Lt, ty, v, w);
+            let (yl, _) = b.block(&[]);
+            let (nl, _) = b.block(&[]);
+            b.br_if(lt, yl, nl);
+            b.at(yl);
+            let c0 = b.c(Ty::Usize, 0);
+            b.term(Term::Ret(c0));
+            b.at(nl);
+            let eq = b.cmp(Cc::Eq, ty, v, w);
+            let (ye, _) = b.block(&[]);
+            let (ng, _) = b.block(&[]);
+            b.br_if(eq, ye, ng);
+            b.at(ye);
+            let c1 = b.c(Ty::Usize, 1);
+            b.term(Term::Ret(c1));
+            b.at(ng);
+            let c2 = b.c(Ty::Usize, 2);
+            b.term(Term::Ret(c2));
+            let f = b.build(&k, Ty::Usize, false);
+            self.add(f, BTreeSet::new());
+        }
+        k
+    }
+
+    /// `&str` (`fat`) / `String` (先頭の {ptr, len} を持つ `vec`) の順序: バイト列の辞書順 (`ksn.bs.cmp`)。
+    fn str_cmp(&mut self, fat: Ty, ty: Ty, name: &str) -> String {
+        let k = cmp_key(name);
+        if !self.done.insert(k.clone()) {
+            return k;
+        }
+        if self.done.insert(super::strord::CMP.to_string()) {
+            self.out.push((super::strord::cmp_fn(), BTreeSet::new()));
+        }
+        let mut b = Fb::new(&[ty, ty], fat);
+        let (a, w) = (b.v, b.w);
+        let (pa, la) = (b.emit(Ty::Ptr, Op::Field { a, off: 0 }), b.emit(Ty::Usize, Op::Field { a, off: 8 }));
+        let (pb, lb) = (b.emit(Ty::Ptr, Op::Field { a: w, off: 0 }), b.emit(Ty::Usize, Op::Field { a: w, off: 8 }));
+        let r = b.emit(Ty::Usize, Op::Call { callee: super::strord::CMP.to_string(), args: vec![pa, la, pb, lb] });
+        b.term(Term::Ret(r));
+        let f = b.build(&k, Ty::Usize, false);
+        self.add(f, BTreeSet::from([super::strord::CMP.to_string()]));
+        k
+    }
+
+    /// `Option` / `Result` の順序: タグが偽の枝 (`None` / `Ok`) が小さい。同じ枝ならペイロードの順序。
+    fn two_cmp(&mut self, src: &Src, ty: Ty, file: &str) -> Result<String, String> {
+        let name = kname(&show(src));
+        let k = cmp_key(&name);
+        if !self.done.insert(k.clone()) {
+            return Ok(k);
+        }
+        let (t_arm, f_arm) = two_arms(src, ty).expect("two_arms を確かめてから呼ぶ");
+        let fat = self.fat()?;
+        let mut callees: BTreeSet<String> = BTreeSet::new();
+        let mut b = Fb::new(&[ty, ty], fat);
+        let (ta, tb) = (b.emit(Ty::Bool, Op::Tag(b.v)), b.emit(Ty::Bool, Op::Tag(b.w)));
+        let same = b.cmp(Cc::Eq, Ty::Bool, ta, tb);
+        let (cont, _) = b.block(&[]);
+        let (diff, _) = b.block(&[]);
+        b.br_if(same, cont, diff);
+        b.at(diff);
+        let (lt, _) = b.block(&[]);
+        let (gt, _) = b.block(&[]);
+        b.br_if(tb, lt, gt);
+        b.at(lt);
+        let c0 = b.c(Ty::Usize, 0);
+        b.term(Term::Ret(c0));
+        b.at(gt);
+        let c2 = b.c(Ty::Usize, 2);
+        b.term(Term::Ret(c2));
+        b.at(cont);
+        let (yes, _) = b.block(&[]);
+        let (no, _) = b.block(&[]);
+        b.br_if(ta, yes, no);
+        for (blk, (_, pay)) in [(yes, t_arm), (no, f_arm)] {
+            b.at(blk);
+            match pay {
+                Some((psrc, pty)) if pty != Ty::Unit => {
+                    let pa = b.emit(pty, Op::Payload(b.v));
+                    let pb = b.emit(pty, Op::Payload(b.w));
+                    let kk = self.need_cmp(&psrc, pty, file)?;
+                    let r = b.emit(Ty::Usize, Op::Call { callee: kk.clone(), args: vec![pa, pb] });
+                    callees.insert(kk);
+                    b.term(Term::Ret(r));
+                }
+                _ => {
+                    let c1 = b.c(Ty::Usize, 1);
+                    b.term(Term::Ret(c1));
+                }
+            }
+        }
+        let f = b.build(&k, Ty::Usize, false);
+        self.add(f, callees);
+        Ok(k)
+    }
+
+    /// 利用者の手書きの 2 引数の関数 `fname(&a, &b)` (`cmp` / `eq`) を、値 `a` / `b` (集成体 `i`) に呼ぶ。値は枠のバイトへ置いて参照にする。
+    fn call_user_ref2(&mut self, b: &mut Fb, fname: &str, i: u32, ret: Ty) -> VId {
+        let sz = crate::kir::size_of(&self.aggs.borrow().defs, Ty::Agg(i));
+        let mut refs = vec![];
+        for v in [b.v, b.w] {
+            let p = b.emit(Ty::Ptr, Op::FrameBytes { size: sz as u32 });
+            let m = b.emit(Ty::Ref(true, crate::kir::Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr, a: p });
+            b.emit(Ty::Unit, Op::Store { ptr: m, val: v });
+            refs.push(b.emit(Ty::Ref(false, crate::kir::Pointee::Agg(i)), Op::Bitcast { src: Ty::Ptr, a: p }));
+        }
+        b.emit(ret, Op::Call { callee: fname.to_string(), args: refs })
+    }
+
+    /// 構造体・列挙型の順序。手書きの `cmp` があればそれを呼び、無ければ派生の `Ord` (構造体は欄の順、列挙型は宣言順の変種、次に欄の順)。
+    fn agg_cmp(&mut self, name: &str, key: &str, i: u32, file: &str) -> Result<String, String> {
+        let k = cmp_key(key);
+        if !self.done.insert(k.clone()) {
+            return Ok(k);
+        }
+        let fat = self.fat()?;
+        let mut b = Fb::new(&[Ty::Agg(i), Ty::Agg(i)], fat);
+        let mut callees: BTreeSet<String> = BTreeSet::new();
+        let fname = format!("{}.cmp", name);
+        if self.p.defs.iter().any(|x| x.kw == "fn" && x.name == fname && x.body.is_some()) {
+            let ord = self.aggs.borrow_mut().lower_ty(self.p, file, &Src::Named("core.cmp.Ordering".to_string(), vec![], crate::types::Rgs::default()))?;
+            let r = self.call_user_ref2(&mut b, &fname, i, ord);
+            callees.insert(fname);
+            let tag = b.emit(Ty::I32, Op::Tag(r));
+            let z = b.c(Ty::I32, 0);
+            let is_lt = b.cmp(Cc::Eq, Ty::I32, tag, z);
+            let (yl, _) = b.block(&[]);
+            let (nl, _) = b.block(&[]);
+            b.br_if(is_lt, yl, nl);
+            b.at(yl);
+            let c0 = b.c(Ty::Usize, 0);
+            b.term(Term::Ret(c0));
+            b.at(nl);
+            let one = b.c(Ty::I32, 1);
+            let is_eq = b.cmp(Cc::Eq, Ty::I32, tag, one);
+            let (ye, _) = b.block(&[]);
+            let (ng, _) = b.block(&[]);
+            b.br_if(is_eq, ye, ng);
+            b.at(ye);
+            let c1 = b.c(Ty::Usize, 1);
+            b.term(Term::Ret(c1));
+            b.at(ng);
+            let c2 = b.c(Ty::Usize, 2);
+            b.term(Term::Ret(c2));
+        } else {
+            let d = self.def_of(name, "Ord")?;
+            let bind = self.generic_bind(d, i);
+            let gn: HashSet<String> = bind.keys().cloned().collect();
+            let def = self.aggs.borrow().defs[i as usize].clone();
+            match &def.kind {
+                AggKind::Struct(fs) => {
+                    let uf = self.aggs.borrow().unit_fields.clone();
+                    let fl: Vec<(Src, Ty, u32)> = d.fields.iter().filter(|(n, _, _)| !uf.contains(&(i, n.clone()))).zip(fs).map(|((_, fv, _), f)| (super::mono::subst_ty(&from_v(fv, &gn), &bind), f.ty, f.off)).collect();
+                    self.field_cmp(&mut b, &fl, &mut callees, file)?;
+                    let c1 = b.c(Ty::Usize, 1);
+                    b.term(Term::Ret(c1));
+                }
+                AggKind::Enum(vs) => {
+                    let (ta, tb) = (b.emit(Ty::I32, Op::Tag(b.v)), b.emit(Ty::I32, Op::Tag(b.w)));
+                    let lt = b.cmp(Cc::Lt, Ty::I32, ta, tb);
+                    let (yl, _) = b.block(&[]);
+                    let (nl, _) = b.block(&[]);
+                    b.br_if(lt, yl, nl);
+                    b.at(yl);
+                    let c0 = b.c(Ty::Usize, 0);
+                    b.term(Term::Ret(c0));
+                    b.at(nl);
+                    let gt = b.cmp(Cc::Gt, Ty::I32, ta, tb);
+                    let (yg, _) = b.block(&[]);
+                    let (ng, _) = b.block(&[]);
+                    b.br_if(gt, yg, ng);
+                    b.at(yg);
+                    let c2 = b.c(Ty::Usize, 2);
+                    b.term(Term::Ret(c2));
+                    b.at(ng);
+                    let (done, _) = b.block(&[]);
+                    for (kk, (v, (_, tys))) in vs.iter().zip(&d.variants).enumerate() {
+                        let last = kk + 1 == vs.len();
+                        let (yes, no) = if last {
+                            (None, None)
+                        } else {
+                            let c = b.c(Ty::I32, kk as i128);
+                            let hit = b.cmp(Cc::Eq, Ty::I32, ta, c);
+                            let (y, _) = b.block(&[]);
+                            let (n, _) = b.block(&[]);
+                            b.br_if(hit, y, n);
+                            (Some(y), Some(n))
+                        };
+                        if let Some(y) = yes {
+                            b.at(y);
+                        }
+                        let fl: Vec<(Src, Ty, u32)> = tys.iter().zip(&v.fields).map(|(fv, f)| (super::mono::subst_ty(&from_v(fv, &gn), &bind), f.ty, f.off)).collect();
+                        self.field_cmp(&mut b, &fl, &mut callees, file)?;
+                        b.goto(done, vec![]);
+                        if let Some(n) = no {
+                            b.at(n);
+                        }
+                    }
+                    if vs.is_empty() {
+                        b.goto(done, vec![]);
+                    }
+                    b.at(done);
+                    let c1 = b.c(Ty::Usize, 1);
+                    b.term(Term::Ret(c1));
+                }
+                AggKind::Tuple(_) | AggKind::Array(..) => return Err("タプル・配列の順序は未対応".to_string()),
+            }
+        }
+        let func = b.build(&k, Ty::Usize, false);
+        self.add(func, callees);
+        Ok(k)
+    }
+
+    /// 各欄を順に比べ、等しくなければその結果を返す。全部等しければ現在のブロックのまま続く。
+    fn field_cmp(&mut self, b: &mut Fb, fl: &[(Src, Ty, u32)], callees: &mut BTreeSet<String>, file: &str) -> Result<(), String> {
+        for (src, ty, off) in fl {
+            let kk = self.need_cmp(src, *ty, file)?;
+            let x = b.emit(*ty, Op::Field { a: b.v, off: *off });
+            let y = b.emit(*ty, Op::Field { a: b.w, off: *off });
+            let r = b.emit(Ty::Usize, Op::Call { callee: kk.clone(), args: vec![x, y] });
+            callees.insert(kk);
+            let one = b.c(Ty::Usize, 1);
+            let same = b.cmp(Cc::Eq, Ty::Usize, r, one);
+            let (next, _) = b.block(&[]);
+            let (out, _) = b.block(&[]);
+            b.br_if(same, next, out);
+            b.at(out);
+            b.term(Term::Ret(r));
+            b.at(next);
+        }
+        Ok(())
+    }
+
     /// `&T` のソース型で、KIR の型が T のスカラーなら、T として扱う。
     /// 参照先を読んだ値 (`Option<&u8>` のペイロードや、`core.check.eq(&a, &b)` の両辺) に対して使う。
     fn scalar_ref_src(src: &Src, ty: Ty) -> (&Src, Ty) {
@@ -1312,6 +1585,17 @@ impl<'a> Gen<'a> {
         if !self.done.insert(k.clone()) {
             return Ok(k);
         }
+        // 手書きの `eq` があればそれを呼ぶ (派生の比較は入れ子の手書きの `eq` を使う。仕様 4.3)。
+        let ename = format!("{}.eq", name);
+        if self.p.defs.iter().any(|x| x.kw == "fn" && x.name == ename && x.body.is_some()) {
+            let fat = self.fat()?;
+            let mut b = Fb::new(&[Ty::Agg(i), Ty::Agg(i)], fat);
+            let r = self.call_user_ref2(&mut b, &ename, i, Ty::Bool);
+            b.term(Term::Ret(r));
+            let func = b.build(&k, Ty::Bool, false);
+            self.add(func, BTreeSet::from([ename]));
+            return Ok(k);
+        }
         let d = self.def_of(name, "PartialEq")?;
         let bind = self.generic_bind(d, i);
         let fat = self.fat()?;
@@ -1401,6 +1685,9 @@ impl<'a> Gen<'a> {
         }
         if derive == "Debug" && p.defs.iter().any(|x| x.kw == "fn" && x.name == format!("{}.debug_fmt", name)) {
             return Err(format!("型 {} は利用者の debug_fmt を持つ (未対応)", name));
+        }
+        if derive == "Ord" && !d.derive.iter().any(|x| x == "Ord") {
+            return Err(format!("型 {} は derive [Ord] も手書きの cmp も持たない", name));
         }
         if derive == "PartialEq" && p.defs.iter().any(|x| x.kw == "fn" && x.name == format!("{}.eq", name)) {
             return Err(format!("型 {} は利用者の eq を持つ (未対応。呼ぶ関数の下ろしが要る)", name));

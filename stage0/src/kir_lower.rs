@@ -1882,6 +1882,12 @@ impl<'a> Lw<'a> {
                         return coll::method_on(self, e, line, None, k, recv, &meth, &args);
                     }
                 }
+                // `Option` / `Result` / 構造体・列挙型の `cmp` / `partial_cmp`。
+                if matches!(meth.as_str(), "cmp" | "partial_cmp") && args.len() == 1 && matches!(rt, Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_) | Ty::Ref(..)) {
+                    if let Ok(sa) = self.src_ty(&f[0]) {
+                        return self.agg_cmp_call(e, sa, recv, &args[0], line);
+                    }
+                }
                 // `x.f.checked_*(..)` / `x.f.trunc_to_*()`: フィールドの数値の受け手。
                 if enum_lower::is_checked_name(&meth) {
                     let args = items(&f[1]).to_vec();

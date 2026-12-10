@@ -223,10 +223,10 @@ end t.main.test_d_to_string
     let t = Tmp::new("str_slice_option_result_sig", &src);
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
-    // KIR に下ろせない 2 本はバンドルへ退避せず E9040 で失敗にする。
-    assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
+    assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
+    // `Option` / `Result` の cmp・`v.iter().count()`・局所の反復子の `next` / `count` は機械語に下りて、VM と一致する。
     for name in ["test_a_option_result_cmp", "test_b_slice_count"] {
-        assert!(out.contains(&format!("t.main.{} ... FAILED: E9040: ", name)), "{}", out);
+        assert!(out.contains(&format!("t.main.{} ... ok (both: llvm)", name)), "{}", out);
     }
     // `&str` / `String` の比較 (`cmp` / `eq`) は KIR に下りる (Kasane 版のマップのキーに要る。段 2): 機械語で比べる。
     assert!(out.contains("t.main.test_c_str_derived_cmp ... ok (both: llvm)"), "{}", out);
@@ -345,9 +345,9 @@ end t.main.test_h_count_boundaries
     let t = Tmp::new("derived_cmp_boundaries", &src);
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
+    assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
     for name in ["test_e_option_boundaries", "test_f_result_boundaries", "test_h_count_boundaries"] {
-        assert!(out.contains(&format!("t.main.{} ... FAILED: E9040: ", name)), "{}", out);
+        assert!(out.contains(&format!("t.main.{} ... ok (both: llvm)", name)), "{}", out);
     }
     // `&str` の比較の境界は KIR に下りる (段 2 の `&str` のキー): 機械語で比べる。
     assert!(out.contains("t.main.test_g_str_boundaries ... ok (both: llvm)"), "{}", out);
@@ -721,7 +721,7 @@ fn i128_u128_checked_and_wrapping_native() {
 
 /// 派生の比較 (`Option` の `eq` / `cmp`) は、ペイロードの利用者型の手書きの `eq` / `cmp` を使い、列挙子の順序は
 /// その列挙型の宣言順 (4.3)。木走査は以前、入れ子を構造的に比べ、`Option` の中の列挙型の順序を取り違えていた。
-/// LLVM は手書きの比較を持つ型を構造的に比べないよう退避する。
+/// LLVM も同じ (手書きの `cmp` / `eq` を呼び、列挙型は宣言順)。
 #[test]
 fn derived_comparisons_use_nested_user_impls_and_declared_variant_order() {
     let src = r#"enum t.E derive [Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord] pub
@@ -779,10 +779,9 @@ end t.main.test_nested_user_cmp
     let t = Tmp::new("nested_user_cmp", src);
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
-    assert!(out.contains("0 passed; 2 failed"), "{}", out);
-    assert!(out.contains("t.main.test_nested_enum_order ... FAILED: E9040: "), "{}", out);
-    assert!(out.contains("t.main.test_nested_user_cmp ... FAILED: E9040: "), "{}", out);
+    assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
+    assert!(out.contains("t.main.test_nested_enum_order ... ok (both: llvm)"), "{}", out);
+    assert!(out.contains("t.main.test_nested_user_cmp ... ok (both: llvm)"), "{}", out);
 }
 
 /// LLVM の 128 ビット整数: 確かめた演算 (比較・wrapping・checked_add / sub・単項 `-`・`from_*` の拡張) だけを機械語にし、

@@ -537,6 +537,12 @@ impl<'a> Lw<'a> {
         let name = st(&f[1]);
         let args = items(&f[2]);
         let Ok(rt) = self.ty_of(&f[0]) else { return Ok(None) };
+        if matches!(name.as_str(), "cmp" | "partial_cmp") && args.len() == 1 && matches!(rt, Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_) | Ty::Ref(..)) && deref_int(rt).is_none() {
+            if let Ok(sa) = self.src_ty(&f[0]) {
+                let Some(recv) = self.expr_peek(&f[0])? else { return Ok(Some(None)) };
+                return Ok(Some(self.agg_cmp_call(e, sa, recv, &args[0], line)?));
+            }
+        }
         if name == "try_clone" && args.is_empty() && deref_int(rt).is_some() {
             let Some(a) = self.expr(&f[0])? else { return Ok(Some(None)) };
             return Ok(Some(self.int_cmp_named("try_clone", a, a, line)?));

@@ -12,10 +12,10 @@ use super::coll::{self, Kind};
 use super::fb::Fb;
 use super::{Lw, LR};
 
-const CMP: &str = "ksn.bs.cmp";
+pub(super) const CMP: &str = "ksn.bs.cmp";
 
 /// `cmp(p1, l1, p2, l2) -> usize`: バイト列の辞書順。0 = 前者が小さい、1 = 等しい、2 = 前者が大きい。
-fn cmp_fn() -> Func {
+pub(super) fn cmp_fn() -> Func {
     let mut b = Fb::new(&[Ty::Ptr, Ty::Usize, Ty::Ptr, Ty::Usize]);
     let (p1, l1, p2, l2): (VId, VId, VId, VId) = (0, 1, 2, 3);
     let lt = b.cmp(Cc::Lt, l1, l2);

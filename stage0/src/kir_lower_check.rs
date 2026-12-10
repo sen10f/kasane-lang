@@ -264,6 +264,64 @@ impl<'a> Lw<'a> {
         Ok(Some(self.emit(rt, Op::Ok(u))))
     }
 
+    /// `a.cmp(&b)` / `a.partial_cmp(&b)` (`Option` / `Result` / 構造体・列挙型。受け手の型 `sa`): `Gen::need_cmp` の順序の関数を呼び、
+    /// 結果の 0 / 1 / 2 を `core.cmp.Ordering` (`partial_cmp` はその `Some`) にする。所有物を持つ型は値渡しで所有が移るので対象外。
+    pub(super) fn agg_cmp_call(&mut self, e: &V, sa: Src, recv: VId, arg: &V, line: usize) -> LR<Option<VId>> {
+        let operand = if nname(arg) == "Unary" && crate::check::st(&nf(arg)[0]) == "&" { &nf(arg)[1] } else { arg };
+        let Some(other) = self.expr_peek(operand)? else { return Ok(None) };
+        let load = |lw: &mut Self, v: VId| match lw.vty(v) {
+            Ty::Ref(_, p) => lw.emit(p.ty(), Op::Load(v)),
+            _ => v,
+        };
+        let (a, b) = (load(self, recv), load(self, other));
+        let ta = self.vty(a);
+        if self.vty(b) != ta {
+            return self.err(line, "cmp の受け手と引数の型が違う");
+        }
+        if self.aggs.borrow().owns_real_heap(ta) {
+            return self.err(line, format!("型 {} の cmp は段階 1 の対象外: 所有物を持つ型は値渡しで所有が移るため", ta.name()));
+        }
+        let rt = self.ty_of(e)?;
+        let file = self.def.file.clone();
+        let mut g = Gen::new(self.p, self.aggs);
+        let k = match g.need_cmp(&sa, ta, &file) {
+            Ok(k) => k,
+            Err(w) => return self.err(line, format!("型 {} の cmp は段階 1 の対象外: {}", ta.name(), w)),
+        };
+        for (f, c) in std::mem::take(&mut g.out) {
+            self.coll.extra.push((f, c));
+        }
+        self.callees.insert(k.clone());
+        let c = self.emit(Ty::Usize, Op::Call { callee: k, args: vec![a, b] });
+        let ord = match rt {
+            Ty::Opt(_) => self.aggs.borrow_mut().lower_ty(self.p, &file, &Src::Named("core.cmp.Ordering".to_string(), vec![], crate::types::Rgs::default()))?,
+            t => t,
+        };
+        let (lt, _) = self.new_block(&[]);
+        let (ge, _) = self.new_block(&[]);
+        let (eq, _) = self.new_block(&[]);
+        let (gt, _) = self.new_block(&[]);
+        let (jb, jp) = self.new_block(&[ord]);
+        let z = self.emit(Ty::Usize, Op::Const(0));
+        let is_lt = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Usize, a: c, b: z });
+        self.branch(is_lt, (lt, vec![]), (ge, vec![]));
+        self.cur = Some(ge);
+        let one = self.emit(Ty::Usize, Op::Const(1));
+        let is_eq = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Usize, a: c, b: one });
+        self.branch(is_eq, (eq, vec![]), (gt, vec![]));
+        for (blk, idx) in [(lt, 0u32), (eq, 1), (gt, 2)] {
+            self.cur = Some(blk);
+            let v = self.emit(ord, Op::Make { variant: Some(idx), fields: vec![] });
+            self.goto(jb, vec![v]);
+        }
+        self.cur = Some(jb);
+        let o = jp[0];
+        Ok(Some(match rt {
+            Ty::Opt(_) => self.emit(rt, Op::Some(o)),
+            _ => o,
+        }))
+    }
+
     /// `x.display_fmt(&mut f)` / `x.debug_fmt(&mut f)` (x はスカラー): 一時の `String` へ `push_display` / `push_debug` と同じ表示の関数で書き、
     /// そのバイト列を `core.fmt.Formatter.push_bytes` へ渡す (戻り値は `push_bytes` の `Result<(), core.fmt.Error>`)。一時の領域は解放する。
     pub(super) fn scalar_fmt_call(&mut self, e: &V, recv: VId, mut sa: Src, debug: bool, farg: &V, line: usize) -> LR<Option<VId>> {
