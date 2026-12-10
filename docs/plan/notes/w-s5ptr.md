@@ -372,3 +372,47 @@ DENY=true で fast を回したときの E9073 の失敗試験数: 131 → 134 (
 
 ### 検証
 - engine_compare (kir_exec) の dyn Box の漏れ 3 件: Box.new の補助を値で返す形にして下ろし側で直した (kir_exec は変更なし)。フルの engine_compare は最終統合で回す。
+
+## 続き (2026-12-10 その 8): DENY=true の fast の失敗の再計測と減らした形
+
+### 数え方と推移 (DENY=true の一時の状態で `--tier fast --profile dev-fast` を回した E9073 などの失敗)
+
+| | 失敗した試験 | バイナリ |
+|---|---|---|
+| 開始 (a019cc8d + dev。前回の「27」は数え漏れで、vm_lower_* 系・fmt_fix・kir_indirect_call が入っていなかった) | 61 | 29 |
+| bref (Option<&スカラー>・Option<&&str>)・fat を要素にできる型・スカラーの Box.new を補助へ | 48 | 23 |
+
+ui_parity (lock 待ち。直さない) は 48 に含む。fast に入らない slow の試験 (kir_lower3 の `kir` コマンドなど) も DENY=true では落ちる (Box<String> の確保が利用者の関数に残る)。
+
+### 直した形 (検算器は変更なし。既存の規則で通る)
+
+1. `Option<&mut スカラー>`・`Option<&&str>` の `bref` を `bref#N` (番地の欄 `ptr#One(T)`) にした (`bref_for`・`bref_to`)。arena・stdlib_gaps・kir_map_kasane・vm_lower_refs・vm_lower_mono・kir_native_gaps3 が 0 になった (前回の (c))。
+2. `typable_elem` から fat を外し、`bref_to` に fat を許した (配列の配列・`&[[u8;3];3]` の外側の枠が fat の列になり、`t.main` の側の ptr.add<-frame が型つきになった)。
+3. スカラーの `Box<u32>` などの `Box.new` は `ksn.box.new.<T>` (origin = rt) へ出し、箱の ptr の欄を `ptr#One(スカラー)` にした (`typable_box_elem` にスカラーを足した)。
+
+### 試して戻した形
+
+- `&String`・`&Vec<スカラー>` のタプル・構造体の欄を `hdr_ptr` (型つき) にする案は、欄から取り出した値に `len` などのメソッドが付かなくなり (種類の結び付けが ptr 型を前提にしている) ネイティブへ下ろせなくなったので戻した。HashMap の `iter()` の `(k, v)` (kir_string_keys・kir_native_gaps7) が残る。
+
+### 残り (23 バイナリ。形と、設計上の理由)
+
+| 形 | 試験 | 理由・次の手 |
+|---|---|---|
+| 配列の値の写し (`let a = x`・`drop(l)`)・配列を値で持つ局所と static の読み書き | vm_lower_arrays・vm_lower_static・fmt_fix・vm_close_reasons・arr_const_len ほか | 写しは `fat` の ptr 欄 (Elems) から配列の集成体 `[T;N]` を読む `bitcast ptr -> ref<[T;N]>` で、N 個の要素が長さの内にあることを検算器が言えない (長さは fat の欄で、定数 N との関係の証拠が無い)。次の手: 写し元が `Fixed` の枠なら Fixed → `ref<[T;N]>` の bitcast を検算器に足す (領域の大きさ ≥ N × 要素)。写し元が参照の引数のときは、入口で `len ≥ N` を確かめる分岐 (abort) を下ろしが置き、検算器が支配する事実として読む |
+| `&[T;N]`・`&[[T;N];M]` の引数 (`ptr`) の `ptr.add` (t.at・t.find・t.set) | arr_const_len・range_type・kir_m4_lowering・certificate | 引数の型が型なし ptr。上と同じく入口の `len ≥ N` の確かめが要る。ABI (引数の ptr だけを渡す) を変えずに、呼ぶ側が `bitcast ptr#Elems -> ptr#Fixed` を作るには、呼ぶ側の `len ≥ N` の事実が要る |
+| static・const の読み (`ksn.static.*`・`ksn.const.*` の本体と、呼ぶ側の `bitcast ptr -> mutref<..> <-call:ksn.static.*`) | vm_lower_static・vm_lower_constinit・const_eval・vm_lower_s5d3 | static の関数は利用者の初期化式を含み (origin = user)、戻り値が型なし ptr。補助 (origin = rt) に移すと利用者の式を公理に入れることになる。型づけは static ごとの区域 (Rec・One・Fixed) を戻り値の型にするのが正道で、`GlobalBytes` の区域づけ (その 6 の 5) の延長 |
+| 所有物を捕らえる閉包 (`$pc`・`$pk`・`$pd` の環境の確保・読み) | vm_lower_closures・certificate・vm_clone | 環境は閉包ごとに配置が違う `Rec` で、確保・読み書きを `ksn.thr.fill` のような補助へ出すか、環境の `Rec` を戻り値・引数の型にする |
+| `alloc.raw.Buf<T>` を使う利用者のジェネリクス (`Kvec.push/insert`、`heap.alloc.lim` → 要素の列) | raw_buf・kir_native_gaps6・kir_native_gaps5 (HeapAlloc) | Buf の要素の列の確保は未初期化なので、集成体の要素 (String など) の列としては検算器が正しいと言えない (前提 `PREMISE_BUF`)。std の総称のインスタンスは区域 0 の前提に入るが、利用者のジェネリクスは入らない。次の手: Buf の操作を補助へ出す (a019cc8d で所有物の要素はその場に下ろす形にした経緯があり E3010 を避ける設計が要る) |
+| HashMap の `iter()` の `(&K, &V)` 組の `&String` の欄 | kir_string_keys・kir_native_gaps7 | 上の「試して戻した形」 |
+| `Box<String>` 等の確保 (typable でない箱) | kir_native_gaps5 (const_param_fill)・slow の kir_lower3 | `Box<Vec/String/配列>` は ptr の欄が型なし。`typable_box_elem` に Vec を足すには見出しの `Rec` の区域づけが要る |
+| 関数ポインタ・trampoline の引数 | ffi_native・kir_indirect_call | 未調査 (kir_indirect_call は UOP 行が出ない: 後段の変換で現れる型なしの命令) |
+
+(b) の「利用者が unsafe で直に書く確保」: `full_power` は `const_eval::has_unsafe(body)` (kir_lower.rs:1077) で関数ごとに付き、`raw_allowed` はそれを通すので DENY の対象外になっている。今回の失敗にこの形は無かった。(b) と呼んでいたものは、実際は `Vec.try_clone`・`Buf` 操作・`Box.new` などの下ろしが利用者の関数にその場で出す確保・書き込みだった (unsafe は無い)。これは G1 の範囲 (全権の印の無いパッケージ。生成された補助も利用者のパッケージに属す) に入るので、対象から外さず、型づけるか補助 (origin = rt) へ出す。
+
+### 判断
+
+DENY_UNTYPED_IN_USER は false のまま (0 に届かない)。上の表の形は、緩めて入れず、型づけまたは補助への移しの設計が要る。K14・G1 は入れていない (文面は前回のまま。今回は検算器の規則を足していないので K14 の文面の追加は無い)。
+
+### 検証 (その 8)
+
+cargo check 3 通り・`-p ksn-verify` の単体 108・`tests/kverify_lines.py` (8600 行)・`spec/tools/check_all.py` は通った。
