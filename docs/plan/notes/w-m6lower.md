@@ -1,0 +1,83 @@
+# w/m6lower: 段 5 M6 の前段 (E9040 になる形を LLVM へ下ろす)
+
+決定 (利用者 2026-12-11): w/s5m6 (バンドルの廃止) を取り込む前に、試験の入力でバンドルに退避していた形を LLVM へ下ろし、E9040 になる形を試験でも減らす。起点は dev (fb8a746c)。作業の都合で w/s5m6 (2ca1a816) は先に取り込んだ (最終の木は「終わりに merge」と同じ。E9040 の試験の書き換えが先に見えるので、下ろせた形を元の期待へ戻しやすい)。文書 (CHANGELOG・設計書・known-limitations・engine-matrix) は未更新で、下の「写す文面」を取り込み側が写す。
+
+## 1. 一覧 (退避理由ごとの入力の数)
+
+測り方: w/s5m6 を取り込んだ ksn で、w/s5m6 が期待を書き換えた 38 本の試験バイナリを回し、E9040 を出す箇所 (`ksn build` の理由・`test --both` の失敗) を一時的に記録して (環境変数で書き出す仕掛けを cli.rs に入れて回し、commit していない)、理由の最も内側の文面で分類した。数は「入力 (試験のパッケージ) の数」(debug と release の二重は 1)。bench の参照解は `bench/tasks*/<課題>/reference.ksn` に課題の試験を足して `ksn test --both` (`fmt`・`fix` を通したあと)。
+
+| 退避の理由 (KIR に下ろせない文面) | 前 | 後 | 備考 |
+|---|---|---|---|
+| テストが `Result` / `Option` の値で終わる (`本体の値の型が戻り値の型と合わない (Result<unit,..> / unit)`) | 5 参照解 (tasks_large の全 5 本、46 試験) | 0 | 試験の入力ではなく bench の参照解。下ろした |
+| `String` の `==` が局所でない場所 (`*n == probe`・`p.name == probe`。`比較の両辺の型が違う`・`参照を通したフィールドの移動`) | 2 参照解 (inventory・vending) | 0 | 下ろした (VM の木走査への退避も減る) |
+| 局所の構造体の `Vec` の欄への添字 `bag.items[i]` (`添字・for の対象は…`) | 1 (clif_vec) | 0 | 下ろした |
+| 総称の型のインスタンスの `==` / Debug (`core.check.eq` の `型 A (bool)`) | 1 (clif_gen) | 0 | 下ろした |
+| `spawn` の本体が値で取り込んだ `id` の番地 `&id` を取る (`move で取り込んだ id を本体が変更する形`) | 1 (print_line_threads) | 0 | 下ろした (変更しないスカラーだけ) |
+| extern のコールバックにクロージャ式を渡す (`extern の関数ポインタ引数には関数名を指定してください`) | 2 (ffi_qsort・ffi_many) | 0 | 下ろした |
+| `Vec<Option<u8>>` の `std.json.to_string` (`Option.to_json の型引数 T が決まらない`) | 1 (derive_json) | 0 | 下ろした |
+| `core.ptr.add_const` | 1 | 0 | 下ろした |
+| 所有物を持たない構造体・列挙型の `try_clone` (`try_clone の要素の型 … (入れ子の所有物か構造体)`・`メソッド try_clone`) | 1 (derive_try_clone) | 0 | 下ろした |
+| `Option<i128>`・`Option<u128>` のペイロード (`型 i128 は Option / Result のペイロードに使えない`)、`u8.try_from_u128`、`successor` の受け手が 128 ビット | 9 | 9 | 残る (下の見積もり) |
+| `Vec<Box<dyn Trait>>` (`alloc.vec.Vec.push の要素の型 cannot be laid out`) | 6 (box_dyn の周回 4 本・limit・g35_d) | 6 | 残る |
+| `cmp` (`Option` / `Result` / 列挙型 / 利用者の `Ord`) | 3 | 3 | 残る |
+| スカラーの `display_fmt(&mut f)` | 2 (fmt_edges・scalar_display) | 2 | 残る |
+| `v.iter().count()`・反復子の値 (`メソッド count`) | 2 | 2 | 残る (`cmp` の入力と重なる) |
+| `VecDeque.new` (`呼び出し alloc.collections.VecDeque.new`) | 2 (clif_deque の debug・release) | 2 | 残る |
+| `std.sync.Mutex.new` (局所の Mutex。static だけ下りる) | 1 (clif_sync) | 1 | 残る |
+| bindgen の `extern raw_sample_each` の引数の型が合わない (構造体の値渡し + コールバック) | 1 (bindgen_c_run) | 1 | 残る |
+| 連鎖した `std.io.stdout().flush()` | 2 (test_both_strict・e9040_user_terms) | 2 | 意図して残す。E9040 の試験の「下ろせない形」の見本 (回避策つきの文面の試験が使う) |
+| `abs` の重複シンボル (`ffi_dup_symbol`)・clang 無し (`release_build_without_clang...`) | 1 + 1 | 1 + 1 | 設計どおり E9040 (形の問題ではない) |
+
+試験の入力ではない群 (ksn build が `native build was skipped` / `untrusted output: bundle` を出すもの。w/s5m6 取り込み後は E9040):
+
+| 群 | 入力数 | 前 | 後 |
+|---|---|---|---|
+| stage0/tests/data (linear_ok 190 本ほか、`kasane.toml` を持つ dir) | 197 | 0 | 0 |
+| examples | 18 | 0 (tutorial_bindgen は `libdemo` が無く lld の失敗。ライブラリの kvlib は実行ファイルなし) | 0 |
+| perf | 8 | 0 | 0 |
+| apps・selfhost・ui・examples の path 依存つき (kvapp・ui_demo・tutorial_ui・selfhost/*・apps/*) | 約 25 | lock の E9048 (この worktree の stdlib hash が lock と違う) で `ksn build` に届かず測れない。`native_ratio.py` の下限 (dev で 0) を信じる | 同左 |
+| bench/tasks の参照解 (試験つき `test --both`) | 20 (fixture 付き・参照解のみの 12 は対象外) | 0 | 0 |
+| bench/tasks_large の参照解 | 5 | 5 (全 46 試験が E9040) | 0 |
+
+## 2. 下ろした形 (どれも `stage0/tests/m6lower.rs` と既存試験の期待の復元で VM との一致を確かめた)
+
+- テストの末尾が `Result` / `Option` の値: `Err` / `None` ならそのテストだけ失敗 (`?` と同じ経路。`kir_lower_enum.rs` の `test_abort_on_failure` に切り出し、`kir_lower.rs` の本体の値の確認の前で呼ぶ)。
+- `String` の `==` / `!=` の左右が `*x`・`&x`・`p.name` (局所から始まる欄): ヘッダの番地を読むだけで渡す (`kir_lower_check.rs` の `string_place_hdr`)。
+- extern のコールバックに取り込みなしのクロージャ式 (`kir_lower_ffi.rs` の `fn_ptr_arg`。本体の関数の `FnPtr`。取り込みがあれば理由つきで断る)。
+- `core.ptr.add_const` (`add` と同じ)。
+- `bag.items[i]` (パーサが 2 段の名前を `Path` で出すので `vec_place` で `Path` も見る)。
+- 総称の中で `Some(x)` で取り出した `&Option<u8>` の受け手の型を `recv_src` が戻す (`kir_lower_method.rs`)。`Vec<Option<T>>` の `to_json` の型引数が決まる。
+- 総称の型のインスタンス (`Pair<bool,u32>`) の derive Debug・PartialEq: 欄の型パラメータを型引数で置き換え、関数の鍵をインスタンスごとにする (`kir_debug.rs`。以前は同じ名前の関数を使い回しうる形だった)。`core.check.eq` の型表の型が総称のまま残る欄は値の型から戻す。
+- 入れ子の型引数を持つ集成体の名前に空白が入り (`Pair<Maybe<u8>, Pair<..>>`)、KIR のテキストが読み戻せなかった (E9067) のを直した (`kir_lower_agg.rs` の `intern_generic`)。
+- `spawn` の本体 (値で取り込んだスカラーを `&id` で読むだけ。代入も `&mut` もない) (`kir_lower_coll.rs` の `closure_lit`、`scan_mut_borrows`)。
+- 所有物を持たない構造体・列挙型の `try_clone` (値のコピーを `Ok` に。利用者が `try_clone` を書いた型は下ろさない)。
+
+健全性: 下ろした形はどれも既存の IR の検査 (E9042)・検算器の経路を通る。E9040 を出さなくなっただけで、新しい命令・新しい型は足していない。
+
+## 3. まだ E9040 に残る形と見積もり (手を付けていない)
+
+1. `Option<i128>` / `Option<u128>` などの 128 ビットのペイロード (9 入力、`checked_*`・`try_from_*`・`successor`・`i128` の除算): `Pay` が 64 ビットの枠に tag を 1 bit 入れる表現で、128 ビットは入らない。`kir.rs` の `Pay` / `Ty::Opt`・`Res` の配置・`kir_llvm.rs`・検算器 (`kverify/`)・VM の値の表現を広げる必要がある。見積もり: 大 (1 枝。検算器の証明の見直しを含む)。
+2. `Vec<Box<dyn Trait>>` (6 入力): `Box<dyn>` (2 語) を `Vec` の要素にできず (`elem_size`)、`self.items[i].grow()`・`for b in self.items.iter() { b.tag() }` の dyn 呼び出しの下ろしも要る。見積もり: 大 (`kir_lower_dyn.rs`・`kir_lower_coll.rs`)。
+3. `cmp` (3 入力): `Option` / `Result` / 列挙型 / 利用者の `Ord` の `cmp`。`kir_debug.rs` の `need_eq` と同じ形の `need_cmp` (タグ → 欄、利用者の `cmp` の呼び出し) と、メソッド `cmp` の振り分けが要る。見積もり: 中 (1〜2 日)。
+4. スカラーの `display_fmt(&mut f)` (2 入力): 既存の `push_display` (`Gen::new_sink`) で一時の `String` に書いてから `Formatter.push_bytes` へ渡す形が自然。一時の `String` の解放が要る。見積もり: 小〜中。
+5. `v.iter().count()`・反復子の値 `let mut it = v.iter(); it.next()` (2 入力): 反復子は for・連なりの融合でしか下りず、値としては持たない。値の反復子の表現 (添字 + 範囲) が要る。見積もり: 中。
+6. `VecDeque` (2 入力): `spec/stdlib/alloc/collections.sig` だけで Kasane の実装がなく (木走査の組み込み)、VM も木走査へ退避する。リングバッファを `alloc.raw.Buf` の上の Kasane で書く (`Vec` と同じ道)。見積もり: 中〜大 (stdlib 150 行ほど + sig + 試験)。
+7. 局所の `std.sync.Mutex.new` (1 入力): static の Mutex だけ下りる (`kir_lower_sync.rs`)。局所は置き場 (フレームかヒープか。スレッドへ渡すとき番地が生きること) の設計が要る。見積もり: 中〜大。
+8. bindgen の `raw_sample_each` (構造体の値渡し + コールバック + `*mut u8`) の引数の型の食い違い (1 入力): 原因は未調査 (`kir_lower_ffi.rs` の `vty != pt` の検査)。見積もり: 小〜中。
+9. 連鎖した `std.io.stdout().flush()`: 回避策つきの E9040 の見本として意図して残す (`test_both_strict`・`e9040_user_terms`)。下ろすなら、E9040 の試験の見本を別の形へ替える。
+
+## 4. 試験の戻し (w/s5m6 が E9040 に書き換えたもののうち、元の「動いて一致する」期待に戻したもの)
+
+- `kir_native.rs`: `the_llvm_backend_compiles_vec_and_str`・`the_llvm_backend_monomorphizes_generic_types_and_functions` (下りないと失敗)、ffi の `ffi_both_ok` 系 3 本 (`ffi_structs`・`ffi_many`・`ffi_qsort`) は下りないと失敗。
+- `kir_native_float_fmt.rs`: `native_print_line_threads_do_not_tear` (下りないと失敗)。
+- `cache_incremental.rs`: `derive_json_round_trips_and_builds_alike` (`test --both` が 2 本通る・ビルドの出力が `ksn run` と同じ)・`derive_try_clone_runs_and_builds_alike` (同)。
+- `tooling.rs`: `ptr_add_const_and_cast_const_keep_const_and_run_in_both` (`ok (both: llvm)`)。
+- 新規 `m6lower.rs` 5 本 (Result で終わるテスト・String の `==`・Vec の欄の添字・Vec<Option<u8>> の json・総称の `check.eq` と spawn)。
+- 残している E9040 の期待: 上の「残る形」(`i128` 系の `tooling.rs`・`kir_native.rs` の `clif_deque`・`box_dyn`・`cache_incremental.rs` の `clif_sync` (Mutex.new)・`bindgen_c.rs`・`tooling.rs` の `cmp`・`display_fmt`・`count` の各試験)。下ろせたら、それぞれの E9040 の期待を「動いて一致する」へ戻す (コメントの「下ろせるようになったら…」の位置)。
+
+## 5. 確かめ
+
+- `cargo check --release` / `--release --no-default-features --bins`: 通る。
+- `tests/engine_compare.py --floor tests/vm_fallback_floor.json`: 不一致 0 (ref_timeout は上限より少ない旨の注記のみ)。
+- `par_test.py --tier fast --profile dev-fast --jobs 4`: 1579 passed, 3 failed。ui_parity は既知 (対象外)。`wrapping_types` は下りるようになって期待の文言 (`bundle fallback 0`) が合わなくなっていたので `both: llvm` に直した (直後 8 passed)。`net_async` の windows_and_wasm は単体で通る (並列時の揺れ)。
+- 対象外の既知の失敗: cache_incremental の kvapp_test_both_is_llvm_not_bundle・llvm_builds_of_real_packages_match_run、packages の two_package_example...、ui_parity (lock E9048・path 依存。この worktree の環境要因)。
