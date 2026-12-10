@@ -284,5 +284,6 @@ spec/guarantees.toml の G1 の `strength.stage5` は、`DENY_UNTYPED_IN_USER = 
 
 ### 検証 (その 6)
 
-- cargo check 3 通り (既定・`--no-default-features --bins`・`-p ksn-verify`) と `-p ksn-verify` の単体 (101) は下の確かめを参照。
+- cargo check 3 通り (既定・`--no-default-features --bins`・`-p ksn-verify`) と `-p ksn-verify` の単体 (101) は通った。
+- `--tier fast --profile dev-fast` 1582 通り・失敗は sec_deps の ef11 (下) と ui_parity (lock 待ち。直さない)。ef11: spawn の補助 (`ksn.thr.fill`) へ tag を出したので、`unsafe_report::fn_marks` の「tag の定数 → 入口」の辺が切れて process.spawn の印が spawn した関数に付かなくなっていた。`fill` の呼び出しから入口への辺を張って直した (sec_deps 28 通過)。
 - kir_ptrtype・kverify_lowered・kverify_stack・kir_native_gaps5/6・vm_lower_arrays・threads・chan_bounded・rt_semantics・lock_v4・kir_rand_optvec は通った。
