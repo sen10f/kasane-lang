@@ -226,18 +226,16 @@ fn release_build_excludes_tests_and_native_build_ignores_test_helpers() {
     let root = int_pkg(&w, INT_OK);
     let o = w.ksn(&["build", "--release"], &root);
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
-    // ネイティブ実行ファイルができたときは、同梱物 (pkg/) を書かない。あっても (退避) tests/ は入らない。
-    let pk = root.join("target/release/pkg");
-    assert!(!pk.exists(), "release に同梱物は無い");
-    assert!(!pk.join("tests").exists(), "release bundle must not contain tests/");
+    // 同梱物 (pkg/) は書かない (バンドルは廃止した)。
+    assert!(!root.join("target/release/pkg").exists(), "release に同梱物は無い");
     let bin = root.join("target/release/t");
-    assert!(std::fs::read_to_string(&bin.parent().unwrap().join(".ksn-artifact")).map_or(false, |m| m.trim() == "native"), "{}", all(&o));
+    assert!(bin.exists(), "{}", all(&o));
     let r = Command::new(&bin).output().unwrap();
     assert!(String::from_utf8_lossy(&r.stdout).contains("t ok"));
-    // デバッグの同梱物には、`--both` が使うので tests/ が入る。
+    // デバッグも同梱物を書かない。
     let o = w.ksn(&["build"], &root);
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
-    assert!(root.join("target/debug/pkg/tests/basic.ksn").exists());
+    assert!(!root.join("target/debug/pkg").exists(), "debug に同梱物は無い");
 }
 
 #[test]

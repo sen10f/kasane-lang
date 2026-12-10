@@ -228,12 +228,10 @@ fn the_llvm_backend_compiles_mutex_lock_and_guard() {
         }
         let o = c.output().unwrap();
         let out = text(&o.stdout) + &text(&o.stderr);
-        let kind = if release { "release" } else { "debug" };
-        let p = t.0.join("target").join(kind).join(if cfg!(windows) { "t.exe" } else { "t" });
-        let p = native_or_launcher(p, &out);
-        let r = Command::new(&p).output().unwrap();
-        assert_eq!(r.status.code(), Some(0), "{}", text(&r.stderr));
-        assert_eq!(text(&r.stdout), text(&interp.stdout), "native and interpreter outputs differ ({})", kind);
+        // `Mutex.new` はネイティブに下ろせない (退避せず E9040 で止まる)。下ろせるようになったら、
+        // 実行ファイルの出力が `ksn run` と同じことの確認に戻す。
+        assert_eq!(o.status.code(), Some(1), "{}", out);
+        assert!(out.contains("E9040") && out.contains("std.sync.Mutex.new"), "{}", out);
         let _ = fs::remove_dir_all(&cache);
     }
 }
@@ -1508,11 +1506,10 @@ fn derive_try_clone_runs_and_builds_alike() {
     c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache);
     let o = c.output().unwrap();
     let out = text(&o.stdout) + &text(&o.stderr);
-    let p = t.0.join("target").join("debug").join(if cfg!(windows) { "t.exe" } else { "t" });
-    let p = native_or_launcher(p, &out);
-    let r = Command::new(&p).output().unwrap();
-    assert_eq!(r.status.code(), Some(0), "{}", text(&r.stderr));
-    assert_eq!(text(&r.stdout), text(&interp.stdout), "build and run outputs differ");
+    // `Vec<W>` の `try_clone` はネイティブに下ろせない (下ろせない形は退避せず E9040 で止まる)。下ろせるようになったら、
+    // 実行ファイルの出力が `ksn run` と同じことの確認に戻す。
+    assert_eq!(o.status.code(), Some(1), "{}", out);
+    assert!(out.contains("E9040") && out.contains("try_clone"), "{}", out);
     let _ = fs::remove_dir_all(&cache);
 }
 
@@ -1734,19 +1731,22 @@ fn derive_json_round_trips_and_builds_alike() {
     assert_eq!(interp.status.code(), Some(0), "{}", text(&interp.stderr));
     let want = "{\"items\":[{\"count\":3,\"id\":-5,\"label\":\"a\\\"b\\n\",\"ok\":true}],\"name\":\"doc\",\"note\":\"n\",\"shape\":{\"Rect\":{\"w\":2,\"h\":3}},\"tags\":[1,null]}\n";
     assert_eq!(text(&interp.stdout), want);
+    // `test_round_trip` はネイティブに下ろせない (E9040 で失敗)。`test_errors` は LLVM で比べる。
     let tb = run(&["test", "--both"], &t.0);
-    assert_eq!(tb.status.code(), Some(0), "{}{}", text(&tb.stdout), text(&tb.stderr));
-    assert!(text(&tb.stdout).contains("2 passed; 0 failed"), "{}", text(&tb.stdout));
+    assert_eq!(tb.status.code(), Some(1), "{}{}", text(&tb.stdout), text(&tb.stderr));
+    assert!(text(&tb.stdout).contains("1 passed; 1 failed"), "{}", text(&tb.stdout));
+    assert!(text(&tb.stdout).contains("test t.main.test_round_trip ... FAILED: E9040: "), "{}", text(&tb.stdout));
+    let vm = run(&["test"], &t.0);
+    assert_eq!(vm.status.code(), Some(0), "{}{}", text(&vm.stdout), text(&vm.stderr));
+    assert!(text(&vm.stdout).contains("2 passed; 0 failed"), "{}", text(&vm.stdout));
     let cache = scratch::Scratch::at(format!("ksn_cache_derive_json_{}", std::process::id()));
     let mut c = Command::new(exe());
     c.args(["build", "--backend", "llvm"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache);
     let o = c.output().unwrap();
     let out = text(&o.stdout) + &text(&o.stderr);
-    let p = t.0.join("target").join("debug").join(if cfg!(windows) { "t.exe" } else { "t" });
-    let p = native_or_launcher(p, &out);
-    let r = Command::new(&p).output().unwrap();
-    assert_eq!(r.status.code(), Some(0), "{}", text(&r.stderr));
-    assert_eq!(text(&r.stdout), text(&interp.stdout), "build and run outputs differ");
+    // ネイティブ側に下ろせない形があり、退避せず E9040 で止まる。下ろせるようになったら出力の比較に戻す。
+    assert_eq!(o.status.code(), Some(1), "{}", out);
+    assert!(out.contains("E9040"), "{}", out);
     let _ = fs::remove_dir_all(&cache);
 }
 
@@ -1829,44 +1829,24 @@ fn shared_ksn_of_other_builds_is_bounded_to_the_newest_three() {
     let _ = fs::remove_dir_all(&cache);
 }
 
-fn tree_size(p: &Path, seen: &mut std::collections::HashSet<(u64, u64)>) -> u64 {
-    use std::os::unix::fs::MetadataExt;
-    let Ok(m) = fs::symlink_metadata(p) else { return 0 };
-    if m.is_dir() {
-        return fs::read_dir(p).map(|rd| rd.flatten().map(|e| tree_size(&e.path(), seen)).sum()).unwrap_or(0);
-    }
-    if seen.insert((m.dev(), m.ino())) { m.len() } else { 0 }
-}
-
 #[cfg(unix)]
 #[test]
-fn cache_stays_under_the_cap_and_stores_ksn_once() {
-    // 異なるパッケージを続けてビルドしても、上限 (KSN_CACHE_MAX) を超えない。同梱の ksn はキャッシュに 1 本だけ。
+fn cache_stays_under_the_cap_and_stores_no_ksn_copy() {
+    // 異なるパッケージを続けてビルドしても、上限 (KSN_CACHE_MAX) を超えない。キャッシュに ksn の写し (バンドル) は置かない。
     let cache = scratch::Scratch::at(format!("ksn_cache_cap_{}", std::process::id()));
     let _ = fs::remove_dir_all(&cache);
-    let cap: u64 = 400 * 1024;
     let mut dirs = Vec::new();
     for k in 0..8 {
         let t = Tmp::new(&format!("cache_cap_{}", k), &CACHE_SRC.replace("1u32", &format!("{}u32", k + 1)));
-        let o = build_with_cache(exe(), &t.0, &cache, &[], &[("KSN_CACHE_MAX", &cap.to_string()), ("KSN_CACHE_GRACE", "0")]);
+        let o = build_with_cache(exe(), &t.0, &cache, &[], &[("KSN_CACHE_MAX", "1"), ("KSN_CACHE_GRACE", "0")]);
         assert!(o.status.success(), "{}", text(&o.stderr));
         dirs.push(t);
     }
-    // `ksn-<識別子>.used` (使用の印) は共有実体ではないので除く。
-    let is_shared = |e: &fs::DirEntry| {
-        let n = e.file_name().to_string_lossy().into_owned();
-        n.starts_with("ksn-") && !n.ends_with(".used")
-    };
-    let ksn_copies = fs::read_dir(&cache).unwrap().flatten().filter(|e| is_shared(e)).count();
-    assert_eq!(ksn_copies, 1, "同梱の ksn の共有実体は 1 本");
-    // 上限は共有の ksn も数える。ksn だけで上限を超えるので、残るのは「作ったばかりの最新のエントリ 1 本」だけ (それは消さない)。
+    let ksn_copies = fs::read_dir(&cache).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("ksn-")).count();
+    assert_eq!(ksn_copies, 0, "キャッシュに ksn の写しがある");
+    // 上限を超えているので、残るのは「作ったばかりの最新のエントリ 1 本」だけ (それは消さない)。
     let entries: Vec<PathBuf> = fs::read_dir(&cache).unwrap().flatten().map(|e| e.path()).filter(|p| p.is_dir() && p.file_name().unwrap() != "check" && p.file_name().unwrap() != "hashes" && !p.file_name().unwrap().to_string_lossy().contains(".tmp")).collect();
     assert_eq!(entries.len(), 1, "古いエントリが残った: {:?}", entries);
-    let mut seen = std::collections::HashSet::new();
-    let ksn_len = fs::metadata(exe()).unwrap().len();
-    let entry_len = tree_size(&entries[0], &mut seen);
-    let total = entry_len + fs::read_dir(&cache).unwrap().flatten().filter(|e| is_shared(e)).map(|e| tree_size(&e.path(), &mut seen)).sum::<u64>();
-    assert!(total <= ksn_len + entry_len, "キャッシュ {} B が ksn {} B + 最新のエントリ {} B を超えた", total, ksn_len, entry_len);
     let _ = fs::remove_dir_all(&cache);
 }
 
@@ -1944,40 +1924,6 @@ mod cache_integrity {
         find(&d.join("target"), &|p| p.extension().is_none() && p.file_name().map_or(false, |n| n == "t"), &mut b);
         assert_eq!(b.len(), 1);
         assert!(!String::from_utf8_lossy(&fs::read(&b[0]).unwrap()).contains("ksn_cacheint_pwned"));
-        let _ = fs::remove_dir_all(&cache);
-    }
-
-    #[test]
-    fn a_tampered_shared_ksn_is_not_used() {
-        let t = Tmp::new("cacheint1", CACHE_SRC);
-        let d = t.0.clone();
-        let cache = scratch::Scratch::at(format!("ksn_cacheint_ksn_{}", std::process::id()));
-        let _ = fs::remove_dir_all(&cache);
-        let o = build_with_cache(exe(), &d, &cache, &[], &[]);
-        assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
-        // `ksn-<識別子>.used` (使用の印) は共有実体ではないので除く。
-        let is_shared = |e: &fs::DirEntry| {
-            let n = e.file_name().to_string_lossy().into_owned();
-            n.starts_with("ksn-") && !n.ends_with(".used")
-        };
-        let shared: Vec<_> = fs::read_dir(&cache).unwrap().flatten().filter(|e| is_shared(e)).collect();
-        assert_eq!(shared.len(), 1);
-        // 共有実体は走っている ksn のハードリンクなので、その場で書き足すと試験の ksn 本体まで壊れる
-        // (以前はこれで target/release/ksn の末尾に evil が付き、後の試験が壊れていた)。
-        // 改ざんは別の inode の写しで作って置き換える。
-        let mut bytes = fs::read(shared[0].path()).unwrap();
-        bytes.extend_from_slice(b"evil");
-        fs::remove_file(shared[0].path()).unwrap();
-        fs::write(shared[0].path(), &bytes).unwrap();
-        // 既存のエントリの ksn は元の inode を指したままなので、同じキーのビルドは改ざんした共有実体を見ない。
-        // ソースを変えて新しいエントリを作らせ、そこで共有実体が使われないことを確かめる。
-        let src = d.join("src").join("t.ksn");
-        fs::write(&src, fs::read_to_string(&src).unwrap().replace("1u32", "2u32")).unwrap();
-        let o = build_with_cache(exe(), &d, &cache, &[], &[]);
-        assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
-        assert!(text(&o.stderr).contains("integrity check") || text(&o.stderr).contains("does not match"), "{}", text(&o.stderr));
-        let s = fs::read_dir(&cache).unwrap().flatten().find(|e| is_shared(e)).unwrap();
-        assert_eq!(fs::metadata(s.path()).unwrap().len(), fs::metadata(exe()).unwrap().len());
         let _ = fs::remove_dir_all(&cache);
     }
 

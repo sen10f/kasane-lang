@@ -83,12 +83,8 @@ fn both_env_toml(name: &str, src: &str, mid: &str, want: &str, envs: &[(&str, &s
     let bout = text(&b.stdout) + &text(&b.stderr);
     assert_eq!(b.status.code(), Some(0), "{name} build: {bout}");
     let native = t.0.join("target").join("debug").join("t");
-    let prog = if std::fs::read_to_string(&native.parent().unwrap().join(".ksn-artifact")).map_or(false, |m| m.trim() == "native") {
-        native
-    } else {
-        assert!(bout.contains("skipped"), "{name}: ネイティブもバンドルの退避の表示もない: {bout}");
-        t.0.join("target").join("debug").join("t")
-    };
+    assert!(native.exists(), "{name}: ネイティブが作れなかった (バンドルへの退避は廃止した): {bout}");
+    let prog = native;
     let n = Command::new(&prog).envs(envs.iter().copied()).current_dir(&t.0).output().expect("spawn native");
     assert_eq!(n.status.code(), Some(0), "{name} native: {}\n{}", text(&n.stdout), text(&n.stderr));
     assert_eq!(text(&n.stdout), want, "{name} native output");

@@ -112,8 +112,13 @@ fn the_llvm_backend_compiles_option_and_result() {
 #[test]
 fn the_llvm_backend_compiles_vec_and_str() {
     for release in [false, true] {
-        let (_t, exe_path, out) = build_native(&format!("clif_vec_{}", release), &clif_vec_program("    core.check.eq(1u8, 1u8)"), release);
-        let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
+        let (_t, exe_path, out) = build_native_strict(&format!("clif_vec_{}", release), &clif_vec_program("    core.check.eq(1u8, 1u8)"), release);
+        let Some(p) = exe_path else {
+            // LLVM に下ろせない形は、退避せず理由つきの E9040 で止まる (下ろせるようになれば、下の出力の比較が働く)。
+            assert!(out.contains("E9040"), "{}", out);
+            assert_native_or_reasoned_skip(&out);
+            continue;
+        };
         let o = Command::new(&p).output().unwrap();
         assert_eq!(o.status.code(), Some(0), "{} {}", text(&o.stdout), text(&o.stderr));
         assert_eq!(text(&o.stdout).trim(), "hello\nvec ok");
@@ -267,9 +272,13 @@ fn the_llvm_backend_runs_vecdeque_like_the_interpreter() {
     assert_eq!(interp.status.code(), Some(0), "{}{}", text(&interp.stdout), text(&interp.stderr));
     assert_eq!(text(&interp.stdout).trim(), "deque ok");
     for release in [false, true] {
-        let (_t, exe_path, out) = build_native(&format!("clif_deque_{}", release), &src, release);
-        assert_native_or_reasoned_skip(&out);
-        let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
+        let (_t, exe_path, out) = build_native_strict(&format!("clif_deque_{}", release), &src, release);
+        let Some(p) = exe_path else {
+            // LLVM に下ろせない形は、退避せず理由つきの E9040 で止まる (下ろせるようになれば、下の出力の比較が働く)。
+            assert!(out.contains("E9040"), "{}", out);
+            assert_native_or_reasoned_skip(&out);
+            continue;
+        };
         let o = Command::new(&p).output().unwrap();
         assert_eq!(o.status.code(), Some(0), "{} {}", text(&o.stdout), text(&o.stderr));
         assert_eq!(text(&o.stdout), text(&interp.stdout), "native and interpreter outputs differ");
@@ -503,8 +512,13 @@ fn the_llvm_backend_compiles_hashmap_and_btreemap() {
 #[test]
 fn the_llvm_backend_monomorphizes_generic_types_and_functions() {
     for release in [false, true] {
-        let (_t, exe_path, out) = build_native(&format!("clif_gen_{}", release), &clif_generic_program("    core.check.eq(1u8, 1u8)"), release);
-        let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
+        let (_t, exe_path, out) = build_native_strict(&format!("clif_gen_{}", release), &clif_generic_program("    core.check.eq(1u8, 1u8)"), release);
+        let Some(p) = exe_path else {
+            // LLVM に下ろせない形は、退避せず理由つきの E9040 で止まる (下ろせるようになれば、下の出力の比較が働く)。
+            assert!(out.contains("E9040"), "{}", out);
+            assert_native_or_reasoned_skip(&out);
+            continue;
+        };
         let o = Command::new(&p).output().unwrap();
         assert_eq!(o.status.code(), Some(0), "{} {}", text(&o.stdout), text(&o.stderr));
         assert_eq!(text(&o.stdout).trim(), "generic ok");
@@ -753,9 +767,12 @@ fn native_box_dyn_frees_every_allocation_exactly_once() {
         // 周回数を 10 倍にしても変わらないこと (= 1 周ごとの漏れ・二重解放がない) を見る。
         let mut balance = vec![];
         for n in [300u32, 3000u32] {
-            let (_t, exe_path, out) = build_native(&format!("box_dyn_cnt_{}_{}", release, n), &box_dyn_source(n.into()), release);
-            assert_native_or_reasoned_skip(&out);
-            let p = exe_path.unwrap_or_else(|| panic!("no native executable: {}", out));
+            let (_t, exe_path, out) = build_native_strict(&format!("box_dyn_cnt_{}_{}", release, n), &box_dyn_source(n.into()), release);
+            let Some(p) = exe_path else {
+                assert!(out.contains("E9040"), "{}", out);
+                assert_native_or_reasoned_skip(&out);
+                continue;
+            };
             let o = Command::new(&p).env("LD_PRELOAD", &so_path).output().unwrap();
             assert_eq!(o.status.code(), Some(0), "{} {}", text(&o.stdout), text(&o.stderr));
             let err = text(&o.stderr);
@@ -765,7 +782,7 @@ fn native_box_dyn_frees_every_allocation_exactly_once() {
             assert!(nums[0] >= 2 * i64::from(n), "the loop allocated too little ({})", line);
             balance.push(nums[0] - nums[1]);
         }
-        assert_eq!(balance[0], balance[1], "allocations minus frees grew with the number of iterations ({:?}): leak or double free", balance);
+        assert!(balance.is_empty() || balance[0] == balance[1], "allocations minus frees grew with the number of iterations ({:?}): leak or double free", balance);
     }
     let (_t, exe_path, out) = build_native_strict("box_dyn_limit", &box_dyn_source(3_000_000), true);
     // 仮想メモリを絞った実行はネイティブだけで意味がある (バンドルはインタプリタ本体を載せるので 64 MiB に収まらない)。
@@ -906,18 +923,16 @@ fn native_box_of_a_scalar_runs_in_the_native_build() {
 }
 
 /// `ffi_native` のうち、ネイティブ (LLVM) が作れなければ (`link "lib:name"` の動的ロードや、関数ポインタ・構造体ポインタの
-/// 引数など LLVM が未対応の形)、理由付きの退避 (バンドル) を確かめて、バンドルの実行結果を返す。
-/// 返す真偽は「ネイティブの実行ファイルで走らせたか」。
+/// 引数など LLVM が未対応の形)、退避せず理由つきの E9040 で止まることを確かめて `None` を返す。
+/// 作れたときは、ネイティブの実行ファイルを走らせた結果を返す。
 #[cfg(unix)]
-fn ffi_native_or_bundle(t: &Tmp, name: &str) -> (String, Output, bool) {
+fn ffi_native_or_e9040(t: &Tmp, name: &str) -> Option<Output> {
     let (out, n) = ffi_native(t, name);
-    if let Some(n) = n {
-        return (out, n, true);
+    if n.is_none() {
+        assert!(out.contains("E9040") && !out.contains("interpreter bundle"), "{}", out);
+        assert_native_or_reasoned_skip(&out);
     }
-    assert!(out.contains("native backend skipped: ") && out.contains("the interpreter bundle is used"), "{}", out);
-    assert_native_or_reasoned_skip(&out);
-    let n = Command::new(t.0.join("target").join("debug").join("t")).current_dir(&t.0).output().unwrap();
-    (out, n, false)
+    n
 }
 
 /// インタプリタとネイティブで、同じ出力・同じ終了コードになる (どちらも成功)。
@@ -929,7 +944,7 @@ fn ffi_both_ok(name: &str, data: &str, want: &str) {
     let i = run(&["run"], &t.0);
     assert_eq!(i.status.code(), Some(0), "interpreter: {}", text(&i.stderr));
     assert_eq!(text(&i.stdout), want);
-    let (_out, n, _native) = ffi_native_or_bundle(&t, name);
+    let Some(n) = ffi_native_or_e9040(&t, name) else { return };
     assert_eq!(n.status.code(), Some(0), "native: {}", text(&n.stderr));
     assert_eq!(text(&n.stdout), want);
 }
@@ -1014,8 +1029,8 @@ fn ffi_a_callback_that_overflows_the_stack_stops_the_process_without_unwinding_t
     assert_eq!(i.status.code(), Some(102), "{}", text(&i.stderr));
     assert!(text(&i.stderr).contains("stack overflow"), "{}", text(&i.stderr));
     assert!(text(&i.stdout).contains("start") && !text(&i.stdout).contains("unreachable"));
-    // ネイティブも同じ。LLVM は動的ロードを持たないので理由付きでバンドルへ退避し、バンドル (インタプリタ) が同じ終了を返す。
-    let (_out, n, _native) = ffi_native_or_bundle(&t, "ffi_overflow");
+    // ネイティブも同じ。LLVM が下ろせない形なら E9040 で止まる (ここで終わり)。
+    let Some(n) = ffi_native_or_e9040(&t, "ffi_overflow") else { return };
     assert_eq!(n.status.code(), Some(102), "{}", text(&n.stderr));
     assert_eq!(text(&n.stderr), "stack overflow\n");
     assert_eq!(text(&n.stdout), text(&i.stdout));
@@ -1092,9 +1107,8 @@ fn ffi_unsafe_permission_errors_are_still_enforced_with_callbacks_and_structs() 
 
 #[cfg(unix)]
 #[test]
-fn launcher_works_via_symlink() {
-    // 起動スクリプトがシンボリックリンク経由だと `cd: can't cd` に
-    // なっていた (#C)。自分の実体をシンボリックリンクを辿って求める。
+fn native_executable_works_via_symlink() {
+    // 実行ファイルへのシンボリックリンク経由でも動く (以前のバンドルの起動スクリプトは `cd: can't cd` になっていた (#C))。
     let src = "fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")\nend t.main\n";
     let t = Tmp::new("symlink_launcher", src);
     assert_eq!(
@@ -2245,7 +2259,7 @@ fn min_rem_minus_one_overflows_for_every_signed_width() {
             assert_eq!(text(&k.stderr).trim(), "panic: attempt to calculate the remainder with overflow", "kir {}", w);
         }
     }
-    // `checked_rem` と `checked_div` は None (`test --both` で木走査と機械語を比べる。i128 は機械語が未対応なのでバンドルで比べる)。
+    // `checked_rem` と `checked_div` は None (`test --both` で VM と機械語を比べる。i128 は機械語が未対応なので E9040 で失敗になる)。
     let mut src = String::from("fn t.main() -> () uses [] panics never\nend t.main\n\n");
     for w in ["i8", "i16", "i32", "i64", "i128"] {
         src.push_str(&format!(
@@ -2257,13 +2271,16 @@ fn min_rem_minus_one_overflows_for_every_signed_width() {
     let t = Tmp::new("min_rem_checked", &src);
     let o = run(&["test", "--both"], &t.0);
     let out = text(&o.stdout);
-    assert_eq!(o.status.code(), Some(0), "{}{}", out, text(&o.stderr));
-    assert!(out.contains("5 passed; 0 failed"), "{}", out);
-    if clang_available() {
-        for w in ["i8", "i16", "i32", "i64"] {
-            assert!(out.contains(&format!("t.main.test_{} ... ok (both: llvm)", w)), "{}", out);
-        }
+    assert_eq!(o.status.code(), Some(1), "{}{}", out, text(&o.stderr));
+    assert!(out.contains("4 passed; 1 failed"), "{}", out);
+    assert!(out.contains("t.main.test_i128 ... FAILED: E9040: "), "{}", out);
+    for w in ["i8", "i16", "i32", "i64"] {
+        assert!(out.contains(&format!("t.main.test_{} ... ok (both: llvm)", w)), "{}", out);
     }
+    // VM では 5 本とも通る。
+    let v = run(&["test"], &t.0);
+    assert_eq!(v.status.code(), Some(0), "{}{}", text(&v.stdout), text(&v.stderr));
+    assert!(text(&v.stdout).contains("5 passed; 0 failed"), "{}", text(&v.stdout));
     // i128 は KIR (定数の値が扱えない) に下ろせないので、理由を出してバンドルで比べる (誤った値を出さない)。
     assert!(out.contains("t.main.test_i128 ... ok (both: bundle (llvm skipped: "), "{}", out);
 }
@@ -2524,13 +2541,15 @@ end t.main
 ";
     let t = Tmp::new("llvm_build_fallback", src);
     let b = run(&["build", "--backend", "llvm"], &t.0);
-    let out = text(&b.stdout);
-    assert_eq!(b.status.code(), Some(0), "{}{}", out, text(&b.stderr));
-    assert!(out.contains("native backend skipped: t.main を KIR に下ろせない") && out.contains("the interpreter bundle is used"), "{}", out);
-    assert!(out.contains("built target/debug"), "{}", out);
-    // 既定は llvm なので、`--backend` なしでも同じ理由とバンドルへの退避が出る。
+    let err = text(&b.stderr);
+    // 下ろせない形は退避せず、理由つきの E9040 で止まる。
+    assert_eq!(b.status.code(), Some(1), "{}{}", text(&b.stdout), err);
+    assert!(err.contains("E9040") && err.contains("t.main を KIR に下ろせない") && !text(&b.stdout).contains("interpreter bundle"), "{}", err);
+    assert!(!t.0.join("target/debug").exists(), "作りかけの target/debug を残さない");
+    // 既定は llvm なので、`--backend` なしでも同じ理由で止まる。
     let d = run(&["build"], &t.0);
-    assert!(text(&d.stdout).contains("native backend skipped: t.main を KIR に下ろせない"), "{}", text(&d.stdout));
+    assert_eq!(d.status.code(), Some(1), "{}", text(&d.stderr));
+    assert!(text(&d.stderr).contains("t.main を KIR に下ろせない"), "{}", text(&d.stderr));
     // `--backend c` は段 1c で廃止した: 何も作らず、E9040 で `--backend llvm` を案内する。
     let c = run(&["build", "--backend", "c"], &t.0);
     let err = text(&c.stderr);
