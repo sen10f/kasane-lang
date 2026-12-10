@@ -16,6 +16,7 @@ pub mod memstats;
 pub mod ptrwidth;
 pub mod sha256;
 pub mod term;
+pub mod trust;
 pub mod verify;
 // 効果の葉の表。`spec/rules/effects.toml` が `stage0/src/effects.rs` を正本の場所として名指すので、ファイルは動かさずここから取り込む (動かすと規則の一覧の hash が変わり lock が作り直しになる)。
 #[path = "../effects.rs"]
@@ -23,7 +24,7 @@ pub mod effects;
 
 /// 旧 `stage0/src/kverify/` の名前空間 (`crate::kverify::verify::…`)。呼び手の書き方を変えないための別名。
 pub mod kverify {
-    pub use crate::{arith, callgraph, depth, dom, lowered, memstats, term, verify};
+    pub use crate::{arith, callgraph, depth, dom, lowered, memstats, term, trust, verify};
 }
 
 /// 閉包に外部・上位のクレートが入らないこと: `Cargo.toml` に依存が 1 本も無い (段 5。以前は `crate::` の頭の許可表で見ていた)。

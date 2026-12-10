@@ -1373,6 +1373,13 @@ pub struct Module {
     /// `panics never` の関数の契約 (鍵の順)。検算器 (K12) が、呼ぶ直前の `pre` と return の `post` を支配する分岐の事実から確かめ直す (設計_証明の導入 2.4)。
     /// 文面では `contract <鍵> pre|post <比較> <左> <右>` の行。
     pub contracts: Vec<Contract>,
+    /// 信頼の表 (パッケージ名の順。信頼の変換 2.2 の 2)。`[trusted]` の項目を持つパッケージ X ごとに、X だけを下ろしたときの総称でない関数の
+    /// KIR の hash (`kverify::trust::func_hash`。整列・重複なし) の一覧。検算器は `user X` の総称でない関数をこの一覧と照らす。
+    /// 文面では `trust <パッケージ> <hash>,<hash>..` (空なら `-`) の行。
+    pub trust: Vec<(String, Vec<String>)>,
+    /// 前段が付けた `origin = user X` の X (鍵, パッケージ。鍵の順)。信頼の表に行のあるパッケージの関数だけを載せる (ほかは trust = none)。
+    /// 文面では `owner <鍵> <パッケージ>` の行。
+    pub owners: Vec<(String, String)>,
 }
 
 /// 契約の片辺: 原子 ± 定数 (`Const` は定数だけ)。`Param` は関数の引数の添字、`Len` は `&T` の引数の `len()` (`&[T]` の引数の `len()` だけ、前段と検算器が値として読む。`CTerm::len_as_param`)。
@@ -1652,6 +1659,8 @@ impl Module {
             sigs: self.sigs.clone(),
             scope: self.scope.clone(),
             contracts: self.contracts.iter().filter(|c| seen.contains(&c.key)).cloned().collect(),
+            trust: self.trust.clone(),
+            owners: self.owners.iter().filter(|o| seen.contains(&o.0)).cloned().collect(),
             unlowered: self.unlowered.iter().filter(|u| seen.contains(&u.0)).cloned().collect(),
             // 宣言は残ったインスタンスのあるものだけ (インスタンスの無い宣言の件数は全体のモジュールで数える)。
             decls: self
@@ -2146,6 +2155,12 @@ pub fn print_module(m: &Module) -> String {
     }
     for k in &m.gen {
         s.push_str(&format!("gen {}\n", k));
+    }
+    for (p, hs) in &m.trust {
+        s.push_str(&format!("trust {} {}\n", p, if hs.is_empty() { "-".to_string() } else { hs.join(",") }));
+    }
+    for (k, p) in &m.owners {
+        s.push_str(&format!("owner {} {}\n", k, p));
     }
     for (leaf, items) in &m.scope {
         s.push_str(&format!("scope {} {}\n", leaf, json_strings(items)));
@@ -2981,6 +2996,31 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
         gen.push(k.to_string());
         it.next();
     }
+    // 信頼の表 (`trust <パッケージ> <hash>,..`。パッケージの順で重複なし) と前段が付けた帰属 (`owner <鍵> <パッケージ>`。鍵の順で重複なし)。
+    let mut trust: Vec<(String, Vec<String>)> = vec![];
+    while let Some(&(n, l)) = it.peek() {
+        let Some(r) = l.strip_prefix("trust ") else { break };
+        let (p, hs) = r.split_once(' ').filter(|(p, h)| !p.is_empty() && !h.is_empty() && !h.contains(' ')).ok_or_else(|| perr(n, "trust の行が trust <パッケージ> <hash>,.. の形でない"))?;
+        if trust.last().is_some_and(|t| t.0.as_str() >= p) {
+            return Err(perr(n, format!("trust のパッケージ {} が不正 (パッケージの順・重複なし)", p)));
+        }
+        let hs: Vec<String> = if hs == "-" { vec![] } else { hs.split(',').map(String::from).collect() };
+        if hs.iter().any(|h| h.is_empty()) || hs.windows(2).any(|w| w[0] >= w[1]) {
+            return Err(perr(n, "trust の hash が不正 (空なし・整列・重複なし)"));
+        }
+        trust.push((p.to_string(), hs));
+        it.next();
+    }
+    let mut owners: Vec<(String, String)> = vec![];
+    while let Some(&(n, l)) = it.peek() {
+        let Some(r) = l.strip_prefix("owner ") else { break };
+        let (k, p) = r.split_once(' ').filter(|(k, p)| !k.is_empty() && !p.is_empty() && !p.contains(' ')).ok_or_else(|| perr(n, "owner の行が owner <鍵> <パッケージ> の形でない"))?;
+        if owners.last().is_some_and(|o| o.0.as_str() >= k) {
+            return Err(perr(n, format!("owner の鍵 {} が不正 (鍵の順・重複なし)", k)));
+        }
+        owners.push((k.to_string(), p.to_string()));
+        it.next();
+    }
     // 根の `[scope]` (`scope <葉> <JSON の配列>`。L2b)。
     let mut scope: Vec<(String, Vec<String>)> = vec![];
     while let Some(&(n, l)) = it.peek() {
@@ -3199,7 +3239,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             blocks,
         });
     }
-    Ok(Module { funcs, aggs, depth, heap, gen, sigs, decls, scope, unlowered, contracts })
+    Ok(Module { funcs, aggs, depth, heap, gen, sigs, decls, scope, unlowered, contracts, trust, owners })
 }
 
 /// `agg#<k> <kind> <名前> size=<n> align=<n> {<本体>}` を読む (`k` は期待する添字)。

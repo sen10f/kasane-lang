@@ -628,31 +628,10 @@ pub fn records_of(dp: &Package, why: &[&str], fns: &[String], row: Option<&[Stri
     r
 }
 
-/// 関数の KIR の文面の、下ろす範囲で変わる添字を正す: 集合型の `agg#N` の N はモジュール全体の型表の番号なので (根だけを下ろす検査と
-/// 依存も下ろす lock で違う)、関数の中の現れた順の番号に振り直す。型の区別は残る。
-fn stable_kir(text: &str) -> String {
-    let (mut out, mut seen) = (String::with_capacity(text.len()), Vec::<&str>::new());
-    let mut rest = text;
-    while let Some(i) = rest.find("agg#") {
-        out.push_str(&rest[..i + 4]);
-        rest = &rest[i + 4..];
-        let n = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
-        let id = &rest[..n];
-        let k = seen.iter().position(|s| *s == id).unwrap_or_else(|| {
-            seen.push(id);
-            seen.len() - 1
-        });
-        out.push_str(&k.to_string());
-        rest = &rest[n..];
-    }
-    out + rest
-}
-
 /// 段 3 の記録 (信頼の変換 3.5 の表): `panic_points` (`panics may` の pub の関数ごとの本体の panic の点の数)・`api.kir`
 /// (総称でない pub の関数の KIR の hash。`lock` を作ったときの下ろし (最適化前) の `print_func`)・`props` (性質の強さと前提の要約)。
 /// `m` は依存と根を下ろした KIR (下ろせなければ `None` で、`panic_points`・`api.kir` は書かない)。台帳より強い強さは書かない。
 pub fn add_stage3(r: &mut Recs, dp: &Package, m: Option<&crate::kir::Module>, why: &[&str]) {
-    use sha2::{Digest, Sha256};
     if let Some(m) = m {
         let (mut points, mut kirs) = (vec![], vec![]);
         for d in dp.sources.iter().filter(|s| !s.is_test).flat_map(|s| &s.defs) {
@@ -661,7 +640,7 @@ pub fn add_stage3(r: &mut Recs, dp: &Package, m: Option<&crate::kir::Module>, wh
                 continue;
             }
             let Some(f) = m.funcs.iter().find(|f| f.key == d.name && f.origin == crate::kir::Origin::User) else { continue };
-            let h: String = Sha256::digest(stable_kir(&crate::kir::print_func(f)).as_bytes()).iter().map(|b| format!("{:02x}", b)).collect();
+            let h = crate::kverify::trust::func_hash(f);
             kirs.push((d.name.as_str(), toml::Value::String(format!("sha256:{}", h))));
             if f.may_panic {
                 points.push((d.name.as_str(), toml::Value::Integer(crate::kir::panic_points(f) as i64)));
@@ -690,8 +669,34 @@ pub fn add_stage3(r: &mut Recs, dp: &Package, m: Option<&crate::kir::Module>, wh
     ));
 }
 
+/// 信頼の表と `origin = user X` の帰属を `m` に付ける (信頼の変換 2.2 の 2、段 5。前段の仕事)。`rows` は `[trusted]` の項目を持つパッケージ X と、
+/// X だけを下ろした KIR (`None` は下ろせなかった。一覧が空になり X の関数はすべて trust = none に格下げされる)。帰属はソースの定義の FQN
+/// (総称のインスタンスは `<` の前) で決め、一覧は X だけを下ろした KIR の総称でない関数の hash から作る。検算器 (`kverify::trust`) が
+/// 全体の KIR の関数をこの一覧と照らすので、全体の下ろしの帰属の誤りは食い違いとして見える。
+pub fn attach_trust(m: &mut crate::kir::Module, rows: &[(&Package, Option<&crate::kir::Module>)]) {
+    use crate::kir::Origin;
+    use crate::kverify::trust::{func_hash, is_instance};
+    let mut rows: Vec<_> = rows.to_vec();
+    rows.sort_by(|a, b| a.0.name.cmp(&b.0.name));
+    rows.dedup_by(|a, b| a.0.name == b.0.name);
+    let (mut trust, mut owners) = (vec![], vec![]);
+    for (p, alone) in rows {
+        let names: std::collections::HashSet<&str> = p.sources.iter().filter(|s| !s.is_test).flat_map(|s| &s.defs).filter(|d| d.kw == "fn").map(|d| d.name.as_str()).collect();
+        let owns = |k: &str| names.contains(k.split('<').next().unwrap_or(k));
+        let mut hs: Vec<String> = alone.into_iter().flat_map(|a| &a.funcs).filter(|f| f.origin == Origin::User && !is_instance(&f.key) && owns(&f.key)).map(func_hash).collect();
+        hs.sort();
+        hs.dedup();
+        trust.push((p.name.clone(), hs));
+        owners.extend(m.funcs.iter().filter(|f| f.origin == Origin::User && owns(&f.key)).map(|f| (f.key.clone(), p.name.clone())));
+    }
+    owners.sort();
+    owners.dedup_by(|a, b| a.0 == b.0);
+    m.trust = trust;
+    m.owners = owners;
+}
+
 /// `api.kir` の hash の取り方の版 (lock の最上位の前提 `kir_hash`)。1 = 関数の文面をそのまま (集合型の番号 `agg#N` がモジュール全体の番号で、
-/// 下ろす範囲で変わった。今は書かない)、2 = `stable_kir` で `agg#N` を関数内の現れた順に振り直す。
+/// 下ろす範囲で変わった。今は書かない)、2 = `kverify::trust::stable_text` で `agg#N` を関数内の現れた順に振り直す。
 pub const KIR_HASH_VERSION: i64 = 2;
 
 /// lock の最上位の `kir_hash` が今の取り方の版か。
@@ -938,5 +943,40 @@ mod gate3_tests {
         assert!(stage3_gate("d", &props(&["extern d.f"]), &props(&[]), true).is_empty());
         // 記録に段 3 のキーが無ければ比べない。
         assert!(stage3_gate("d", &Recs::new(), &props(&["extern d.f"]), true).is_empty());
+    }
+    fn kmod(keys: &[(&str, &str)]) -> crate::kir::Module {
+        let text = format!(
+            "kir 1\n{}",
+            keys.iter().map(|(k, v)| format!("\nfn {k} key={k} uses=[] panics=never stack=- ret=i64\n  b0():\n    %0: i64 = const.i64 {v}\n    ret %0\nend {k}\n")).collect::<String>()
+        );
+        crate::kir::parse_module(&text).unwrap_or_else(|e| panic!("{e}\n{text}"))
+    }
+
+    /// 段 5: 持ち主は定義の FQN で決まり、一覧は X だけを下ろした KIR から作る。全体の本体が違えば格下げ、X が下ろせなければ全部格下げ。
+    #[test]
+    fn attach_trust_lists_hashes_of_the_dependency_alone() {
+        use crate::kverify::trust::{standing, Standing};
+        let dir = std::env::temp_dir().join(format!("ksn_attach_trust_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("kasane.toml"), "[package]\nname = \"dep\"\nversion = \"0.1.0\"\nedition = 1\n\n[dependencies]\n").unwrap();
+        std::fs::write(dir.join("src/dep.ksn"), "fn dep.one() -> u32 uses [] panics never pub\n    1u32\nend dep.one\n").unwrap();
+        let pkg = crate::project::load_package(&dir).expect("load");
+        let _ = std::fs::remove_dir_all(&dir);
+        let alone = kmod(&[("dep.one", "1")]);
+        let mut m = kmod(&[("dep.one", "1"), ("a.main", "9")]);
+        attach_trust(&mut m, &[(&pkg, Some(&alone))]);
+        assert_eq!(m.trust.len(), 1);
+        assert_eq!(m.owners, vec![("dep.one".to_string(), "dep".to_string())], "a.main は dep の定義でない");
+        assert_eq!(standing(&m)["dep.one"], Standing::Trusted);
+        assert!(crate::kverify::trust::check(&m).is_empty());
+        // 全体の下ろしの本体が X 単独と違えば一覧に無く、格下げ (誤りにはしない)。
+        let mut m = kmod(&[("dep.one", "2"), ("a.main", "9")]);
+        attach_trust(&mut m, &[(&pkg, Some(&alone))]);
+        assert_eq!(standing(&m)["dep.one"], Standing::Demoted);
+        // X を下ろせなかった (None) ときは一覧が空で全部格下げ。
+        attach_trust(&mut m, &[(&pkg, None)]);
+        assert_eq!(m.trust, vec![("dep".to_string(), vec![])]);
+        assert_eq!(standing(&m)["dep.one"], Standing::Demoted);
     }
 }
