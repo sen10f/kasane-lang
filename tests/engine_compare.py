@@ -6,7 +6,7 @@ kir_exec は feature `test-hooks` の ksn の隠しの `KSN_REF_ENGINE=kir_exec`
   実行ファイルは `target/<debug|release>/<パッケージ名>` を走らせる。
   `--extra DIR`: DIR の下の `*.ksn` (入口 `t.main`) と、`kasane.toml` を持つパッケージも対象に足す (生成器の出力など)。
 VM が退避した (stderr に `vm engine skipped`) ものは `skip` として数え、理由を集計する。不一致があれば終了コード 1。
-VM は走ったが kir_exec が下ろせない・Rust で落ちたものは `ref_skip` (基準なし。理由を集計)、kir_exec だけが時間切れで VM が終わったものは `ref_timeout` として別に数え、不一致にしない。
+VM は走ったが kir_exec が下ろせない・Rust で落ちた・「参照実行器 (`ksn kir --run`) 未対応」と止めた (rc 3) ものは `ref_skip` (基準なし。理由を集計)、kir_exec だけが時間切れで VM が終わったものは `ref_timeout` として別に数え、不一致にしない。
   `--floor FILE`: 退避の上限 (JSON: `skip` 件数・`ref_timeout` 件数 (古い `tree_timeout` の名前も読む)・`reasons` 理由の一覧・任意で `ref_skip` 件数)。件数が上回るか、一覧にない理由で
   退避したら終了コード 1 (黙って退避が増えるのを止める)。下回ったら上限を下げるよう note を出すだけで、ファイルは書き換えない。
 """
@@ -98,6 +98,10 @@ def job(j):
         rsk = [l for l in rerr.splitlines() if 'vm engine skipped' in l]
         if rsk:
             return grp, name, 'ref_skip', reason(rsk[0])
+        # kir_exec が決まった文言で「未対応」と止めた (std.process・FFI のコールバックなど。VM とネイティブは対応): 基準が無いので不一致にしない。
+        unsup = [l for l in rerr.splitlines() if rt[0] == 3 and '参照実行器 (`ksn kir --run`) 未対応' in l]
+        if unsup:
+            return grp, name, 'ref_skip', re.sub(r'^ksn: kir_exec: 内部エラー: ', '', unsup[0])
         if 'panicked at src/kir_exec.rs' in rerr:
             return grp, name, 'ref_skip', 'kir_exec が Rust で落ちた: ' + rerr.split('panicked at ', 1)[1].splitlines()[0].split(':')[0:2][0] + ' ' + (rerr.split('panicked at ', 1)[1].splitlines() + [''])[1][:60]
         if (rt[0], rt[1]) != (rv[0], rv[1]) or panic_lines(rt[2]) != panic_lines(rv[2]):
@@ -160,6 +164,8 @@ with cf.ThreadPoolExecutor(a.jobs) as ex:
         elif st == 'ok' and w.startswith('legskip:'):
             for lg in w[8:].split(','):
                 leg_skip[lg] += 1
+        elif st == 'ref_timeout' and os.environ.get('V'):
+            print('REF_TIMEOUT', grp, name, w, flush=True)
         elif st == 'ref_skip':
             ref_why[w] += 1
             if os.environ.get('V'):

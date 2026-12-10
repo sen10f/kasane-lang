@@ -15,6 +15,8 @@ use crate::natives::io_kind_name;
 use crate::kir::{opt_slot_bits, FsK, NetK, payload_bits, payload_of, size_of, AggDef, AggKind, Aop, BoolOp, Field, Func, Mode, Module, Op, Pay, Term, Ty, PAY_MASK, TAG_BIT, VId};
 use crate::kir_scalar;
 
+mod co;
+
 // Option / Result の値の語 (設計_KIR.md 11.1)。タグは bit 64、ペイロードの語は下位 64 ビット。
 // 語の意味はペイロードの型で決まる: スカラーは値そのもの、集成体は置き場の添字、入れ子の Option / Result は
 // 全体の値 (i128) を入れた 16 バイトの項目の添字 (置き場の項目として持つ)。
@@ -437,7 +439,7 @@ impl ByteMem {
     /// 指しているかは、8 バイト境界の語が領域の先頭アドレスと等しいかで見る (戻り値は `roots` の語と `blobs` の中身)。
     fn check_leaks(&self, base: usize, roots: &[i128], blobs: &[Vec<u8>]) -> Result<(), String> {
         let cand: std::collections::BTreeSet<i128> =
-            self.blocks.iter().filter(|(_, b)| b.live && !b.pinned && b.off >= base).map(|(a, _)| *a).collect();
+            self.blocks.range(BASE + base as i128..).filter(|(_, b)| b.live && !b.pinned && b.off >= base).map(|(a, _)| *a).collect();
         if cand.is_empty() {
             return Ok(());
         }
@@ -961,8 +963,45 @@ pub(crate) fn parse_int(bytes: &[u8], radix: u32, bits: u32, is_signed: bool, st
 
 /// `extern` 宣言の C 関数をホストの呼び出し規約で呼ぶ (`ffi::call_generic` と同じ仕組み)。
 /// 引数・戻り値はスカラー・ポインタに限る。
+///
+/// ポインタ引数は参照実行器の仮想アドレス (`BASE` 以上の小さな数) なので、そのままでは C が読めず落ちる。`bm` があれば、
+/// 生きた領域を指す引数はその領域のホスト側の写しの番地に替えて呼び、戻ったら写しを領域へ書き戻す (C が呼びの後まで持つポインタは扱えない)。
+/// 領域の外を指す値 (C が返したホストのポインタなど) はそのまま渡す。関数ポインタの引数 (コールバック) は未対応。
 pub(crate) fn extern_call(func: &Func, argv: &[i128]) -> Result<i128, String> {
+    extern_call_in(func, argv, None)
+}
+
+fn extern_call_in(func: &Func, argv: &[i128], mut bm: Option<&mut ByteMem>) -> Result<i128, String> {
     use crate::ffi::{self, ArgV, RetTy};
+    let mut argv = argv.to_vec();
+    // (領域の先頭の仮想アドレス, 写し (8 バイト境界), 呼ぶ前の中身)
+    let mut copies: Vec<(i128, Vec<u64>, Vec<u8>)> = vec![];
+    for (i, (_, pt)) in func.params().iter().enumerate() {
+        match pt {
+            Ty::FnPtr(_) => return Err(format!("extern {}: 関数ポインタの引数 (コールバック) は参照実行器 (`ksn kir --run`) 未対応", func.fqn)),
+            Ty::Ptr | Ty::Ref(..) => {
+                let Some(bm) = bm.as_deref() else { continue };
+                let v = argv[i];
+                let Some((&start, b)) = bm.blocks.range(..=v).next_back() else { continue };
+                if !b.live || v > start + b.size as i128 {
+                    continue;
+                }
+                let k = match copies.iter().position(|c| c.0 == start) {
+                    Some(k) => k,
+                    None => {
+                        let orig = bm.mem[b.off..b.off + b.size].to_vec();
+                        let mut w = vec![0u64; b.size.div_ceil(8).max(1)];
+                        // SAFETY: `w` は `b.size` バイト以上。
+                        unsafe { std::ptr::copy_nonoverlapping(orig.as_ptr(), w.as_mut_ptr() as *mut u8, orig.len()) };
+                        copies.push((start, w, orig));
+                        copies.len() - 1
+                    }
+                };
+                argv[i] = copies[k].1.as_ptr() as i128 + (v - start);
+            }
+            _ => {}
+        }
+    }
     let link = func.link.as_ref().ok_or("extern 関数に link がない")?;
     let (lib, sym) = crate::ffi::split_link(link);
     // 記号が見つからない文言は VM・ネイティブ (`kir_rt.c` の `panic: symbol ...`) と同じ (`extern <名>:` を付けない)。
@@ -981,7 +1020,23 @@ pub(crate) fn extern_call(func: &Func, argv: &[i128]) -> Result<i128, String> {
         _ => RetTy::Int,
     };
     let r = ffi::call_generic(fnptr, &abi, &rty).map_err(|e| format!("extern {}: {}", func.fqn, e))?;
+    if let Some(bm) = bm.as_deref_mut() {
+        for (start, w, orig) in &copies {
+            let Some(b) = bm.blocks.get(start) else { continue };
+            let (off, size) = (b.off, b.size);
+            // SAFETY: `w` は `size` バイト以上。
+            let now = unsafe { std::slice::from_raw_parts(w.as_ptr() as *const u8, size) };
+            for (j, (n, o)) in now.iter().zip(orig).enumerate() {
+                if n != o {
+                    bm.mem[off + j] = *n;
+                    bm.init[off + j] = true;
+                }
+            }
+        }
+    }
     Ok(match r {
+        // 戻り値の幅 (C は eax の上位を保証しない) と符号を型に合わせる。
+        ffi::RetV::Int(x) if func.ret.is_int() => func.ret.wrap(x as i128),
         ffi::RetV::Int(x) => x as i128,
         ffi::RetV::F32(f) => f.to_bits() as i128,
         ffi::RetV::F64(f) => f.to_bits() as i128,
@@ -993,6 +1048,16 @@ pub(crate) fn extern_call(func: &Func, argv: &[i128]) -> Result<i128, String> {
 /// 鍵 `key` の関数を引数 `args` で実行する。鍵が無い・引数の個数が違う場合は `Err`。
 /// `Some` なら panic の文言 (`eprint`・浮動小数の表示) を書かずにためる (`ksn kir --run`。終わりに diag の上限つきで 1 件として書く)。
 pub static PANIC_BUF: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(None);
+
+/// 実行するプログラムの引数 (`std.env.arg`)。`Some` なら `run_ref` が渡したもの (`ksn run` の `-- 引数`。VM と同じ)、`None` なら ksn 自身の引数 (プログラム名を除く)。
+pub static PROG_ARGS: std::sync::Mutex<Option<Vec<String>>> = std::sync::Mutex::new(None);
+
+fn prog_args() -> Vec<String> {
+    match PROG_ARGS.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        Some(a) => a.clone(),
+        None => std::env::args().skip(1).collect(),
+    }
+}
 
 fn panic_text(b: &[u8]) {
     match PANIC_BUF.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
@@ -1118,6 +1183,12 @@ fn run_bounded_inner(m: &Module, key: &str, args: &[i128], limit: Option<u64>, a
     let mut next_fd: i128 = 3;
     let mut stack = vec![enter(entry, args, None, 0, 0)];
     let mut in_debug = false;
+    // 協調ワーカー (`block_on_threads`。co.rs) と、今のワーカーのスレッドごとの大域。
+    let mut co = co::Sched::default();
+    let mut tls: HashMap<String, i128> = HashMap::new();
+    let exec_idx = index.get("ksn.thr.exec").copied();
+    // 実行器の核・切り替え点の関数 (呼び出しのたびに名前を引かないよう、先に印を付ける)。
+    let special: Vec<bool> = m.funcs.iter().map(|f| crate::vm::bc::Rt::of(&f.key).is_some() || crate::vm::bc::SchedK::of(&f.key).is_some()).collect();
     loop {
         steps += 1;
         if limit.is_some_and(|l| steps > l) {
@@ -1144,15 +1215,18 @@ fn run_bounded_inner(m: &Module, key: &str, args: &[i128], limit: Option<u64>, a
                     stack[top].allocs.push(a);
                     a
                 }
-                Op::GlobalBytes { name, size } => match globals.get(name) {
-                    Some(a) => *a,
-                    None => {
-                        let a = bm.alloc(*size as usize, true);
-                        bm.write_bytes(a, &vec![0u8; *size as usize])?;
-                        globals.insert(name.clone(), a);
-                        a
+                Op::GlobalBytes { name, size } => {
+                    let tbl = if co::is_tls(name) { &mut tls } else { &mut globals };
+                    match tbl.get(name) {
+                        Some(a) => *a,
+                        None => {
+                            let a = bm.alloc(*size as usize, true);
+                            bm.write_bytes(a, &vec![0u8; *size as usize])?;
+                            tbl.insert(name.clone(), a);
+                            a
+                        }
                     }
-                },
+                }
                 Op::StaticBytes(bytes) => match statics.get(&(fi, bi, ip)) {
                     Some(a) => *a,
                     None => {
@@ -1802,18 +1876,14 @@ fn run_bounded_inner(m: &Module, key: &str, args: &[i128], limit: Option<u64>, a
                         (Err(e), false) => TAG_BIT | io_error_value(&m.aggs, &mut heap, io_kind_name(&e), e.raw_os_error().unwrap_or(0))?,
                     }
                 }
-                Op::EnvArgCount => {
-                    let n = std::env::args().len() as i128;
-                    n.saturating_sub(1)
-                }
+                Op::EnvArgCount => prog_args().len() as i128,
                 Op::EnvArg { index } => {
                     let i = get(&stack[top], index) as usize;
-                    let args: Vec<String> = std::env::args().collect();
-                    let non_program = args.len().saturating_sub(1);
-                    if i >= non_program {
+                    let args = prog_args();
+                    if i >= args.len() {
                         0
                     } else {
-                        let s = &args[i + 1];
+                        let s = &args[i];
                         let bytes = s.as_bytes();
                         let ptr = bm.alloc(bytes.len(), true);
                         bm.write_bytes(ptr, bytes)?;
@@ -1985,10 +2055,42 @@ fn run_bounded_inner(m: &Module, key: &str, args: &[i128], limit: Option<u64>, a
                         return Err(format!("呼び先 {} がない", callee));
                     };
                     let func = &m.funcs[ci];
+                    if special[ci] {
+                        let argv: Vec<i128> = args.iter().map(|a| get(&stack[top], a)).collect();
+                        let put = |stack: &mut Vec<Frame>, v: i128| {
+                            stack[top].vals[inst.dst as usize] = v;
+                            stack[top].defd[inst.dst as usize] = true;
+                        };
+                        match co.pre_call(callee, &argv, &bm, &globals)? {
+                            co::Step::Normal => {}
+                            co::Step::Value(v) => {
+                                put(&mut stack, v);
+                                continue;
+                            }
+                            co::Step::Spawn(idx) => {
+                                let Some(ex) = exec_idx else { return Err("ksn.thr.exec がない".into()) };
+                                co.add_worker(idx, enter(ex, &[idx as i128], None, 0, bm.mem.len()));
+                                put(&mut stack, 0);
+                                continue;
+                            }
+                            co::Step::Switch(st, res) => {
+                                match res {
+                                    co::Res::After => put(&mut stack, 0),
+                                    co::Res::Rewind => stack[top].ip -= 1,
+                                    co::Res::Here => {
+                                        stack[top].ip -= 1;
+                                        co.set_resume_here();
+                                    }
+                                }
+                                co.switch(st, &mut stack, &mut heap, &mut tls)?;
+                                continue;
+                            }
+                        }
+                    }
                     if func.link.is_some() {
                         let argv: Vec<i128> = args.iter().map(|a| get(&stack[top], a)).collect();
                         // 外部の関数の解決・呼び出しの失敗は panic (終了コード 101。VM と同じ)。
-                        let result = match extern_call(func, &argv) {
+                        let result = match extern_call_in(func, &argv, Some(&mut bm)) {
                             Ok(r) => r,
                             Err(msg) => return Ok(Outcome::Panic(msg)),
                         };
@@ -2159,8 +2261,14 @@ fn run_bounded_inner(m: &Module, key: &str, args: &[i128], limit: Option<u64>, a
                 // 関数の終わりで、この呼び出しが作った領域が漏れていないかを検査する (所有の下ろしの誤りをその関数で捕まえる)。
                 let roots: Vec<i128> = if func.ret == Ty::Ptr { vec![val] } else { vec![] };
                 let blobs: &[Vec<u8>] = if has_heap(func.ret) { &heap[done.hbase.min(heap.len())..] } else { &[] };
-                if let Err(why) = bm.check_leaks(done.mem_base, &roots, blobs) {
+                // 協調ワーカーがいるあいだは、ほかのワーカーの確保を漏れと見てしまうので検査しない (VM にこの検査はない)。
+                if let Err(why) = bm.check_leaks(done.mem_base, &roots, blobs).or_else(|e| if co.multi() { Ok(()) } else { Err(e) }) {
                     return Err(format!("関数 {} の終わりで{}", func.key, why));
+                }
+                if stack.is_empty() && !co.is_main() {
+                    // 協調ワーカーの入口が戻った: 終わりを印して別のワーカーへ。
+                    co.finish(&mut stack, &mut heap, &mut tls)?;
+                    continue;
                 }
                 match stack.last_mut() {
                     None => {
@@ -2185,7 +2293,7 @@ fn run_bounded_inner(m: &Module, key: &str, args: &[i128], limit: Option<u64>, a
                         }
                         // 正常終了では、解放されていない領域があってはならない (所有の下ろしの誤り)。
                         let n = bm.leaks();
-                        if n > 0 {
+                        if n > 0 && !co.multi() {
                             return Err(format!("解放されていない領域が {} 個ある", n));
                         }
                         return Ok(Outcome::Value(val));
