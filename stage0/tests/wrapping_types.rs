@@ -86,3 +86,22 @@ fn compound_shift_assignment_is_e0044() {
     let c = codes(&text(&run(&["check", "--json"], &t.0).stdout));
     assert!(c.iter().any(|x| x == "E0044"), "{:?}", c);
 }
+
+#[test]
+fn long_wrapping_line_is_hoisted_by_fmt() {
+    let src = "fn t.f(a: u32) -> u32 uses [] panics never\n    let h = core.num.Wrapping.new(a) * core.num.Wrapping.new(1_664_525u32) + core.num.Wrapping.new(1_013_904_223u32)\n    h.get()\nend t.f\n\nfn t.main() -> () uses [] panics never\n    core.mem.drop(t.f(1u32))\nend t.main\n";
+    let t = Tmp::new_raw("wrap_hoist", src);
+    run(&["fmt"], &t.0);
+    let fixed = std::fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
+    assert!(fixed.contains("let wrap_k = core.num.Wrapping.new(1_664_525u32)"), "{}", fixed);
+    let o = run(&["check"], &t.0);
+    assert_eq!(o.status.code(), Some(0), "{}{}\n{}", text(&o.stdout), text(&o.stderr), fixed);
+}
+
+#[test]
+fn e4004_on_add_points_to_a_wrapping_variable() {
+    let t = Tmp::new_raw("wrap_e4004", "fn t.f(a: u32, b: u32) -> u32 uses [] panics never\n    a + b\nend t.f\n\nfn t.main() -> () uses [] panics never\n    core.mem.drop(t.f(1u32, 2u32))\nend t.main\n");
+    let o = run(&["check"], &t.0);
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert!(all.contains("E4004") && all.contains("hold the variable itself as `core.num.Wrapping<T>`"), "{}", all);
+}

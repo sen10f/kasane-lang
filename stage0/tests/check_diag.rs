@@ -5730,7 +5730,7 @@ fn c2diag_e4004_offers_one_fix_chosen_by_the_return_type() {
         let out = text(&run_with_env(&["check", "--json"], &t.0, &env).stdout);
         let line = out.lines().find(|l| l.contains("\"code\": \"E4004\"")).unwrap_or_else(|| panic!("{}: E4004 が出ない: {}", name, out));
         assert!(line.contains(want), "{}: {}", name, line);
-        assert!(!line.contains("saturating") && !line.contains("wrapping"), "{}: {}", name, line);
+        assert!(!line.contains("saturating") && !line.replace("if wrapping is the intent", "").contains("wrapping"), "{}: {}", name, line);
         if !want.contains("panics may") {
             assert!(!line.contains("panics may"), "{}: {}", name, line);
         }

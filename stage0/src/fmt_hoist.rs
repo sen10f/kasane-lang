@@ -207,7 +207,58 @@ fn hoist_line(line: &str, used: &HashSet<String>) -> Option<Vec<String>> {
         .or_else(|| hoist_array(line, used))
         .or_else(|| hoist_match(line, used))
         .or_else(|| hoist_chain(line, used))
+        .or_else(|| hoist_wrap(line, used))
         .or_else(|| fold_line(line))
+}
+
+/// 演算子の式に並ぶ `core.num.Wrapping.new(x)` / `Saturating.new(x)` (`x` は識別子か整数リテラル) を、同じ式ごとに
+/// 1 つの `let` へ括り出す (`let wrap_k = core.num.Wrapping.new(33u32)`)。値を作るだけで評価の順も意味も変わらない。
+fn hoist_wrap(line: &str, used: &HashSet<String>) -> Option<Vec<String>> {
+    let indent = line.len() - line.trim_start().len();
+    let t = &line[indent..];
+    if t.starts_with("//") || t.contains('"') || t.contains("=>") || t.contains('{') || HEADER_KW.contains(&t.split(' ').next().unwrap_or("")) {
+        return None;
+    }
+    let (head, rhs) = split_head(t)?;
+    let pad = " ".repeat(indent);
+    let mut used = used.clone();
+    let (mut lets, mut subs): (Vec<String>, Vec<(String, String)>) = (vec![], vec![]);
+    let mut out = String::new();
+    let mut rest = rhs;
+    while let Some((i, key)) = ["core.num.Wrapping.new(", "core.num.Saturating.new("].iter().filter_map(|k| rest.find(k).map(|i| (i, *k))).min() {
+        let open = i + key.len() - 1;
+        let rcs: Vec<char> = rest[open..].chars().collect();
+        let close = matching(&rcs, 0)?;
+        let arg = &rest[open + 1..open + close];
+        if !trivial(arg) {
+            return None;
+        }
+        let call = rest[i..open + close + 1].to_string();
+        out.push_str(&rest[..i]);
+        let name = match subs.iter().find(|(c, _)| *c == call) {
+            Some((_, n)) => n.clone(),
+            None => {
+                let stem = if arg.starts_with(|c: char| c.is_ascii_digit()) { "k".to_string() } else { arg.trim_start_matches('*').replace('.', "_") };
+                let n = unique(&format!("{}_{}", if key.contains("Saturating") { "sat" } else { "wrap" }, stem), &used);
+                used.insert(n.clone());
+                lets.push(format!("{}let {} = {}", pad, n, call));
+                subs.push((call, n.clone()));
+                n
+            }
+        };
+        out.push_str(&name);
+        rest = &rest[open + close + 1..];
+    }
+    if lets.is_empty() {
+        return None;
+    }
+    out.push_str(rest);
+    let rebuilt = format!("{}{}{}", pad, head, out);
+    if rebuilt.chars().count() > 100 {
+        return None;
+    }
+    lets.push(rebuilt);
+    Some(lets)
 }
 
 /// 100 文字を超える行を hoist_long_lines が縮められるか (fmt の書き換えを見送るかの判定。段 1b の B2-2)。

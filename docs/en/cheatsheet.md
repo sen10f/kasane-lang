@@ -44,6 +44,23 @@ Read this before writing. "Wrong" is a form that is stopped by the diagnostic sh
 
 ## Small examples that run as they are
 
+### Wrapping arithmetic (hashes, random numbers)
+
+Hold the variable itself as `Wrapping<T>`. Wrap each constant once up front, write `h = h * p`, and turn it back into a plain integer with `h.get()` at the end (after `import core.num`, write `num.Wrapping` in the body; `ksn fmt` fixes it). Do not wrap each operand and call `.get()` on every expression.
+
+```
+import core.num
+
+fn app.fnv1a(text: &str) -> u32 uses [] panics never
+    let prime = num.Wrapping.new(16_777_619u32)
+    let mut h = num.Wrapping.new(2_166_136_261u32)
+    for b in text.as_bytes().iter() {
+        h = (h ^ num.Wrapping.new(u32.from_u8(*b))) * prime
+    }
+    h.get()
+end app.fnv1a
+```
+
 ### An integer loop
 
 ```
@@ -163,7 +180,7 @@ let clamped = (core.num.Saturating.new(a) + core.num.Saturating.new(b)).get() //
 ```
 
 - There is no `as` cast. Use `i32.try_from_i64(x)`, `x.to_f64()`, `c.to_u32()`.
-- `checked_*` are `add sub mul neg shl shr div rem abs`. Wrapping and clamping are expressed in the type, not as methods on plain integers: wrap the value with `core.num.Wrapping.new(x)` or `core.num.Saturating.new(x)`, write operators, and get the value back with `.get()` (usable in `panics never`). `Wrapping<T>` has `+ - * & | ^`, unary `-`, `<< >>` (the amount is `u32`) and `rotate_left` / `rotate_right`; `Saturating<T>` has only `+ - *`. Operations are accepted only between the same wrapper type: mixing with a plain integer is E2091, and an operator the type does not have (`/ % !`, and bit operations or shifts on `Saturating`) is E2092. The plain-integer `wrapping_*` / `saturating_*` methods are E2093 (`ksn fix` rewrites them). For `/` `%`, take the value back with `.get()` and use `checked_div` / `checked_rem`.
+- `checked_*` are `add sub mul neg shl shr div rem abs`. Wrapping and clamping are expressed in the type, not as methods on plain integers: for repeated updates (hashes, random numbers) hold the variable itself as `core.num.Wrapping<T>` (see "Wrapping arithmetic" above); for a single operation wrap the value with `core.num.Wrapping.new(x)` or `core.num.Saturating.new(x)`, write operators, and get the value back with `.get()` (usable in `panics never`). If an E4004 overflow is meant to wrap, use a `Wrapping` variable. `Wrapping<T>` has `+ - * & | ^`, unary `-`, `<< >>` (the amount is `u32`) and `rotate_left` / `rotate_right`; `Saturating<T>` has only `+ - *`. Operations are accepted only between the same wrapper type: mixing with a plain integer is E2091, and an operator the type does not have (`/ % !`, and bit operations or shifts on `Saturating`) is E2092. The plain-integer `wrapping_*` / `saturating_*` methods are E2093 (`ksn fix` rewrites them). For `/` `%`, take the value back with `.get()` and use `checked_div` / `checked_rem`.
 - Comparisons and `& | ^ !` can be written as operators on plain integers. Plain integers have no shift operators `<<` `>>` (E2092): use `x.checked_shl(n)` (`Option`), or `(core.num.Wrapping.new(x) << n).get()` when wrapping is acceptable. The shift amount `n` is `u32`.
 
 ## Control flow and values

@@ -32,6 +32,9 @@ pub fn long_line_msg(line: &str) -> String {
     if let Some(h) = crate::fmt_hoist::suggest(line) {
         m.push_str(&format!("; e.g. {}", h));
     }
+    if line.contains("Wrapping.new(") || line.contains("Saturating.new(") {
+        m.push_str("; for wrapping arithmetic hold the variable itself as `core.num.Wrapping<T>` (`let mut h = core.num.Wrapping.new(seed)`, constants as `let p = core.num.Wrapping.new(16777619u32)`, then `h = h * p`, `h.get()` at the end) instead of wrapping each operand");
+    }
     if line.contains('(') {
         m.push_str("; or write the call one argument per line (`f(`, each argument on its own line ending with `,`, then `)`), and for `P => if c {` open the arm as `P => {` with the `if` inside");
     }

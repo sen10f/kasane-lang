@@ -66,3 +66,15 @@ English: "Plain integers have no wrapping or saturating arithmetic. Wrap the val
 - 試験の入力が前回の機械的な変換で壊れていたものを直した: fmt_fix 6 本・arith_proof・oneway_stage3 2 本・check_diag の見本 (E0044・E0020c・E0055・E2062・E2070・capture_ref_used_as_value・W1d は異なる包みの混ぜ書きで E2024)。fmt_fix・oneway_stage3・arith_proof・wrapping_types・check_diag の `diagnostics_each_case`・`unsound_programs` は通る。
 - 残り: check_diag の 24 本ほどが失敗する (`stage0/test_support/src/lib.rs` に ksn の文字列として `wrapping_*` が 109 か所残る。例 `k.wrapping_mul(7u32) % 50u32`)。ほかに `correct_linear_programs_are_accepted` の `move_while_cond` が `+` の E4004。取り込み側で直すこと。
 - 文書: チートシート (日英)・spec/language.md (英語版は無い)・ALPHA (日英)・tutorial・borrow_rules (日英)・known-limitations (日英) を直した。selfhost/README.md・bench/結果.md は履歴なので触らない。`doc_examples.py` は 0 failure。bench の参照解は `verify_reference.py` で 31 本中 29 本 pass (残りは net_loopback の実行時の失敗と ffi_tags の E9048 の lock)。
+
+## bench 測り直し前の直し (nemotron 6/20 への対応)
+
+原因: 変数ごと Wrapping で持たず式ごとに包む (E4004)・`core.num.Wrapping.new(..)` の連なりで 100 字超 (E0055、`ksn fmt` が縮められない)。直した所:
+- E4004 (check.rs `e4004_one_way`): `+ - *` のときだけ、戻り値の型の案のあとに「巻き戻しが目的なら変数ごと `Wrapping<T>` で持つ (`let mut h = core.num.Wrapping.new(seed)`・`h = h * p`・`h.get()`)」を 1 文足した (`/ % -` 単項は無し)。決定 17 の「直し方 1 つ」は主案のまま。check_diag の c2diag は「wrapping を含まない」の検査にこの 1 文を除外した。
+- E0055 (rustisms.rs `long_line_msg`・explain.rs): 行に `Wrapping.new(`・`Saturating.new(` があれば変数ごと持つ書き方を案内。`ksn fmt` (fmt_hoist.rs `hoist_wrap`) は演算子の式に並んだ `core.num.Wrapping.new(識別子か整数リテラル)` を `let wrap_k = ..` / `let wrap_h = ..` (Saturating は `sat_`) に括り出す (同じ式は 1 つ)。引数が式のときは括り出さない。
+- E2091・E4004・E0055 の explain に変数ごと持つ形を追記。
+- チートシート (日英): 「巻き戻す算術」の例 (fnv1a、定数は先に 1 度だけ包む) を先頭の例に足し、E4004 の溢れが巻き戻しの意図なら Wrapping の変数へ、と書いた。
+- 型名の短縮は既存の `import core.num` (本体で `num.Wrapping.new(..)`。`ksn fmt` が正規形にする) を見本と参照解に使った。新しい仕組みは足していない。
+- 参照解 fnv1a・djb2・lcg32 を同じ形にそろえた (adler32・volume は Wrapping なしか式 1 つで変更なし)。.ksnr は変数ごとの形で既にそろっているので触っていない。
+- 試験: wrapping_types に 2 本 (fmt の括り出し・E4004 の案内)。確かめ: wrapping_types 8/8、check_diag の e4004、doc_examples 0 失敗、verify_reference 5/5。check_diag の native 系の失敗は上の「残り」の既知 (test_support の wrapping_*) で、この直しとは無関係。
+- tests/oneway_ledger.json の while_counter は 347 → 345 に減った (参照解を for にしたため)。台帳は未更新 (--update は取り込み側で)。
