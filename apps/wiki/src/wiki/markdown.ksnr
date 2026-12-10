@@ -32,9 +32,6 @@ pub fn find_closing_backtick(text: &str, from: usize) -> Option<usize> {
     None
 }
 
-// 段落を flush して `<p>` で包む。
-#[uses(alloc)]
-#[panics(never)]
 fn flush_paragraph(out: &mut std::string::String, block: &mut std::string::String) -> Result<(), wiki::error::Error> {
     let inline = crate::wiki::markdown::inline(block.as_str())?;
     out.push_str("<p>")?;
@@ -69,9 +66,6 @@ fn heading_level(line: &str) -> Option<u32> {
     }
 }
 
-// インライン要素を変換: コード、強調、リンク、残りはエスケープ。
-#[uses(alloc)]
-#[panics(never)]
 pub fn inline(text: &str) -> Result<std::string::String, wiki::error::Error> {
     let mut out = std::string::String::new();
     let mut i = 0usize;
@@ -332,12 +326,6 @@ pub fn substring(s: &str, from: usize, to: usize) -> &str {
     }
 }
 
-// Markdown の部分集合を HTML に変換する。
-// 対応: 見出し (1-6 レベル)、段落、強調 (**bold / *italic*)、リンク ([text](url) と [[WikiPage]])、
-// 箇条書き (- item)、コード (`inline` と ```fenced```)。
-// 入力中のテキストは必ず HTML エスケープする。
-#[uses(alloc)]
-#[panics(never)]
 pub fn to_html(text: &str) -> Result<std::string::String, wiki::error::Error> {
     let mut out = std::string::String::new();
     let mut block = std::string::String::new();

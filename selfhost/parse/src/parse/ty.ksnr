@@ -67,9 +67,6 @@ pub fn const_expr(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     parse::ast::add2(&mut p.ast, parse::ast::Kind::ConstPath, at, start, stop)
 }
 
-// `[` io, io.fs ... `]`。List ノード (子は Effect) を返す。
-#[uses(alloc)]
-#[panics(never)]
 pub fn effect_set(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     parse::cur::expect_ch(p, b'[')?;
@@ -152,9 +149,6 @@ fn gparam(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     parse::ast::add4(&mut p.ast, parse::ast::Kind::GParam, at, kind, name, bl, 0usize)
 }
 
-// never = 1, may = 2, 効果変数 (大文字名) = 3。
-#[uses()]
-#[panics(never)]
 pub fn panic_val(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let t = parse::cur::tok(p);
     if t.kind == parse::tok::Kind::Kw && t.code == parse::tok::KW_NEVER {

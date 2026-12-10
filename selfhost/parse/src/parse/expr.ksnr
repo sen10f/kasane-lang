@@ -119,9 +119,6 @@ fn call_args(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     parse::ast::list(&mut p.ast, &items, at)
 }
 
-// キャプチャ 1 つ。Capture の a = 0 move / 1 & / 2 &mut、b = 名前のトークン。
-#[uses(alloc)]
-#[panics(never)]
 fn capture(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     let mut mode = 0usize;
@@ -314,9 +311,6 @@ fn is_unary_op(code: u32) -> bool {
     code == 45u32 || code == 33u32 || code == 42u32
 }
 
-// 構造体リテラルの `{` の先読み (`名前 :`)。
-#[uses()]
-#[panics(never)]
 fn looks_struct_lit(p: &parse::cur::P) -> bool {
     let mut k = core::num::Wrapping::new(1usize);
     while parse::cur::peek(p, k.get()).kind == parse::tok::Kind::Nl {

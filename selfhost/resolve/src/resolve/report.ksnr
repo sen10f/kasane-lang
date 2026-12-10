@@ -6,9 +6,6 @@ pub struct Report {
     pub sig: bool,
 }
 
-// 定義の名前。impl 行は行全体 (ksn defs と同じ)、ほかは FQN (ノードの a..b)。
-#[uses()]
-#[panics(never)]
 pub fn def_name<'a>(p: &parse::cur::P, src: &'a [u8], n: parse::ast::Node) -> &'a str {
     if n.kind == parse::ast::Kind::ImplLine {
         return line_from(src, parse::cur::peek_at(p, n.tok).start)
@@ -16,9 +13,6 @@ pub fn def_name<'a>(p: &parse::cur::P, src: &'a [u8], n: parse::ast::Node) -> &'
     resolve::ast::text(src, n.a, n.b)
 }
 
-// 定義の一覧 (1 ファイル分)。
-#[uses(alloc)]
-#[panics(never)]
 pub fn defs(rep: &mut Report, p: &parse::cur::P, src: &[u8]) -> Result<(), alloc::alloc::AllocError> {
     rep.text.push_str("== ")?;
     rep.text.push_str(rep.path.as_str())?;

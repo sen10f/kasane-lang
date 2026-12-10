@@ -61,9 +61,6 @@ fn history_page(page_store: &mut wiki::store::PageStore, name: &str) -> Result<R
     })
 }
 
-// ページ一覧を表示する。
-#[uses(alloc, io::fs::read)]
-#[panics(never)]
 fn list_pages(page_store: &mut wiki::store::PageStore) -> Result<Reply, wiki::error::Error> {
     let pages = page_store.list_pages()?;
     let body = html::list_view(pages.as_slice())?;
@@ -89,9 +86,6 @@ fn new_page(csrf_tokens: &mut wiki::csrf::CsrfManager) -> Result<Reply, wiki::er
     })
 }
 
-// `Name` への被リンク一覧を表示する。
-#[uses(alloc, io::fs::read)]
-#[panics(never)]
 fn page_backlinks(page_store: &mut wiki::store::PageStore, name: &str) -> Result<Reply, wiki::error::Error> {
     if !page_store.page_exists(name) {
         return error_reply(404u16, "not found")
@@ -106,9 +100,6 @@ fn page_backlinks(page_store: &mut wiki::store::PageStore, name: &str) -> Result
     })
 }
 
-// `Name` から出るリンク先一覧を表示する。
-#[uses(alloc, io::fs::read)]
-#[panics(never)]
 fn page_links(page_store: &mut wiki::store::PageStore, name: &str) -> Result<Reply, wiki::error::Error> {
     if !page_store.page_exists(name) {
         return error_reply(404u16, "not found")
@@ -297,9 +288,6 @@ pub fn route(page_store: &mut wiki::store::PageStore, method: &str, path: &str, 
     error_reply(405u16, "method not allowed")
 }
 
-// `Name` を保存する (CSRF 検証あり)。
-#[uses(alloc, io::fs::read, io::fs::write)]
-#[panics(never)]
 fn save_page(page_store: &mut wiki::store::PageStore, csrf_tokens: &mut wiki::csrf::CsrfManager, name: &str, body: &str) -> Result<Reply, wiki::error::Error> {
     // CSRF トークンを検証する (`csrf=...` のフォーム本体から読む)。
     let token = match query_param(body, "csrf") {
@@ -325,9 +313,6 @@ fn save_page(page_store: &mut wiki::store::PageStore, csrf_tokens: &mut wiki::cs
     })
 }
 
-// 全文検索をする。
-#[uses(alloc, io::fs::read)]
-#[panics(never)]
 fn search_pages(page_store: &mut wiki::store::PageStore, query: &str) -> Result<Reply, wiki::error::Error> {
     let pages = page_store.list_pages()?;
     let mut index = search::index_new();
@@ -408,8 +393,6 @@ pub fn test_csrf() -> wiki::csrf::CsrfManager {
     }
 }
 
-#[uses(alloc, io::fs::read, io::fs::write, rand)]
-#[panics(may)]
 pub fn test_route(page_store: &mut wiki::store::PageStore, csrf_tokens: &mut wiki::csrf::CsrfManager, method: &str, path: &str, body: &str) -> Reply {
     match route(page_store, method, path, body, csrf_tokens) {
         Ok(r) => r,

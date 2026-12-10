@@ -218,7 +218,8 @@ impl String {
                     code: 2u32,
                 }),
             };
-            match u8.try_from_u64(digit) {
+            let ascii = (core::num::Wrapping::new(digit) + core::num::Wrapping::new(48u64)).get();
+            match u8.try_from_u64(ascii) {
                 Ok(d8) => match self.buf.insert_within_cap(start, d8) {
                     Ok(_done) => {
                     },

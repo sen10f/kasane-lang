@@ -121,9 +121,6 @@ pub fn copy(n: &Node) -> Node {
     }
 }
 
-// 既定の型: 束縛されていない整数リテラル変数は i32。
-#[uses()]
-#[panics(never)]
 pub fn default_lit(ar: &mut Arena, v: usize) -> Result<(), alloc::alloc::AllocError> {
     let r = find(ar, v);
     let n = node(ar, r);
@@ -270,9 +267,6 @@ pub fn push(ar: &mut Arena, n: Node) -> Result<usize, alloc::alloc::AllocError> 
     Ok(at)
 }
 
-// 参照を外す (参照の段数は見ない)。
-#[uses()]
-#[panics(never)]
 pub fn strip(ar: &Arena, id: usize) -> usize {
     let mut cur = find(ar, id);
     let mut steps = core::num::Wrapping::new(0usize);

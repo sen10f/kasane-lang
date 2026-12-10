@@ -1,6 +1,3 @@
-// 基本型の名前 (TPrim の綴り)。
-#[uses()]
-#[panics(never)]
 pub fn prim(name: &str) -> usize {
     if name == "bool" {
         return types::ty::BOOL

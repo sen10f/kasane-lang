@@ -498,9 +498,6 @@ pub fn restore(cx: &mut Cx, s: &std::vec::Vec<usize>) {
     }
 }
 
-// 局所を scope の末尾で外す。消費していない線形値は E3003。mark より後の局所と、それを借りる借用を捨てる。
-#[uses(alloc)]
-#[panics(never)]
 pub fn scope_exit(cx: &mut Cx, mark: usize, tok: usize) -> Result<(), alloc::alloc::AllocError> {
     let n = cx.dat.locs.len();
     for k in core::iter::range(mark, n) {

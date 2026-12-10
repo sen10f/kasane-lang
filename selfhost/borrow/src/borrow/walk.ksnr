@@ -502,9 +502,6 @@ pub fn join_one(cx: &borrow::cx::Cx, acc: &mut std::vec::Vec<usize>, cur: &std::
     Ok(())
 }
 
-// 線形値で、まだ消費していないものをすべて早期の出口で漏れとして報告する。
-#[uses(alloc)]
-#[panics(never)]
 pub fn leak_all(cx: &mut borrow::cx::Cx, tok: usize) -> Result<(), alloc::alloc::AllocError> {
     let n = cx.dat.locs.len();
     for k in core::iter::range(0usize, n) {

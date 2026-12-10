@@ -22,9 +22,6 @@ pub fn run(pkg: &str, std_dir: &str) -> Result<Out, resolve::Failure> {
     })
 }
 
-// 節 node (単位 file) の型を、束縛をたどって読む (記録なしは UNKNOWN)。
-#[uses()]
-#[panics(never)]
 pub fn ty_of(out: &Out, file: usize, node: usize) -> usize {
     let t = types::rec::ty_of(&out.cx.rec, file, node);
     types::ty::find(&out.ar, t)

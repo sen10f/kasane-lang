@@ -98,3 +98,13 @@ English: "Plain integers have no wrapping or saturating arithmetic. Wrap the val
 - contract の provable_obligations_pass_and_run_on_vm_and_native: t.looped の `t.at(i, n)` が E4043。入力は dev と同一なので、枝側の検査器の変更で loop 内の pre の証明が通らなくなった疑い。未調査。
 - rephrase 台帳: 新規 16 件・塞いだ 10 件 (Wrapping で E0055 の長い行、spawn の E3003 から E4001)。REPHRASE_UPDATE は未実施。
 - tests/fmt_fix_diff_known.json: 3 件がもう差分ではなくなった。未更新。
+
+## dev (51219206) の 2 回目の取り込み (取り込み担当)
+
+- 衝突は stage0/tests/kir_lower2.rs の 4 か所だけ。dev の名前付き列挙子の形 (Rect { w: .. h: .. }・Tag { on: .. n: .. }) と Wrapping の式の両方を残した。dev で新しく入った素の wrapping_*: kverify_stack・trust_attribution・kir_native_gaps5 の入力を Wrapping に直した。kir_intrinsics.rs (信頼の表) は gen_intrinsics.py で作り直した (整数の wrapping_*/saturating_* の行が消える)。stdcache の MAGIC は Def の形が変わっていないので上げていない。
+- contract の provable_obligations は、枝が `i = i + 1uN` の数え上げ `while` を E2070 にしたため、ksn fmt の適用で `for` になり `i < n` の事実を失って E4043 になっていた (検査器の健全性の問題ではない)。試験の入力は増分後の i を使う形にして数え上げだけの while でなくした。残る精度の限界: `for i in core.iter.range(0, n)` の本体では `i < n` が契約の義務の証明に使えない (dev の while の支配する条件だけが使える)。必要なら別途。
+- fixes.rs の E4011 (`stack N` を外す) は後ろの空白まで消して `panics may` と `pub` がくっつく (maypub) ので、空白を残すようにした (ksnr_translate の基本試験)。
+- temp_life の試験は、一時値の寿命 (文の終わりまで) に頼るので、`let v = Wrapping.new(t.mk(..).id)` と 2 文に分けると履歴が 19 になる (91 が正)。1 文のまま t.sum に引数で渡す形に直した。
+- rephrase 台帳: 新規 13 は Wrapping による 100 字超の行 (E0055) 7 と、linear の id の位置の移り (E3006、塞いだ 6 と同数) で、道具の限界。台帳を作り直した。unsound 側は塞いだ 1 のみ。
+- oneway_ledger: while_counter 347 → 333 (dev の試験・参照解の while の増分が `i = i + 1uN` の for 化の対象に入った分ではなく、dev が数え上げの while を減らした分。台帳の更新のみ)。fmt_fix_diff_known: 6 件がもう差分でなくなったので消した。ksnr_roundtrip: 古い .ksnr 27 本を --write で作り直した。
+- kasane.lock は触っていない (E9048・E9071 は取り込み側で)。

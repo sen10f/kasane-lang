@@ -1,8 +1,5 @@
 pub const OP_REF_MUT: usize = 1000usize;
 
-// Adt の引数を Vec に写す。
-#[uses(alloc)]
-#[panics(never)]
 pub fn adt_args(ar: &types::ty::Arena, id: usize) -> Result<std::vec::Vec<usize>, alloc::alloc::AllocError> {
     let n = types::ty::node(ar, types::ty::find(ar, id));
     let mut out = std::vec::Vec::new();
@@ -254,9 +251,6 @@ pub fn coerce(ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, got: usize, w
     Ok(())
 }
 
-// 自動の参照外しの先: Vec<T, _> は [T]、String<_> は str。それ以外は UNKNOWN。
-#[uses(alloc)]
-#[panics(never)]
 pub fn deref_target(env: &types::env::Env, ar: &mut types::ty::Arena, rs: usize) -> Result<usize, alloc::alloc::AllocError> {
     let n = types::ty::node(ar, rs);
     if n.k != types::ty::K::Adt {
@@ -273,9 +267,6 @@ pub fn deref_target(env: &types::env::Env, ar: &mut types::ty::Arena, rs: usize)
     Ok(types::ty::UNKNOWN)
 }
 
-// 式文の値を捨ててよいか: () と ! と未決まり以外の具体的な値は捨てられない (E2042)。
-#[uses()]
-#[panics(never)]
 pub fn discards(ar: &types::ty::Arena, t: usize) -> bool {
     let n = types::ty::node(ar, types::ty::find(ar, t));
     let a = n.k == types::ty::K::Adt || n.k == types::ty::K::Int || n.k == types::ty::K::Float;
@@ -601,9 +592,6 @@ pub fn ifx(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk
     Ok(t1)
 }
 
-// 列挙や bool の match で、_ か束縛だけの腕 (全部を列挙していない) か。
-#[uses(alloc)]
-#[panics(never)]
 pub fn is_catch(env: &types::env::Env, cx: &types::chk::Ctx, p: &parse::cur::P, src: &[u8], pt: usize) -> Result<bool, resolve::Failure> {
     let n = parse::ast::get(&p.ast, pt);
     if n.kind == parse::ast::Kind::PWild {
@@ -747,9 +735,6 @@ pub fn let_stmt(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types
     Ok(())
 }
 
-// リテラルの型 (Lit ノード: a = 種類, b = トークン)。
-#[uses(alloc)]
-#[panics(never)]
 pub fn literal(ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], lit: parse::ast::Node, want: usize) -> Result<usize, alloc::alloc::AllocError> {
     let class = lit.a;
     if class == 7usize {
@@ -936,9 +921,6 @@ pub fn method_call(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut ty
     Ok(ret)
 }
 
-// メソッドの FQN (接頭辞 + `.` + 名前)。Adt は項目の FQN、基本型は core の所属。
-#[uses(alloc)]
-#[panics(never)]
 pub fn method_key(env: &types::env::Env, ar: &types::ty::Arena, rs: usize, mname: &str) -> Result<std::string::String, alloc::alloc::AllocError> {
     let mut pre = prefix(ar, rs)?;
     if pre.is_empty() {
@@ -1157,9 +1139,6 @@ pub fn payload_ty(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut typ
     Ok(t)
 }
 
-// 型の接頭辞 (メソッドの探索先の FQN)。対応しない型は空。
-#[uses(alloc)]
-#[panics(never)]
 pub fn prefix(ar: &types::ty::Arena, rs: usize) -> Result<std::string::String, alloc::alloc::AllocError> {
     let n = types::ty::node(ar, rs);
     let mut out = std::string::String::new();
@@ -1295,9 +1274,6 @@ pub fn structlit(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut type
     Ok(types::ty::adt(ar, item, &args)?)
 }
 
-// 整数リテラルの綴りの接尾辞の型 (なければ UNKNOWN)。
-#[uses()]
-#[panics(never)]
 pub fn suffix(text: &str) -> usize {
     let names_w = types::ty::INT_NAMES;
     for w in names_w.split(" ") {
@@ -1337,9 +1313,6 @@ pub fn unary(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::c
     expr(env, ar, cx, p, src, n.b, want)
 }
 
-// 型が決まらない束縛の報告 (E2044)。
-#[uses(alloc)]
-#[panics(never)]
 pub fn unknown_bind(cx: &mut types::chk::Ctx, line: usize, name: &str) -> Result<(), alloc::alloc::AllocError> {
     cx.unknown = (core::num::Wrapping::new(cx.unknown) + core::num::Wrapping::new(1usize)).get();
     types::chk::diag(cx, "E2044", line, name)

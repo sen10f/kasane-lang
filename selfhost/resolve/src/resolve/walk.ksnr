@@ -15,9 +15,6 @@ pub fn block(t: &resolve::table::Table, p: &parse::cur::P, src: &[u8], st: &mut 
     Ok(())
 }
 
-// 名前 1 件の判定と診断。tok は診断の行を決めるトークン。
-#[uses(alloc)]
-#[panics(never)]
 pub fn check(p: &parse::cur::P, rep: &mut resolve::report::Report, tok: usize, name: &str, mode: usize, r: resolve::scope::Res) -> Result<(), alloc::alloc::AllocError> {
     let v = verdict(r, mode);
     let line = resolve::ast::line_of(p, tok);

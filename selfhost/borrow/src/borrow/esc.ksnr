@@ -1,6 +1,3 @@
-// 根の局所 k を戻り値が借りている。値の局所 (Copy・移動・線形) なら E3030、分からなければ判断保留。
-#[uses(alloc)]
-#[panics(never)]
 pub fn check_root(cx: &mut borrow::cx::Cx, k: usize, tok: usize) -> Result<(), alloc::alloc::AllocError> {
     let l = borrow::cx::loc(cx, k);
     if l.cl == borrow::base::COPY || l.cl == borrow::base::MOVE || l.cl == borrow::base::LIN {
@@ -91,9 +88,6 @@ pub fn life_is(cx: &borrow::cx::Cx, tk: usize, want: &str) -> bool {
     resolve::ast::tok_text(&cx.p, cx.src.as_slice(), w76) == want
 }
 
-// 参照の引数 (局所 k) を戻り値として返す。寿命が合わなければ E3010。
-#[uses(alloc)]
-#[panics(never)]
 pub fn lifetime(cx: &mut borrow::cx::Cx, k: usize, tok: usize) -> Result<(), alloc::alloc::AllocError> {
     if cx.fnr.ret_ref != 1usize {
         return Ok(())

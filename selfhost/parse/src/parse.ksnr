@@ -242,9 +242,6 @@ fn read_file(path: &str) -> Result<std::vec::Vec<u8>, std::io::Error> {
     Ok(buf)
 }
 
-// 定義ごとに「種別 名前 行番号」を 1 行、最後にノード数。
-#[uses(alloc)]
-#[panics(never)]
 fn summary(p: &parse::cur::P, src: &[u8], path: &str, kinds: bool) -> Result<std::string::String, alloc::alloc::AllocError> {
     let mut out = std::string::String::new();
     out.push_str("== ")?;
