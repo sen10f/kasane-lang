@@ -83,7 +83,10 @@ fn certificate_never_claims_more_than_the_ledger() {
         assert_eq!(p["id"], g["id"]);
         assert_eq!(p["status"], g["status"], "{}: 状態は台帳のまま", p["id"]);
         // G14 は対象が Linux のネイティブでなければ「強制なし」に下げる。この試験はホスト (Linux) のビルド。
-        assert_eq!(p["strength"], g["strength"]["stage3"], "{}: 強さは台帳の stage3 を超えない", p["id"]);
+        // G2・G6 は、帰属が照合済みで STATIC_FN の免除を使わないときだけ段 5 の列 (前提の欄の exemption STATIC_FN の有無と対応する)。
+        let static_exempt = v["assumption"].as_array().unwrap().iter().any(|a| a["kind"].as_str() == Some("exemption") && a["name"].as_str() == Some("STATIC_FN"));
+        let col = if matches!(p["id"].as_str(), Some("G2" | "G6")) && !static_exempt { "stage5" } else { "stage3" };
+        assert_eq!(p["strength"], g["strength"][col], "{}: 強さは台帳の {} を超えない", p["id"], col);
     }
     // 未の保証は未と書く (G10 は初版では未)。
     assert!(prop(&v, "G10")["strength"].as_str().unwrap().starts_with('未'));
@@ -94,7 +97,8 @@ fn assumptions_are_listed_by_name() {
     let (_t, c) = release("cert_assume");
     let v = parsed(&c);
     let kinds: Vec<&str> = v["assumption"].as_array().unwrap().iter().map(|a| a["kind"].as_str().unwrap()).collect();
-    for k in ["generated_helper", "std_instance_origin", "exemption", "stdlib_axiom", "toolchain"] {
+    // [trusted] の依存が無ければ帰属は照合済み (総称のインスタンスの分だけ前提に残る)。STATIC_FN の免除は static を使うときだけ載る。
+    for k in ["generated_helper", "std_instance_origin", "user_generic_instance_origin", "stdlib_axiom", "toolchain"] {
         assert!(kinds.contains(&k), "前提 {} が載っていない: {:?}", k, kinds);
     }
     for a in v["assumption"].as_array().unwrap() {

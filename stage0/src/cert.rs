@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 
 use crate::kir::{Module, Op, Origin};
+use crate::kverify::trust::Standing;
 use crate::kverify::{depth, lowered, term};
 
 pub const FILE: &str = "kasane.cert";
@@ -149,7 +150,15 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
     };
     let entry_depth = dstr(&dbound[0]);
     let bounded = dbound.iter().filter(|b| b.is_ok()).count();
-    let full: BTreeSet<&str> = c.trusted.iter().map(|t| t.0.as_str()).chain(c.unsafe_modules.iter().map(|u| u.0.as_str())).collect();
+    // 帰属の照合 (信頼の変換 2.2 の 2): `[trusted]` の項目を持つ依存がすべて信頼の表に行を持つとき、その依存の総称でない関数は hash の一覧と
+    // 照らされ、一覧に無いものは trust = none に格下げされている。総称のインスタンスだけが前段の帰属を信じる前提に残る。
+    let standing = crate::kverify::trust::standing(m);
+    let attributed = c.trusted.iter().all(|t| m.trust.iter().any(|r| r.0 == t.0));
+    let count = |s: Standing| standing.values().filter(|x| **x == s).count();
+    let (n_listed, n_inst, n_demoted) = (count(Standing::Trusted), count(Standing::Instance), count(Standing::Demoted));
+    // 段 5 の列の強さで書けるのは、帰属が照合済みで、名前による免除 (STATIC_FN) を使う関数が無いモジュールだけ (G2・G6)。
+    let stage5 = attributed && !m.funcs.iter().any(|f| f.key.starts_with(crate::kir::STATIC_FN));
+    let full: BTreeSet<&str> =c.trusted.iter().map(|t| t.0.as_str()).chain(c.unsafe_modules.iter().map(|u| u.0.as_str())).collect();
 
     // 保証ごとの、検算器の事実 (文字列の行)。台帳に無い事実は書かない。
     let fact = |id: &str| -> Vec<String> {
@@ -158,12 +167,17 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
                 format!("検算器 (kverify::verify) の型・SSA・支配の検査を通過 (関数 {})。借用の時間の安全・データ競合・メモリの型と範囲は前段 (検算なし)", m.funcs.len()),
                 format!("生のメモリ命令 (mem.load・mem.store) を含む関数: 利用者 {}・標準ライブラリ {}・ランタイム {} (型つきの Ptr での型と範囲の検算は段 5 まで未)", mem_funcs(Origin::User), mem_funcs(Origin::Stdlib), mem_funcs(Origin::Rt)),
                 format!("全権の印のパッケージ {} 本 (これらの中身は G1 の範囲外)", full.len()),
-                "出どころ (origin) と鍵の頭の照合を通過 (標準ライブラリの関数の KIR の hash の照合と user の帰属の照合は段 5 まで未)".to_string(),
+                "出どころ (origin) と鍵の頭の照合を通過 (標準ライブラリの関数の KIR の hash の照合は段 5 まで未。user の帰属の照合は G2 の欄)".to_string(),
             ],
             "G2" => vec![
                 format!("検証した葉の和 (検算器が命令から集計) = {}", qs(verified.iter())),
                 format!("申告の葉の和 (extern {} 本。検算なし) = {}", externs.len(), qs(declared.iter())),
                 format!("[scope] の行 {} 本 (実行系ごとの強制の有無は G14)", m.scope.len()),
+                if attributed {
+                    format!("user の関数の帰属: 信頼の表 {} 行。総称でない関数のうち一覧と一致 {}・一覧に無く trust = none に格下げ {}。総称のインスタンス {} 本は照らせない (前提)", m.trust.len(), n_listed, n_demoted, n_inst)
+                } else {
+                    "user の関数の帰属: [trusted] の依存に信頼の表の行が無い (照合なし。前段の帰属を信じる前提)".to_string()
+                },
             ],
             "G4" => vec![
                 format!("利用者の関数 {} のうち panics never は {} (範囲は宣言した関数だけ)", user, user_never),
@@ -214,7 +228,8 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
 
     for r in &rows {
         let id = get(r, "id");
-        let mut strength = r["strength"].get("stage3").and_then(|v| v.as_str()).unwrap_or("未").to_string();
+        let col = if stage5 && matches!(id.as_str(), "G2" | "G6") { "stage5" } else { "stage3" };
+        let mut strength = r["strength"].get(col).and_then(|v| v.as_str()).unwrap_or("未").to_string();
         if id == "G14" && c.confine.is_none() {
             strength = "未 (強制なし)".into();
         }
@@ -250,8 +265,14 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
     asm("generated_helper", format!("{} 本", m.gen.len()), "下ろしが作る生成の補助の効果の注釈 (前段)".into());
     asm("std_instance_origin", format!("{} 本", inst), "総称の std のインスタンスの origin は照らせない".into());
     asm("const_unchecked", format!("{} 本", c.const_unchecked), "検査のときの const の評価を KIR の参照実行と照らせなかった初期化式 (集成体・下ろせない・extern/unsafe/process に届く)".into());
-    asm("exemption", "STATIC_FN".into(), "名前による効果・panic の免除 (static の場所の初期化。CONST_FN は撤廃済み)".into());
-    asm("exemption", "user のパッケージの帰属".into(), "KIR の user の関数のパッケージは前段の下ろしが決める (段 5 で照合)".into());
+    if !stage5 || m.funcs.iter().any(|f| f.key.starts_with(crate::kir::STATIC_FN)) {
+        asm("exemption", "STATIC_FN".into(), "名前による効果・panic の免除 (static の場所の初期化。CONST_FN は撤廃済み)".into());
+    }
+    if attributed {
+        asm("user_generic_instance_origin", format!("{} 本", n_inst), "[trusted] の依存の総称のインスタンスの帰属は hash で照らせず前段の単相化を信じる (総称でない関数は信頼の表の hash の一覧と照合済み)".into());
+    } else {
+        asm("exemption", "user のパッケージの帰属".into(), "KIR の user の関数のパッケージは前段の下ろしが決める (信頼の表の行が無い依存があり未照合)".into());
+    }
     asm("stdlib_axiom", "未整備".into(), "標準ライブラリの公理の表・証明書は段 5 (4.3)".into());
     asm("toolchain", "C ランタイム・LLVM・lld・glibc".into(), "版の記録は build_id に含まれるだけ。個別の版は未記録".into());
 

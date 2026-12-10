@@ -990,6 +990,7 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
         }
     }
     out.extend(verify_decls(m));
+    out.extend(crate::kverify::trust::check(m));
     // 使う値の定義がその使いを支配すること (検算器の型と SSA の規則の 1 つ目。信頼の変換 3.3)。
     let dv: Vec<(String, String)> = m.funcs.iter().filter_map(|f| crate::kverify::dom::check(f).err().map(|e| (f.key.clone(), e))).collect();
     out.extend(dv);

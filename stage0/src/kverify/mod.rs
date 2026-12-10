@@ -9,6 +9,7 @@ pub mod dom;
 pub mod lowered;
 pub mod memstats;
 pub mod term;
+pub mod trust;
 pub mod verify;
 
 /// 検算器の閉包 (kverify の各ファイルと、そこから引く kir・effects・kir_axioms・ptrwidth) の `crate::` の参照が、
@@ -27,6 +28,7 @@ mod tests {
             ("kverify/lowered.rs", include_str!("lowered.rs")),
             ("kverify/memstats.rs", include_str!("memstats.rs")),
             ("kverify/term.rs", include_str!("term.rs")),
+            ("kverify/trust.rs", include_str!("trust.rs")),
             ("kverify/verify.rs", include_str!("verify.rs")),
             ("kir.rs", include_str!("../kir.rs")),
             ("effects.rs", include_str!("../effects.rs")),
