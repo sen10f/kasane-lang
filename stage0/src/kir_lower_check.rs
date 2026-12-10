@@ -323,12 +323,39 @@ impl<'a> Lw<'a> {
         Some(Ok(Some(self.emit(rt, Op::Ok(u)))))
     }
 
+    /// `String` の場所の式 (局所変数・`*x`・`&x`・局所から始まるフィールドの連なり `p.name`) のヘッダの番地。移さずに読む。
+    /// 場所でない式・`String` でない式は `None`。
+    fn string_place_hdr(&mut self, e: &V) -> LR<Option<VId>> {
+        let mut e = e;
+        while nname(e) == "Unary" && matches!(crate::check::st(&nf(e)[0]).as_str(), "*" | "&") {
+            e = &nf(e)[1];
+        }
+        if let Some(s) = super::coll::local_slot(self, e).filter(|s| matches!(self.coll.kinds.get(s), Some(super::coll::Kind::String))) {
+            return Ok(Some(self.slots[s].0));
+        }
+        if matches!(nname(e), "Field" | "Path") {
+            if let Some((s, names)) = super::own::chain_of(self, e) {
+                if !names.is_empty() {
+                    if let Some(src) = super::own::field_src(self, s, &names) {
+                        let src = match src {
+                            Src::Ref(_, inner, _) => *inner,
+                            o => o,
+                        };
+                        if matches!(super::coll::kind_of(self, &src), Some(super::coll::Kind::String)) {
+                            let line = nline(e);
+                            return Ok(Some(super::own::place(self, s, &names, line)?.hdr));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(None)
+    }
+
     /// 局所変数どうしの `String == String` / `!=`: ヘッダの参照を `<String>.$eq` に渡す (読むだけで移さない)。
     /// どちらかが局所変数の `String` でなければ `None` (従来の下ろしへ)。
     pub(super) fn string_eq_locals(&mut self, l: &V, r: &V, neg: bool) -> LR<Option<VId>> {
-        let slot = |lw: &Lw, e: &V| super::coll::local_slot(lw, e).filter(|s| matches!(lw.coll.kinds.get(s), Some(super::coll::Kind::String)));
-        let (Some(sl), Some(sr)) = (slot(self, l), slot(self, r)) else { return Ok(None) };
-        let (hl, hr) = (self.slots[sl].0, self.slots[sr].0);
+        let (Some(hl), Some(hr)) = (self.string_place_hdr(l)?, self.string_place_hdr(r)?) else { return Ok(None) };
         let fat = self.aggs.borrow_mut().stderr_fat(self.p)?;
         let mut g = Gen::new(self.p, self.aggs);
         let src = Src::Named("alloc.string.String".to_string(), vec![], crate::types::Rgs::default());

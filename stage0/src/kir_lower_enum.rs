@@ -1248,6 +1248,50 @@ impl<'a> Lw<'a> {
         Ok(())
     }
 
+    /// `test` の値 `v` (`Result` / `Option`) が `Err` / `None` ならそのテストを失敗にして打ち切り、そうでなければ続きの流れ (`cur`) に戻る。
+    /// `node` は `v` を作った式 (`Err` の型を引く)。`e?` と、`Result` / `Option` で終わるテストの本体の末尾の値が使う。
+    pub(super) fn test_abort_on_failure(&mut self, node: &V, v: VId, line: usize) -> LR<()> {
+        let vt = self.vty(v);
+        let tag = self.emit(Ty::Bool, Op::Tag(v));
+        let (okb, _) = self.new_block(&[]);
+        let (stop, _) = self.new_block(&[]);
+        // `Result` は Err が真、`Option` は Some が真。
+        if matches!(vt, Ty::Res(..)) {
+            self.branch(tag, (stop, vec![]), (okb, vec![]));
+        } else {
+            self.branch(tag, (okb, vec![]), (stop, vec![]));
+        }
+        self.cur = Some(stop);
+        // この `?` で終わったテストは失敗。理由 (`returned Err(..)` / `returned None`、木走査と同じ文言) を stderr に書いて終わる。
+        let fat = self.aggs.borrow_mut().stderr_fat(self.p)?;
+        if let Ty::Res(_, ep) = vt {
+            let file = self.def.file.clone();
+            let esrc = match self.src_ty(node)? {
+                crate::types::Ty::Named(_, a, _) if a.len() == 2 => Some(a[1].clone()),
+                _ => None,
+            };
+            let mut g = super::debug::Gen::new(self.p, self.aggs);
+            let dbg = match &esrc {
+                Some(es) => g.need(es, ep.ty(), &file).map_err(|w| format!("行 {}: `?` の Err の表示を下ろせない: {}", line, w))?,
+                None => return self.err(line, "`?` の Err の型が分からない"),
+            };
+            for (f, c) in std::mem::take(&mut g.out) {
+                self.coll.extra.push((f, c));
+            }
+            self.callees.insert(dbg.clone());
+            let ev = self.emit(ep.ty(), Op::Payload(v));
+            self.put_static(fat, "panic: returned Err(");
+            self.call_debug(&dbg, ev);
+            self.put_static(fat, ")\n");
+        } else {
+            self.put_static(fat, "panic: returned None\n");
+        }
+        self.emit(Ty::Unit, Op::Abort);
+        self.terminate(Term::Unreachable);
+        self.cur = Some(okb);
+        Ok(())
+    }
+
     /// `e?`。`Option` は `None` をそのまま返し、`Result` は `Err(e)` を (変換せず) 返す。
     pub(super) fn try_(&mut self, e: &V) -> LR<Option<VId>> {
         let line = nline(e);
@@ -1257,43 +1301,7 @@ impl<'a> Lw<'a> {
         match (vt, rt) {
             // `test` の本体 (戻り値 `()`) の `?`: `Err` / `None` で本体を打ち切り、そのテストを失敗にする。
             (Ty::Res(..) | Ty::Opt(_), Ty::Unit) if self.def.kw == "test" => {
-                let tag = self.emit(Ty::Bool, Op::Tag(v));
-                let (okb, _) = self.new_block(&[]);
-                let (stop, _) = self.new_block(&[]);
-                // `Result` は Err が真、`Option` は Some が真。
-                if matches!(vt, Ty::Res(..)) {
-                    self.branch(tag, (stop, vec![]), (okb, vec![]));
-                } else {
-                    self.branch(tag, (okb, vec![]), (stop, vec![]));
-                }
-                self.cur = Some(stop);
-                // この `?` で終わったテストは失敗。理由 (`returned Err(..)` / `returned None`、木走査と同じ文言) を stderr に書いて終わる。
-                let fat = self.aggs.borrow_mut().stderr_fat(self.p)?;
-                if let Ty::Res(_, ep) = vt {
-                    let file = self.def.file.clone();
-                    let esrc = match self.src_ty(&nf(e)[0])? {
-                        crate::types::Ty::Named(_, a, _) if a.len() == 2 => Some(a[1].clone()),
-                        _ => None,
-                    };
-                    let mut g = super::debug::Gen::new(self.p, self.aggs);
-                    let dbg = match &esrc {
-                        Some(es) => g.need(es, ep.ty(), &file).map_err(|w| format!("行 {}: `?` の Err の表示を下ろせない: {}", line, w))?,
-                        None => return self.err(line, "`?` の Err の型が分からない"),
-                    };
-                    for (f, c) in std::mem::take(&mut g.out) {
-                        self.coll.extra.push((f, c));
-                    }
-                    self.callees.insert(dbg.clone());
-                    let ev = self.emit(ep.ty(), Op::Payload(v));
-                    self.put_static(fat, "panic: returned Err(");
-                    self.call_debug(&dbg, ev);
-                    self.put_static(fat, ")\n");
-                } else {
-                    self.put_static(fat, "panic: returned None\n");
-                }
-                self.emit(Ty::Unit, Op::Abort);
-                self.terminate(Term::Unreachable);
-                self.cur = Some(okb);
+                self.test_abort_on_failure(&nf(e)[0], v, line)?;
                 let pv = match vt {
                     Ty::Res(t0, _) => self.emit(t0.ty(), Op::Payload(v)),
                     Ty::Opt(p) => self.emit(p.ty(), Op::Payload(v)),

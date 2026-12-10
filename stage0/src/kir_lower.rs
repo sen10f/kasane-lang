@@ -999,6 +999,13 @@ impl<'a> Lw<'a> {
                     self.coerce_fn(v, ret)
                 }
             };
+            // `Result` / `Option` で終わるテスト: `Err` / `None` なら失敗、そうでなければ成功 (値は捨てる)。
+            let v = if d.kw == "test" && ret == Ty::Unit && matches!(self.vty(v), Ty::Res(..) | Ty::Opt(_)) {
+                self.test_abort_on_failure(body, v, nline(body))?;
+                self.unit()
+            } else {
+                v
+            };
             if self.vty(v) != ret {
                 return Err(format!("本体の値の型が戻り値の型と合わない ({} / {})", self.name_ty_dbg(self.vty(v)), self.name_ty_dbg(ret)));
             }
