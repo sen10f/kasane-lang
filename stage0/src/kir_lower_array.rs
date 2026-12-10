@@ -34,10 +34,18 @@ fn frame_bytes(size: u32, n: u64) -> Option<u32> {
 
 impl<'a> Lw<'a> {
     /// `[]` の値 (`{ptr, len=0}`)。長さ 0 なので読まれない。要素の型は値に出ない (文脈の型は検査が持つ)。
-    pub(super) fn empty_array(&mut self) -> VId {
+    pub(super) fn empty_array(&mut self, e: Option<&V>, want: Option<Ty>) -> VId {
         let base = self.emit(Ty::Ptr(0), Op::FrameBytes { size: 1 });
         let n = self.emit(Ty::Usize, Op::Const(0));
-        let fat = self.fat_ty();
+        // 要素の型は文脈の型 (検査の結果) から取る。決まらなければ u8 の列。
+        let fat = want
+            .or_else(|| e.and_then(|e| self.ty_of(e).ok()))
+            .filter(|t| self.is_fat(*t))
+            .or_else(|| match e.and_then(|e| self.src_ty(e).ok()) {
+                Some(t @ Src::Array(..)) => Some(self.fat_of_elem_src(&t)),
+                _ => None,
+            })
+            .unwrap_or_else(|| self.fat_ty());
         self.emit(fat, Op::Make { variant: None, fields: vec![base, n] })
     }
 
@@ -77,7 +85,7 @@ impl<'a> Lw<'a> {
             store_elem(self, p, et, *v);
         }
         let n = self.emit(Ty::Usize, Op::Const(vs.len() as i128));
-        let fat = self.fat_ty();
+        let fat = self.fat_of_elem(et);
         Ok(Some((self.emit(fat, Op::Make { variant: None, fields: vec![base, n] }), et)))
     }
 
@@ -147,7 +155,7 @@ impl<'a> Lw<'a> {
             self.cur = Some(xb);
         }
         let len = self.emit(Ty::Usize, Op::Const(n as i128));
-        let fat_t = self.fat_ty();
+        let fat_t = self.fat_of_elem(et);
         Ok(self.emit(fat_t, Op::Make { variant: None, fields: vec![dst, len] }))
     }
 
@@ -170,7 +178,7 @@ impl<'a> Lw<'a> {
         let dst = super::coll::emit_alloca(self, d.size.max(1));
         store_elem(self, dst, Ty::Agg(ai), v);
         let len = self.emit(Ty::Usize, Op::Const(n as i128));
-        let fat_t = self.fat_ty();
+        let fat_t = self.fat_of_elem(et);
         self.emit(fat_t, Op::Make { variant: None, fields: vec![dst, len] })
     }
 
@@ -237,7 +245,7 @@ impl<'a> Lw<'a> {
 
         self.cur = Some(xb);
         let len = self.emit(Ty::Usize, Op::Const(n as i128));
-        let fat = self.fat_ty();
+        let fat = self.fat_of_elem(et);
         Ok(Some(self.emit(fat, Op::Make { variant: None, fields: vec![base, len] })))
     }
 }

@@ -158,7 +158,7 @@ fn ptr_call(lw: &mut Lw, e: &V, name: &str, targs: V) -> LR<Option<VId>> {
             // `&mut T` / `&T` (スカラー・集成体への参照): ref → ptr のビットキャスト。
             // ただし、配列への参照は fat ポインタとして格納され、そのアドレスが ref になる
             // ため、中身をロードして ptr フィールドを取る必要がある。
-            let is_fat = |lw: &Lw, ai: u32| lw.aggs.borrow().defs[ai as usize].name == "fat";
+            let is_fat = |lw: &Lw, ai: u32| lw.aggs.borrow().defs[ai as usize].name.starts_with("fat");
             let fat = match (pointee_of(rt), rt) {
                 (Some(Pointee::Agg(ai)), _) if is_fat(lw, ai) => Some(lw.emit(Ty::Agg(ai), Op::Load(r))),
                 (Some(p), _) => {

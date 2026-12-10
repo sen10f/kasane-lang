@@ -751,7 +751,7 @@ impl<'a> Lw<'a> {
         let a0 = &args[0];
         let bytes = if nname(a0) == "Unary" && st(&nf(a0)[0]) == "&" && nname(&nf(a0)[1]) == "ArrayE" {
             if items(&nf(&nf(a0)[1])[0]).is_empty() {
-                self.empty_array()
+                self.empty_array(None, None)
             } else {
                 let Some((v, _)) = self.array_lit(&nf(a0)[1])? else { return Ok(None) };
                 v

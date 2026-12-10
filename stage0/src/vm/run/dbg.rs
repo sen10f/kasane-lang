@@ -258,7 +258,7 @@ fn from_bytes(aggs: &[crate::kir::AggDef], t: Ty, b: &[u8], depth: usize) -> DV 
         Ty::Agg(i) => {
             let d = &aggs[i as usize];
             let fld = |f: &crate::kir::Field| from_bytes(aggs, f.ty, b.get(f.off as usize..).unwrap_or(&[]), depth + 1);
-            if d.name == "fat" {
+            if d.name.starts_with("fat") {
                 let (p, n) = (le(b, 8) as u64, le(b.get(8..).unwrap_or(&[]), 8) as usize);
                 return match read_mem(p, n.min(4096)) {
                     Some(m) => DV::Str(String::from_utf8_lossy(&m).to_string()),
@@ -267,7 +267,7 @@ fn from_bytes(aggs: &[crate::kir::AggDef], t: Ty, b: &[u8], depth: usize) -> DV 
             }
             match &d.kind {
                 AggKind::Struct(fs) => {
-                    if d.name == "vec" || d.name.starts_with("vec<#") {
+                    if d.name == "vec" || d.name.starts_with("vec<") {
                         return vec_value(aggs, &d.name, b);
                     }
                     DV::Struct(short(&d.name).to_string(), fs.iter().filter(|f| !f.name.starts_with('$')).map(|f| (f.name.clone(), fld(f))).collect())

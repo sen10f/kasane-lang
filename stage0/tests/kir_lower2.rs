@@ -2383,7 +2383,7 @@ fn kir_agg_refs_text_shows_field_addresses_and_fat_values() {
     let o = run(&["kir", "t.lit_byte"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let s = text(&o.stdout);
-    assert!(s.contains("fat size=16 align=8 {ptr:ptr@0 len:usize@8}") && s.contains("static.bytes 68c3a96c6c6f"), "{}", s);
+    assert!(s.contains("fat size=16 align=8 {ptr:ptr#1@0 len:usize@8}") && s.contains("static.bytes 68c3a96c6c6f"), "{}", s);
 }
 
 #[test]
@@ -2397,7 +2397,7 @@ fn kir_agg_refs_vec_fields_are_read_through_references() {
     let o = run(&["kir", "t.doc_by_ref"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let s = text(&o.stdout);
-    assert!(s.contains("struct vec size=24 align=8 {ptr:ptr@0 len:usize@8 cap:usize@16}") && s.contains("call t.doc_bump(%0)"), "{}", s);
+    assert!(s.contains("struct vec size=24 align=8 {ptr:ptr#") && s.contains("@0 len:usize@8 cap:usize@16}") && s.contains("call t.doc_bump(%0)"), "{}", s);
     // 組み立て (所有の移動) と `core.mem.drop` も下ろせる。値は木走査と同じで、漏れも二重解放もない。
     let o = kir_run(&["kir", "t.doc_run", "--run", "3"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));

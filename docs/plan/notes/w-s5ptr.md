@@ -45,3 +45,26 @@ KIR の文面の版の行が `kir 1` → `kir 2` になったので、KIR の ha
 - kir_lower の `*_match_tree_walker` 4 件は落ちる。試験の入力 (CHECK_SRC など) が 2 つ以上の名前なしペイロードの列挙子を使い、検査器が E2088 で止まるため (C4 の移行漏れ。区域とは無関係。起点での再現は未確認)。kir_lower2・kir_native・kir_native_gaps の結果は本文の返り値を参照。
 - **罠 (slot2 の共有)**: `ksn` の実行体は `~/ksn-target/slot2/dev-fast/ksn` を他の枝の cargo も上書きする。cargo は自分の木では最新と見て作り直さないので、par_test / cargo test が他の枝の ksn (E2093 など、この木に無い診断を出す) を使って大量に落ちる。`touch stage0/src/main.rs` して作り直した直後に回すと通る。
 - **未検証**: 一式の par_test / run_tests.py、ui・apps・selfhost・examples の全 `check`・lock (E9071 は想定内)、`engine_compare`、docs (設計_KIR.md 7 章の版 `kir 1`・設計_信頼の変換.md の記述は直していない)、explain.rs の符号 (E9073 未定義)。ptrcheck の規則を満たす実プログラムは無く (下ろしが型を付けない)、試験は手書きの KIR (`ksn kir` が出す for 文の形を写したもの) だけ。
+
+## 続き (2026-12-10): `fat`・`vec` を要素の型ごとに分け、ptr の欄を型つきにした
+
+利用者の決定 (2026-12-10): 下ろしが型つきの ptr を出すために `fat`・`vec` を要素の型ごとの集成体に分ける (読む側で型なし → 型つきの bitcast を置く案は採らない)。この回で入れたもの:
+
+1. **集成体の分割 (stage0/src/kir_lower_agg.rs)**: `fat` (`&str`・スライスの値) は `fat` = u8 の列 (`&str`・`&[u8]`)、`fat<i32>` などスカラーの要素ごと、`fat<?>` = 集成体・配列の要素 (ptr の欄は型なし)。`vec` (Vec・String のヘッダ) も同じく `vec` = u8 (`String` を含む)、`vec<u32>` など、`vec<?>` = 集成体の要素 (所有物を持つ要素は従来どおり `vec<#N>`)。型つきのものは ptr の欄が `ptr#k` (区域 k = `Elems { elem, len_off: 8 }`)。名前を見る箇所は `is_fat_name` / `is_vec_name` (`fat<`・`vec<` の頭) にし、`Lw::is_fat` / `fat_of_elem` / `fat_of_elem_src` を足した。「そのスライスの要素の型」が下ろしの側で分かる所 (配列・`sub`・`as_slice`・`&[T; N]`・static の配列・Debug / 等しさの補助関数) は要素の型から作り、文字列の補助は u8 の `fat` のまま。VM・LLVM・kir_exec の配置と意味は変えていない (名前でしか見ていない dbg.rs・ext.rs だけ直した)。
+2. **型づけの後処理 (stage0/src/kir_ptrtype.rs、`legalize`)**: 下ろしは番地の命令を従来どおり `ptr` で出し、モジュールを作った直後 (中断する関数の変換・検査の前) にこの後処理が型を付ける。信頼しない (結果は検算器がもう一度見る)。
+   - `field` の結果を欄の型に、`mem.load` の結果を見出しの区域 (`Rec`) の欄の型に、`borrow` の結果を元の型に合わせる。要素の列の番地への `ptr.add` の結果は `ptr#(要素 1 つ)` と推測し、検算器 (`ptrcheck::scan`、最初の誤りで止まらない版) が通さない推測は取り下げる。通らない読み書きは番地の区域を忘れる (`bitcast ptr#k → ptr`。型の流れと同じ向きで検算器は数えない)。
+   - 型つきの値が型なしの引数・欄へ流れるのは型の流れで通る。型なしの値が型つきの欄・引数・戻り値・ブロック引数に入る所には `bitcast ptr → ptr#k` を置く (型なしの Ptr の命令として数える。これが下ろしがまだ型を付けていない所の目録)。型つきの値は、流れを許す命令 (make・setfield・call・ret・br・some/ok/err・field・ptr.add・mem.load/store・own/scope.end/carry/borrow) の外では先に忘れる。所有・借用の注釈の相手は値のまま (忘れると注釈が追う局所の値の名前が変わる)。
+   - 局所の見出し (`frame.bytes` で +0 に型つきの要素の列の ptr を書くもの) は見出しの区域 `Rec {ptr#k, len, cap}` の番地に、1 つのスカラーだけ置く局所 (+0 を同じ型で読み書きするだけ) は `One(t)` の番地にする。`for x in v` (局所の Vec) の読みは、`mem.load` した len と ptr から `ptr.add` が `One(要素)` になり、`while i < len` の辺で検算を通る。
+   - 区域の表は下ろし全体の `AggTab::areas` が持ち (`Module::areas` はその写し)、後処理が足した行は別のモジュールにも引き継ぐ。
+3. **検算器の変更 (stage0/src/kverify)**: `ptrcheck::scan` (最初の誤りで止まらない版)・`make` の規則 (`slice_pair`)・`frame.bytes` の型つき (区域の配置がフレームの大きさに収まること)・bitcast の「区域を忘れる向き」(`ptr#k → ptr` を許す。数えない)・「大きさの分かる領域 (static.bytes・frame.bytes・null) の先頭を要素の列にする bitcast」を数えない。
+   - **`make` の規則**: 型つきの要素の列の ptr (+0) と usize の欄 (長さ・cap) を持つ構造体 (`fat`・`vec` の形) を作る `make` は、(1) 大きさの分かる領域 (static.bytes・frame.bytes・null) の先頭と、それに収まる定数の長さ (と cap)、(2) 同じ値の欄を読み直した組 (複写)、のどちらかでないと型なしの Ptr の命令 1 つと数える。この規則が無いと、型つきの ptr と任意の長さの組が作れて、後の `ptr.add` の範囲の検算 (同じ入れ物の長さを使う) の前提が崩れる。
+
+## 検証の結果 (2026-12-10 続き)
+
+- 通した試験: `cargo test -p ksn-verify` (84)、fast 帯 (184 バイナリ、1539 通過)、kir_ptrtype・kir_lower・kir_lower2・kir_lower3・kir_native・kverify_*・certificate・check_borrow・check_diag の個別、`cargo check --release --no-default-features --bins`、`spec/tools/check_all.py`。
+- 通らないもの (この枝の変更によらない): `ui_parity` は `kasane.lock` の ui_event のソースの hash 食い違い (E9022)。kir_lower・kir_lower2・kir_lower3・kir_native の数本は試験のソースが dev の E2088 (2 個以上の payload は名前つき) で `ksn run` から落ちる (kir_check_eq_and_is_true_match_tree_walker など)。
+- 直した後始末: `[]` の空配列の fat を文脈の要素型にした (`&[]`・`[&str; 0]`)、`core.ptr.from_mut` と fs・net・dbg の `fat` の名前の照合を `fat<T>` に広げた、スライスの受け手 (`sort_by` など) の fat を要素型つきにした、枠の形 (`.poll`) にした後にもう一度 legalize する、借用の複製は型つきの番地の型を持ち越す (コピーの伝播が型を変えない)、型つきの null の bitcast を借用検査が null として読む。
+- 試験の期待を新しい形に合わせた (kir_lower の `kir 2` 後の area 行、kir_lower3 の `struct vec<u32>`)。
+- 検算器の行数 (tests/kverify_lines.py): 物理行 約 6.9 千 (上限 10000)。
+- 影響: 全関数の KIR の文面に `ptr#k` が入るので、公開関数の KIR の hash が全部変わる (kasane.lock は書いていない。E9071・E9022 になる)。規則表 K14 は載せていない (rules_hash が変わるため)。
+- 残り: 切り出し (`ptr.add(from)` と `len = end - from`) の証明、`&Vec`・`&String` の引数と参照の型つき化、集成体の要素の配列・Vec (`fat<?>`・`vec<?>`)、std の本体の型つき化、static.bytes から参照への bitcast、全権の印の属性、explain.rs の符号と cli の配線。ユーザー関数の型なし命令は 0 にならず、`DENY_UNTYPED_IN_USER` は false のまま (G1 も据え置き)。

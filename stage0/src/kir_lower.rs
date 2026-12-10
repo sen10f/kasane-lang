@@ -117,7 +117,7 @@ type LR<T> = Result<T, String>;
 
 // 集成体 (構造体・タプル・列挙型) の下ろし。子モジュールなので、この file の非公開の部品を使う。
 #[path = "kir_lower_agg.rs"]
-mod agg;
+pub(crate) mod agg;
 
 // `derive [Debug]` の表示の関数 (入口の `main` の `Err` の表示に使う。設計_KIR.md 12.3)。
 #[path = "kir_debug.rs"]
@@ -797,6 +797,25 @@ impl<'a> Lw<'a> {
         self.aggs.borrow_mut().fat()
     }
 
+    /// 要素 `et` のスライスの値の型 (スカラーの要素は ptr の欄が型つき。それ以外は型なしの `fat<?>`)。
+    fn fat_of_elem(&self, et: Ty) -> Ty {
+        self.aggs.borrow_mut().fat_of(Some(et))
+    }
+
+    /// 配列の型 `[T; N]` (`src`) の要素のスライスの値の型。
+    fn fat_of_elem_src(&self, src: &Src) -> Ty {
+        let elem = match src {
+            Src::Array(e, _) => self.conv_t(e),
+            _ => None,
+        };
+        self.aggs.borrow_mut().fat_of(elem)
+    }
+
+    /// `t` が `fat` 系 (`&str`・スライス) の値の型か。
+    fn is_fat(&self, t: Ty) -> bool {
+        self.aggs.borrow().is_fat(t)
+    }
+
     fn vals_of(&mut self, slots: &[usize]) -> Vec<VId> {
         // スタックスロットに昇格した局所は、合流の引数もそこから読む (書き込みが見えるように)。
         slots.iter().map(|s| self.read_slot(*s)).collect()
@@ -925,7 +944,7 @@ impl<'a> Lw<'a> {
             }
             // `&[T; N]` を返す (`&t.A`。値は `ref<fat>`、戻り値の型は要素の先頭の ptr): 引数の `coerce_args` と同じく先頭の ptr にする。
             let v = match self.vty(v) {
-                Ty::Ref(_, kir::Pointee::Agg(ai)) if ret == Ty::Ptr(0) && Ty::Agg(ai) == self.fat_ty() => {
+                Ty::Ref(_, kir::Pointee::Agg(ai)) if ret == Ty::Ptr(0) && self.is_fat(Ty::Agg(ai)) => {
                     let fat = self.emit(Ty::Agg(ai), Op::Load(v));
                     self.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 })
                 }
@@ -1039,7 +1058,7 @@ impl<'a> Lw<'a> {
             "For" => coll::for_expr(self, e),
             "Closure" if self.coll.closure_val.contains(&nid(e)) => coll::closure_value(self, e),
             "Closure" => coll::closure_lit(self, e),
-            "ArrayE" if items(&nf(e)[0]).is_empty() => Ok(Some(self.empty_array())),
+            "ArrayE" if items(&nf(e)[0]).is_empty() => Ok(Some(self.empty_array(Some(e), None))),
             "ArrayE" => self.array_lit(e).map(|o| o.map(|(v, _)| v)),
             "ArrayRep" => self.array_rep(e),
             other => self.err(nline(e), format!("式 {} は段階 1 の対象外", other)),
@@ -1238,7 +1257,7 @@ impl<'a> Lw<'a> {
                         self.own_emit(&segs[0], s, kir::OwnKind::Consume);
                     }
                     // 局所の配列 (`{ptr, len}`) を値として読む: 写す (意味の基準 V1)。添字・`&`・`for` は別の経路で写さない。
-                    if matches!(t, Src::Array(..)) && self.vty(v) == self.fat_ty() {
+                    if matches!(t, Src::Array(..)) && self.is_fat(self.vty(v)) {
                         v = self.array_copy(v, &t, line)?;
                     }
                 }
@@ -1580,12 +1599,12 @@ impl<'a> Lw<'a> {
                 let Some(v) = self.deref(e)? else { return Ok(None) };
                 // 配列の参照外し (`*r`) を値として読む: 写す (意味の基準 V1。`&*r`・`(*r)[i]` はこの経路を通らない)。
                 if let Some(t @ Src::Array(_, Some(n))) = self.deref_src(e) {
-                    let fat = if self.vty(v) == self.fat_ty() {
+                    let fat = if self.is_fat(self.vty(v)) {
                         Some(v)
                     } else if self.vty(v) == Ty::Ptr(0) {
                         // `&[T; N]` の引数は番地だけで持つ: 長さを足して `{ptr, len}` にする。
                         let len = self.emit(Ty::Usize, Op::Const(n as i128));
-                        let ft = self.fat_ty();
+                        let ft = self.fat_of_elem_src(&t);
                         Some(self.emit(ft, Op::Make { variant: None, fields: vec![v, len] }))
                     } else {
                         None
@@ -3250,12 +3269,15 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
         if drop.is_empty() {
             let gen = GEN.with(|g| g.borrow().iter().filter(|k| keys.contains(*k)).cloned().collect());
-            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, heap: 0, gen, sigs: aggs.borrow().sigs.clone(), areas: vec![], decls: vec![], scope: crate::allow_scope::root_table(), unlowered: vec![], contracts: vec![] };
+            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, heap: 0, gen, sigs: aggs.borrow().sigs.clone(), areas: aggs.borrow().areas.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: vec![], contracts: vec![] };
+            crate::kir_ptrtype::legalize(&mut m, &aggs);
             m.contracts = contracts_of(p, &m);
             // 中断する関数と閉包の本体を、枠の形 (`.new` / `.poll`) にする (設計_KIR.md 26 章)。変換できなければ落とす。
             crate::vm::tick("ll_mod");
             drop.extend(kir_suspend::transform(&mut m, &task_lower::task_keys()));
             crate::vm::tick("ll_susp");
+            // 枠の形にした関数 (`.new` / `.poll`) の型づけを、もう一度整える (退避した値の型が変わる)。
+            crate::kir_ptrtype::legalize(&mut m, &aggs);
             for (key, msg) in kir::verify_module(&m) {
                 drop.push((key, format!("下ろしの検査に失敗: {}", msg)));
             }
@@ -3322,8 +3344,9 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     }
     let depth = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].depth).unwrap_or(0);
     let heap = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].heap).unwrap_or(0);
-    let mut module = Module { funcs, aggs: all_aggs, depth, heap, gen, sigs: aggs.borrow().sigs.clone(), areas: vec![], decls: vec![], scope: crate::allow_scope::root_table(), unlowered: unlowered_of(&bad), contracts: vec![] };
+    let mut module = Module { funcs, aggs: all_aggs, depth, heap, gen, sigs: aggs.borrow().sigs.clone(), areas: aggs.borrow().areas.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: unlowered_of(&bad), contracts: vec![] };
     module.decls = decls_of(p, &module);
+    crate::kir_ptrtype::legalize(&mut module, &aggs);
     module.contracts = contracts_of(p, &module);
     link_effects(p, &module, entry);
     kir::prune_aggs(&mut module);

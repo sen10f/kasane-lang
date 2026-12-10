@@ -375,16 +375,15 @@ impl<'a> Lw<'a> {
             }
         }
         // `&*s` (`s: &mut [T]` / `&str`): スライスの値 (`fat`) は参照そのものなので、そのまま渡す (借用の付け替え)。
-        if nname(operand) == "Unary" && st(&nf(operand)[0]) == "*" && self.ty_of(e).is_ok_and(|t| t == self.fat_ty()) {
+        if nname(operand) == "Unary" && st(&nf(operand)[0]) == "*" && self.ty_of(e).is_ok_and(|t| self.is_fat(t)) {
             return self.expr(&nf(operand)[1]);
         }
         // `&x.buf` / `&mut x.buf` (`buf` は配列の欄): 欄の先頭の番地と長さ N から、求められた形 (スライスの値 `fat` か `&[T; N]` の `ptr`) を作る。
         if matches!(nname(operand), "Path" | "Field") {
             if let Some((super::coll::Seq::Ptr(pp, n), _)) = super::coll::array_field_place(self, operand, line)? {
                 let want = self.ty_of(e).ok();
-                if want == Some(self.fat_ty()) {
+                if let Some(fat) = want.filter(|t| self.is_fat(*t)) {
                     let len = self.emit(Ty::Usize, Op::Const(n as i128));
-                    let fat = self.fat_ty();
                     return Ok(Some(self.emit(fat, Op::Make { variant: None, fields: vec![pp, len] })));
                 }
                 if want == Some(Ty::Ptr(0)) {
@@ -392,9 +391,9 @@ impl<'a> Lw<'a> {
                 }
                 // `&[T; N]` (配列の値は `fat` なので参照は `ref<fat>`): `fat` を枠の領域に置いてそのアドレスを参照にする。
                 if let Some(Ty::Ref(m, Pointee::Agg(fi))) = want {
-                    if Ty::Agg(fi) == self.fat_ty() {
+                    if self.is_fat(Ty::Agg(fi)) {
                         let len = self.emit(Ty::Usize, Op::Const(n as i128));
-                        let fat = self.fat_ty();
+                        let fat = Ty::Agg(fi);
                         let v = self.emit(fat, Op::Make { variant: None, fields: vec![pp, len] });
                         let buf = self.emit(Ty::Ptr(0), Op::FrameBytes { size: 16 });
                         let r = self.emit(Ty::Ref(true, Pointee::Agg(fi)), Op::Bitcast { src: Ty::Ptr(0), a: buf });
@@ -474,12 +473,19 @@ impl<'a> Lw<'a> {
             return Ok(Some(v));
         }
         // 3. 式のままの値: 一時のスロットに入れて、そのアドレスを取る
-        let Some(v) = self.expr(operand)? else { return Ok(None) };
+        let empty = nname(operand) == "ArrayE" && crate::check::items(&nf(operand)[0]).is_empty();
+        let v = match (empty, p) {
+            (true, Pointee::Agg(ai)) if self.is_fat(Ty::Agg(ai)) => self.empty_array(None, Some(Ty::Agg(ai))),
+            _ => {
+                let Some(v) = self.expr(operand)? else { return Ok(None) };
+                v
+            }
+        };
         if let Ok(t) = self.src_ty(operand) {
             self.own_temp(&t);
         }
         if Pointee::of(self.vty(v)) != Some(p) {
-            return self.err(line, "参照の指す先の型が合わない");
+            return self.err(line, format!("参照の指す先の型が合わない ({:?} / {:?})", self.vty(v), p));
         }
         // 定数のスカラーへの共有参照 (`&10u32`、仕様の静的な昇格) は、静的な領域に置く。関数の枠 (`alloca`) に置くと、
         // `let r: &'static u32 = &10u32` を返した後にぶら下がる。

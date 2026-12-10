@@ -222,7 +222,7 @@ pub(crate) fn value_ty(lw: &Lw, t: &Src) -> Option<Ty> {
     match strip_ref(t) {
         Src::Named(n, _, _) if is_vecn(n) || n == STRING => Some(Ty::Ptr(0)),
         Src::Prim(s) if s == "str" => Some(lw.fat_ty()),
-        Src::Slice(e) if conv(e).or_else(|| lw.conv_t(e)).and_then(|t| elem_size(lw, t)).is_some() => Some(lw.fat_ty()),
+        Src::Slice(e) if conv(e).or_else(|| lw.conv_t(e)).and_then(|t| elem_size(lw, t)).is_some() => conv(e).or_else(|| lw.conv_t(e)).map(|t| lw.fat_of_elem(t)),
         Src::Closure { cap: crate::types::Cap::Fn | crate::types::Cap::Own, id: None, eff, .. } => Some(lw.aggs.borrow_mut().fn_val_ty(eff)),
         Src::Closure { .. } => Some(Ty::Unit),
         _ => None,
@@ -258,7 +258,7 @@ pub(crate) fn sig_ty(lw: &Lw, t: &Src) -> Option<Ty> {
     match &**inner {
         Src::Named(n, _, _) if is_vecn(n) || n == STRING => Some(Ty::Ptr(0)),
         Src::Prim(s) if s == "str" => Some(lw.fat_ty()),
-        Src::Slice(e) if conv(e).or_else(|| lw.conv_t(e)).and_then(|t| elem_size(lw, t)).is_some() => Some(lw.fat_ty()),
+        Src::Slice(e) if conv(e).or_else(|| lw.conv_t(e)).and_then(|t| elem_size(lw, t)).is_some() => conv(e).or_else(|| lw.conv_t(e)).map(|t| lw.fat_of_elem(t)),
         Src::Named(n, _, _) if n == "std.net.TcpListener" || n == "std.net.TcpStream" || n == "std.net.UdpSocket" => {
             let ai = lw.aggs.borrow().agg_index(n).expect("std.net.Tcp* が型表にない");
             Some(Ty::Ref(*mutbl, Pointee::Agg(ai)))
@@ -2506,9 +2506,9 @@ fn place(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     // 配列の欄 (`self.buf.sub_mut(..)`): 欄の先頭の番地と長さ N のスライスの値 (`fat`) を受け手にする。
     if matches!(nname(e), "Path" | "Field") {
         let line = nline(e);
-        if let Some((Seq::Ptr(pp, n), _)) = array_field_place(lw, e, line)? {
+        if let Some((Seq::Ptr(pp, n), et)) = array_field_place(lw, e, line)? {
             let len = lw.emit(Ty::Usize, Op::Const(n as i128));
-            let fat = lw.fat_ty();
+            let fat = lw.fat_of_elem(et);
             return Ok(Some(lw.emit(fat, Op::Make { variant: None, fields: vec![pp, len] })));
         }
     }
@@ -2815,7 +2815,10 @@ pub(super) fn coll_method(lw: &mut Lw, line: usize, kind: Kind, h: VId, m: &str,
         // `String.as_str()`: ヘッダの {ptr, len} を借用の `fat` にする (検査を省く O(1))。`String` のバイト列は UTF-8 を保つ
         // `String` のメソッドだけが書く (非公開のフィールド、8.3)。`Buf<u8>.as_str` は検査つき (`alloc/raw.sig`)。
         "as_str" if kind == Kind::String => Ok(Some(hdr_view(lw, h))),
-        "as_slice" | "as_mut_slice" if matches!(kind, Kind::Vec(_)) => Ok(Some(hdr_view(lw, h))),
+        "as_slice" | "as_mut_slice" if matches!(kind, Kind::Vec(_)) => {
+            let elem = if let Kind::Vec(e) = kind { e } else { None };
+            Ok(Some(hdr_view_of(lw, h, elem)))
+        }
         // 配列の局所 (`{ptr, len}` の値) の `as_slice()` / `as_mut_slice()` は同じ値。
         "as_slice" | "as_mut_slice" if matches!(kind, Kind::Slice(_)) => Ok(Some(h)),
         // `&str.as_str()` はそのまま。
@@ -2895,7 +2898,7 @@ pub(super) fn slice_sub(lw: &mut Lw, line: usize, kind: &Kind, h: VId, args: &[V
     if lw.vty(a) != Ty::Usize || lw.vty(b) != Ty::Usize {
         return lw.err(line, "sub の引数が usize ではない");
     }
-    let fat = lw.fat_ty();
+    let fat = lw.fat_of_elem(elem);
     let Some(fp) = Pay::of(fat) else {
         return lw.err(line, "fat の型が Option のペイロードにならない");
     };
@@ -3078,7 +3081,7 @@ fn pick_elem(lw: &mut Lw, line: usize, slot: Option<usize>, kind: &Kind, h: VId,
     };
     let addr = lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off });
     // 要素がまた配列のとき、スロットは `fat` (`{ptr, len}`) で持つので、借用の番地はその `ptr` 欄にする。
-    let addr = if slot.is_some_and(|s| lw.coll.nested_arr.contains(&s)) && matches!(elem, Ty::Agg(ai) if lw.agg_def(ai).name == "fat") {
+    let addr = if slot.is_some_and(|s| lw.coll.nested_arr.contains(&s)) && matches!(elem, Ty::Agg(ai) if super::agg::is_fat_name(&lw.agg_def(ai).name)) {
         let fv = load_elem(lw, addr, elem);
         lw.emit(Ty::Ptr(0), Op::Field { a: fv, off: 0 })
     } else {
@@ -3105,6 +3108,11 @@ fn pick_elem(lw: &mut Lw, line: usize, slot: Option<usize>, kind: &Kind, h: VId,
 
 /// Vec / String のヘッダ `hdr` の中身を指す借用の `fat` ({ptr, len})。
 pub(super) fn hdr_view(lw: &mut Lw, hdr: VId) -> VId {
+    hdr_view_of(lw, hdr, Some(Ty::U8))
+}
+
+/// `hdr_view` の、要素の型 `elem` (分からなければ None) を指定する版。
+pub(super) fn hdr_view_of(lw: &mut Lw, hdr: VId, elem: Option<Ty>) -> VId {
     // 呼び出しの結果などヘッダが集成体の値のときは、メモリから読まずにフィールドを取る。
     let by_val = matches!(lw.vty(hdr), Ty::Agg(_));
     let hp = match lw.vty(hdr) {
@@ -3114,7 +3122,7 @@ pub(super) fn hdr_view(lw: &mut Lw, hdr: VId) -> VId {
     };
     let p = if by_val { lw.emit(Ty::Ptr(0), Op::Field { a: hdr, off: 0 }) } else { lw.emit(Ty::Ptr(0), Op::MemLoad { p: hp, off: 0 }) };
     let l = load_len(lw, if by_val { hdr } else { hp });
-    let fat = lw.fat_ty();
+    let fat = lw.aggs.borrow_mut().fat_of(elem);
     lw.emit(fat, Op::Make { variant: None, fields: vec![p, l] })
 }
 
@@ -4299,7 +4307,7 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
                 return lw.err(line, "alloc.closure.pack: 所有物を要素に持つ Vec の取り込みは段階 1 の対象外");
             }
             (2, 24)
-        } else if *t == fat {
+        } else if lw.is_fat(*t) {
             (1, 16)
         } else if size_of(*t).is_some() && !matches!(t, Ty::I128 | Ty::U128) {
             (0, 8)
@@ -4912,7 +4920,7 @@ pub(super) fn slice_copy_from(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: V
         return lw.err(line, "copy_from の結果の型が Result でない");
     };
     let Some(src) = lw.expr(&args[0])? else { return Ok(None) };
-    if lw.vty(src) != lw.fat_ty() {
+    if !lw.is_fat(lw.vty(src)) {
         return lw.err(line, "copy_from の引数はスライスだけ段階 1 の対象");
     }
     let (dlen, dbase) = Seq::Fat(h).len_and_base(lw, None);

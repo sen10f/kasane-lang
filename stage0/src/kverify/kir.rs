@@ -2612,7 +2612,7 @@ fn parse_rhs(rhs: &str, ty: Ty, line: usize) -> Result<Op, String> {
         ("own", ["init"]) if ty == Ty::Unit => Ok(Op::Own { a: operands(1)?[0], kind: OwnKind::Init }),
         ("own", ["part"]) if ty == Ty::Unit => Ok(Op::Own { a: operands(1)?[0], kind: OwnKind::Part }),
         ("own", ["use"]) if ty == Ty::Unit => Ok(Op::Own { a: operands(1)?[0], kind: OwnKind::Use }),
-        ("frame", ["bytes"]) if ty == Ty::Ptr(0) => {
+        ("frame", ["bytes"]) if matches!(ty, Ty::Ptr(_)) => {
             let n = rest.trim().parse::<u32>().map_err(|_| perr(line, format!("frame.bytes の大きさ {} が不正", rest)))?;
             Ok(Op::FrameBytes { size: n })
         }

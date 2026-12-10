@@ -505,7 +505,7 @@ fn kir_own_dump_shows_moves_as_nulling_and_flags() {
     let o = run(&["kir", "t.branch"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let s = text(&o.stdout);
-    assert!(s.contains("const.ptr 0") && s.contains("heap.free %") && s.contains("struct vec size=24"), "{}", s);
+    assert!(s.contains("const.ptr 0") && s.contains("heap.free %") && s.contains("struct vec<u32> size=24"), "{}", s);
     let o = run(&["kir", "t.branch_buf"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let s = text(&o.stdout);

@@ -542,7 +542,12 @@ fn field_regions(p: &Program, m: &Module, d: &Def, hdr: &Hdr) -> Vec<Freg> {
 }
 
 fn is_null_const(f: &Func, v: VId) -> bool {
-    f.blocks.iter().any(|b| b.insts.iter().any(|i| i.dst == v && matches!(i.op, Op::Const(0))))
+    // 型つきの欄へ書く null は、型づけの後処理が区域を作る bitcast で包む (`kir_ptrtype`)。包みを通して見る。
+    f.blocks.iter().any(|b| b.insts.iter().any(|i| i.dst == v && match &i.op {
+        Op::Const(0) => true,
+        Op::Bitcast { src: Ty::Ptr(0), a } if matches!(i.ty, Ty::Ptr(_)) => is_null_const(f, *a),
+        _ => false,
+    }))
 }
 
 impl<'a> An<'a> {
@@ -577,7 +582,7 @@ impl<'a> An<'a> {
                         _ => None,
                     };
                     let mut take = |c: &Cell| {
-                        if t == Ty::Ptr(0) && c.live && self.owners.contains(&r) {
+                        if matches!(t, Ty::Ptr(_)) && c.live && self.owners.contains(&r) {
                             out.insert(Loan::Buf(r));
                         }
                         out.extend(c.loans.iter().copied());
@@ -662,7 +667,7 @@ impl<'a> An<'a> {
                     if let (true, Some((r2, Some(o)))) = (single, pl) {
                         if r2 == r {
                             let c = st.entry((r, o + off)).or_default();
-                            if t == Ty::Ptr(0) && is_null_const(self.f, v) {
+                            if matches!(t, Ty::Ptr(_)) && is_null_const(self.f, v) {
                                 c.live = false;
                                 c.loans.clear();
                             } else {
@@ -1111,7 +1116,7 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
         let mut pending: HashMap<(VId, u32), VId> = HashMap::new();
         for (ii, i) in b.insts.iter().enumerate() {
             match &i.op {
-                Op::MemLoad { p, off } if i.ty == Ty::Ptr(0) => {
+                Op::MemLoad { p, off } if matches!(i.ty, Ty::Ptr(_)) => {
                     if let Some((r, Some(o))) = place[*p as usize] {
                         pending.insert((r, o + off), i.dst);
                     }

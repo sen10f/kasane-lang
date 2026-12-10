@@ -814,7 +814,7 @@ impl<'a> Gen<'a> {
             }
             (Src::Named(name, args, _), Ty::Agg(i)) if args.is_empty() => self.agg(name, i, file),
             (_, t) if two_arms(src, t).is_some() => self.two(src, t, file, false),
-            (Src::Slice(e) | Src::Array(e, _), t) if t == fat => self.slice_debug(e, file),
+            (Src::Slice(e) | Src::Array(e, _), t) if self.aggs.borrow().is_fat(t) => self.slice_debug(e, file),
             (Src::Tuple(es), Ty::Agg(i)) => self.tuple(es, i, file),
             (Src::Ref(_, inner, _), t) => self.need(inner, t, file),
             (other, t) => Err(format!("型 {} ({}) の Debug 表示は未対応", show(other), t.name())),
@@ -838,10 +838,10 @@ impl<'a> Gen<'a> {
             }
             (_, t) if is_str(src, t, fat) || is_bytes(src, t, fat) => Ok(self.str_eq(fat, fat, "str")),
             // `&[T]` / `&[T; N]` (T は 64 ビット以下の整数・bool・char): 長さと要素ごとの比較。
-            (Src::Ref(_, inner, _), t) if t == fat && matches!(&**inner, Src::Slice(_) | Src::Array(_, _)) => {
+            (Src::Ref(_, inner, _), t) if self.aggs.borrow().is_fat(t) && matches!(&**inner, Src::Slice(_) | Src::Array(_, _)) => {
                 let (Src::Slice(e) | Src::Array(e, _)) = &**inner else { unreachable!() };
                 match super::conv(e).filter(|x| (x.is_int() && x.bits() <= 64) || *x == Ty::Bool || x.is_float()) {
-                    Some(et) => Ok(self.slice_eq_elem(fat, fat, &format!("slice.{}", et.name()), et)),
+                    Some(et) => Ok(self.slice_eq_elem(fat, t, &format!("slice.{}", et.name()), et)),
                     None => Err(format!("要素の型 {} の比較は未対応", show(e))),
                 }
             }
@@ -908,7 +908,8 @@ impl<'a> Gen<'a> {
             return Ok(k);
         }
         let ek = self.need(e, et, file)?;
-        let mut b = Fb::new_d(&[fat], fat);
+        let fat_e = self.aggs.borrow_mut().fat_of(Some(et));
+        let mut b = Fb::new_d(&[fat_e], fat);
         let ptr = b.emit(Ty::Ptr(0), Op::Field { a: b.v, off: 0 });
         let len = b.emit(Ty::Usize, Op::Field { a: b.v, off: 8 });
         b.s("[");
@@ -956,13 +957,15 @@ impl<'a> Gen<'a> {
         if !self.done.insert(k.clone()) {
             return Ok(k);
         }
+        let et = self.aggs.borrow_mut().lower_ty(self.p, file, e).map_err(|w| format!("要素の型 {} の Debug 表示は未対応 ({})", show(e), w))?;
+        let fat_e = self.aggs.borrow_mut().fat_of(Some(et));
         let mut b = Fb::new_d(&[ty], fat);
         let (p, l) = if ty == Ty::Ptr(0) {
             (b.emit(Ty::Ptr(0), Op::MemLoad { p: b.v, off: 0 }), b.emit(Ty::Usize, Op::MemLoad { p: b.v, off: 8 }))
         } else {
             (b.emit(Ty::Ptr(0), Op::Field { a: b.v, off: 0 }), b.emit(Ty::Usize, Op::Field { a: b.v, off: 8 }))
         };
-        let s = b.emit(fat, Op::Make { variant: None, fields: vec![p, l] });
+        let s = b.emit(fat_e, Op::Make { variant: None, fields: vec![p, l] });
         let a = b.sargs(vec![s]);
         b.emit(Ty::Unit, Op::Call { callee: sk.clone(), args: a });
         let f = b.finish(&k);

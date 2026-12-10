@@ -45,7 +45,7 @@ fn fs_fd(lw: &mut Lw, rv: VId, rt: Ty, line: usize) -> LR<VId> {
 /// `&mut [u8]` (fat) のバッファを `(ptr, len)` に分解する。
 pub(super) fn fs_buf_ptr_len(lw: &mut Lw, buf: VId, line: usize) -> LR<(VId, VId)> {
     let buf = match lw.vty(buf) {
-        Ty::Ref(_, Pointee::Agg(ai)) if lw.aggs.borrow().defs[ai as usize].name == "fat" => {
+        Ty::Ref(_, Pointee::Agg(ai)) if lw.aggs.borrow().defs[ai as usize].name.starts_with("fat") => {
             lw.emit(lw.fat_ty(), Op::Load(buf))
         }
         _ => buf,
@@ -467,7 +467,7 @@ pub(super) fn fs_method(lw: &mut Lw, _e: &V, name: &str, recv: VId, rt: Ty, args
             if name == "temp_beneath" {
                 let v = vs[1];
                 let v = match lw.vty(v) {
-                    Ty::Ref(_, Pointee::Agg(ai)) if lw.aggs.borrow().defs[ai as usize].name == "fat" => lw.emit(lw.fat_ty(), Op::Load(v)),
+                    Ty::Ref(_, Pointee::Agg(ai)) if lw.aggs.borrow().defs[ai as usize].name.starts_with("fat") => lw.emit(lw.fat_ty(), Op::Load(v)),
                     _ => v,
                 };
                 vs[1] = v;

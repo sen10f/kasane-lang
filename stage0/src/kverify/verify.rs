@@ -223,6 +223,8 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                             || matches!((src, i.ty), (Ty::Ref(..), Ty::Ptr(_)) | (Ty::Ptr(_), Ty::Ref(..)))
                             // 型なしの ptr から型つきへ (区域を作る)。置ける関数は `ptrcheck` が型なしの Ptr の命令として数える。
                             || matches!((src, i.ty), (Ty::Ptr(0), Ty::Ptr(_)))
+                            // 区域を忘れる向き (型の流れと同じ)。
+                            || matches!((src, i.ty), (Ty::Ptr(_), Ty::Ptr(0)))
                             // 参照どうしは同じ指す先なら機械語では同じ (アドレス) なので読み替えを許す (`&T` → `&mut T` の受け手など)。
                             || matches!((src, i.ty), (Ty::Ref(_, p), Ty::Ref(_, q)) if *p == q)
                             // 関数値は署名を広げる向きだけ (狭めると、署名で照らす間接呼び出しが効果を洗う)。
@@ -238,7 +240,9 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         if !ty.is_scalar() || *ty == Ty::Unit || (ty.is_ptr() && !matches!(cc, Cc::Eq | Cc::Ne)) || (*ty == Ty::Bool && !matches!(cc, Cc::Eq | Cc::Ne)) {
                             return Err(format!("型 {} の比較 {} は使えない", fmt_ty(*ty), cc.name()));
                         }
-                        if ty_of(*a)? != *ty || ty_of(*b)? != *ty {
+                        // ptr の比較は区域を問わない (型つきの番地と null など)。
+                        let same = |t: Ty| t == *ty || (*ty == Ty::Ptr(0) && matches!(t, Ty::Ptr(_)));
+                        if !same(ty_of(*a)?) || !same(ty_of(*b)?) {
                             return Err("比較の被演算子の型が合わない".into());
                         }
                     }
@@ -302,7 +306,8 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::Borrow { a, .. } => {
-                        if ty_of(*a)? != i.ty || !(i.ty.is_ptr() || i.ty.is_ref()) {
+                        // 型つきの番地を型なしの借用として複製してよい (区域を忘れる向き。型の流れと同じ)。
+                        if !ty_of(*a)?.flows_to(i.ty) || !(i.ty.is_ptr() || i.ty.is_ref()) {
                             return Err("borrow は ptr / 参照を同じ型で複製するだけのはず".into());
                         }
                     }
@@ -410,7 +415,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::FrameBytes { size } => {
-                        if i.ty != Ty::Ptr(0) || *size == 0 {
+                        if !matches!(i.ty, Ty::Ptr(_)) || *size == 0 {
                             return Err("frame.bytes は ptr の型で、大きさは 1 以上のはず".into());
                         }
                     }
@@ -430,7 +435,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::Utf8Valid { p, len } => {
-                        if i.ty != Ty::Usize || ty_of(*p)? != Ty::Ptr(0) || ty_of(*len)? != Ty::Usize {
+                        if i.ty != Ty::Usize || !matches!(ty_of(*p)?, Ty::Ptr(_)) || ty_of(*len)? != Ty::Usize {
                             return Err("utf8.valid は ptr と usize を受けて usize を返すはず".into());
                         }
                     }
@@ -451,12 +456,12 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         }
                     }
                     Op::HeapRealloc { p, size } | Op::HeapReallocL { p, size } => {
-                        if i.ty != Ty::Ptr(0) || ty_of(*p)? != Ty::Ptr(0) || ty_of(*size)? != Ty::Usize {
+                        if i.ty != Ty::Ptr(0) || !matches!(ty_of(*p)?, Ty::Ptr(_)) || ty_of(*size)? != Ty::Usize {
                             return Err("realloc は ptr と usize の被演算子のはず".into());
                         }
                     }
                     Op::HeapFree(p) => {
-                        if i.ty != Ty::Unit || ty_of(*p)? != Ty::Ptr(0) {
+                        if i.ty != Ty::Unit || !matches!(ty_of(*p)?, Ty::Ptr(_)) {
                             return Err("free は ptr を解放するはず".into());
                         }
                     }

@@ -48,7 +48,7 @@ impl<'a> Lw<'a> {
         // `&[T; N]` の局所 (ref<fat>) と `&[T]` (fat) の比較: 参照を外して fat の値にそろえる。
         let fat = self.fat_ty();
         let unref = |lw: &mut Self, v: VId| match lw.vty(v) {
-            Ty::Ref(_, Pointee::Agg(i)) if Ty::Agg(i) == fat => lw.emit(fat, Op::Load(v)),
+            Ty::Ref(_, Pointee::Agg(i)) if lw.is_fat(Ty::Agg(i)) => lw.emit(Ty::Agg(i), Op::Load(v)),
             _ => v,
         };
         let (a0, b) = (unref(self, a), unref(self, b));

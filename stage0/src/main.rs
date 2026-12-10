@@ -52,6 +52,7 @@ mod child_env {
 pub use ksn_verify::{effects, kir, kir_axioms, kverify, ptrwidth}; // 検算器のクレート (stage0/src/kverify)
 mod kir_lower;
 mod kir_opt;
+mod kir_ptrtype;
 mod kir_suspend;
 mod cert;
 mod provenance;

@@ -63,7 +63,10 @@ fn store_at(lw: &mut Lw, p: VId, off: u32, v: VId) {
 fn decl_ty(lw: &Lw, di: usize) -> Option<Ty> {
     // 配列の値は `fat` (式の型と同じ。宣言の型からは集成体の配列になる)。
     if is_array(lw, di) {
-        return Some(lw.fat_ty());
+        return Some(match array_shape(lw, di) {
+            Some((el, _)) => lw.fat_of_elem(el),
+            None => lw.fat_ty(),
+        });
     }
     let src = from_v(&lw.p.defs[di].ret, &HashSet::new());
     coll::value_ty(lw, &src).or_else(|| lw.conv_t(&src))
@@ -239,7 +242,7 @@ pub(super) fn read(lw: &mut Lw, di: usize, ty: Ty, line: usize) -> LR<VId> {
         let Some((el, n)) = array_shape(lw, di) else { return lw.err(line, "static の配列の形が決まらない") };
         let esz = kir::size_of(&lw.aggs.borrow().defs, el);
         // 式の型 (型表) は配列の集成体だが、配列の値は `fat` (`array_lit` と同じ) で作る。
-        let ty = lw.fat_ty();
+        let ty = lw.fat_of_elem(el);
         let fat = load_at(lw, p, 0, ty);
         let src = lw.emit(Ty::Ptr(0), Op::Field { a: fat, off: 0 });
         let buf = lw.emit(Ty::Ptr(0), Op::FrameBytes { size: (n * esz).max(1) });

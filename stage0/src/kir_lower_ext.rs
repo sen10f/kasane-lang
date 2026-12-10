@@ -46,10 +46,18 @@ pub(super) fn elem_src(lw: &Lw, t: Ty) -> Option<Src> {
             let n = &aggs.defs[i as usize].name;
             // `Vec` / `String` のヘッダ (`vec`、要素が所有物なら `vec<#N>`): 配置と解放は同じなので、`String` / `Vec<要素>` に戻す。
             // `&str` と `&[T]` の値 (`fat`): 配置は同じなので `&str`。
-            if n == "fat" {
+            if super::agg::is_fat_name(n) {
                 return Some(Src::Ref(false, Box::new(Src::Prim("str".into())), crate::types::Region::Unk));
             }
             if n == "vec" {
+                return Some(Src::Named("alloc.string.String".into(), vec![Src::Named("std.alloc.System".into(), vec![], crate::types::Rgs::default())], crate::types::Rgs::default()));
+            }
+            if let Some(e) = n.strip_prefix("vec<").and_then(|r| r.strip_suffix('>')).and_then(Ty::parse).filter(|t| t.is_int() || t.is_float() || *t == Ty::Bool) {
+                drop(aggs);
+                let inner = elem_src(lw, e)?;
+                return Some(Src::Named("alloc.vec.Vec".into(), vec![inner, Src::Named("std.alloc.System".into(), vec![], crate::types::Rgs::default())], crate::types::Rgs::default()));
+            }
+            if n == "vec<?>" {
                 return Some(Src::Named("alloc.string.String".into(), vec![Src::Named("std.alloc.System".into(), vec![], crate::types::Rgs::default())], crate::types::Rgs::default()));
             }
             if let Some(k) = n.strip_prefix("vec<#").and_then(|r| r.strip_suffix('>')).and_then(|r| r.parse::<u32>().ok()) {
@@ -130,7 +138,7 @@ fn slice_swap(lw: &mut Lw, e: &V, line: usize, elem: Ty, view: VId, args: &[V]) 
 pub(super) fn ext_call(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, m: &str, args: &[V], force: bool) -> Option<LR<Option<VId>>> {
     if m == "swap" {
         if let Kind::Vec(Some(t)) | Kind::Slice(Some(t)) = kind {
-            let view = if matches!(kind, Kind::Vec(_)) { coll::hdr_view(lw, h) } else { h };
+            let view = if matches!(kind, Kind::Vec(_)) { coll::hdr_view_of(lw, h, Some(*t)) } else { h };
             return Some(slice_swap(lw, e, line, *t, view, args));
         }
     }
@@ -201,7 +209,7 @@ fn ext_lower(lw: &mut Lw, e: &V, line: usize, di: usize, on_vec: bool, elem: Ty,
     } else {
         Src::Slice(Box::new(es))
     };
-    let self_v = if is_vec && !on_vec { coll::hdr_view(lw, h) } else { h };
+    let self_v = if is_vec && !on_vec { coll::hdr_view_of(lw, h, Some(elem)) } else { h };
     kasane_call(lw, e, line, di, self_v, recv, args)
 }
 

@@ -63,9 +63,14 @@ pub fn is_net_socket(name: &str) -> bool {
     name == "std.net.TcpListener" || name == "std.net.TcpStream" || name == "std.net.UdpSocket"
 }
 
+/// `fat` 系の集成体の名前 (`fat` = u8 の列、`fat<T>`、型なしの `fat<?>`)。
+pub fn is_fat_name(n: &str) -> bool {
+    n == "fat" || n.starts_with("fat<")
+}
+
 /// `Vec` / `String` のヘッダの型の名前 (`vec`、要素が所有物なら `vec<#N>`)。利用者の型は FQN で `.` を含むので衝突しない。
 pub fn is_vec_name(n: &str) -> bool {
-    n == "vec" || n.starts_with("vec<#")
+    n == "vec" || n.starts_with("vec<")
 }
 
 /// 手書きの `Drop` を持つ構造体が末尾に持つ隠しの欄 (生きている = 真)。値を移し出した後の「空」の値は偽で、破棄しても何も起きない。
@@ -107,6 +112,10 @@ pub struct AggTab {
     /// `alloc.closure.pack` を使うプログラムでは、型を消した関数値 `fn(..)` を `{関数の番地, 環境の番地}` の組 (`clo#<署名>`) で持つ
     /// (環境の番地が null なら環境なし。呼び出しは番地の null を見て環境を先頭の引数に足すか決める)。使わないプログラムは従来どおり番地だけ。
     pub clo_pair: bool,
+    /// 型つきの Ptr の区域の表 (`Module::areas`)。k 番は `areas[k-1]`。
+    pub areas: Vec<crate::kir::Area>,
+    /// `fat` 系の集成体の添字 → 要素の型 (型つきのもののみ。`fat<T>`。`fat` は u8)。
+    pub fat_elems: HashMap<u32, Ty>,
 }
 
 /// `Box<dyn Tr>` の vtable の登録 (設計_KIR.md 21 章)。vtable の「番地」は、登録順の番号 (`usize`)。
@@ -209,7 +218,7 @@ fn canon_default_alloc(t: &Src) -> Src {
 impl AggTab {
     /// `user` は利用者のパッケージの定義の添字 (`lower_user` の引数と同じ)。
     pub fn new(user: &[usize]) -> AggTab {
-        AggTab { defs: vec![], by_name: HashMap::new(), busy: HashSet::new(), user: user.iter().copied().collect(), box_elems: HashMap::new(), dynr: DynReg::default(), chan_elem: HashMap::new(), handle_elem: HashMap::new(), generic_args: HashMap::new(), rec_drop: HashSet::new(), drop_need: Default::default(), user_drop: HashMap::new(), unit_fields: HashSet::new(), sigs: vec![], clo_pair: false }
+        AggTab { defs: vec![], by_name: HashMap::new(), busy: HashSet::new(), user: user.iter().copied().collect(), box_elems: HashMap::new(), dynr: DynReg::default(), chan_elem: HashMap::new(), handle_elem: HashMap::new(), generic_args: HashMap::new(), rec_drop: HashSet::new(), drop_need: Default::default(), user_drop: HashMap::new(), unit_fields: HashSet::new(), sigs: vec![], clo_pair: false, areas: vec![], fat_elems: HashMap::new() }
     }
 
     /// 関数値の型 `fn(..) uses [..] panics ..` の効果から、署名の表の型 `fn#<添字>` を作る。効果の欄が無い型は `uses [] panics may`
@@ -367,7 +376,11 @@ impl AggTab {
             // `&[T; N]` / `&mut [T; N]`: 配列の値は `{ptr, len}` の `fat` なので、参照は `ref<fat>` / `mutref<fat>`。
             // 要素の先頭ポインタは `fat` の 0 番フィールド (呼び出し側の `coerce_args` で ptr に調整する)。
             Src::Ref(m, inner, _) if matches!(&**inner, Src::Array(_, _)) => {
-                let Ty::Agg(fat_ai) = self.fat() else { unreachable!() };
+                let elem = match &**inner {
+                    Src::Array(e, _) => conv(e),
+                    _ => None,
+                };
+                let Ty::Agg(fat_ai) = self.fat_of(elem) else { unreachable!() };
                 Ok(Ty::Ref(*m, Pointee::Agg(fat_ai)))
             }
             // `&&str` (`&K` の K が `&str` の型) は、`&str` の値 (`fat`) の番地 (`ref<fat>`)。
@@ -380,10 +393,16 @@ impl AggTab {
             Src::Ref(_, inner, _) if matches!(&**inner, Src::Slice(e) if matches!(&**e, Src::Named(..))) => {
                 let Src::Slice(e) = &**inner else { unreachable!() };
                 self.lower_ty(p, file, e)?;
-                Ok(self.fat())
+                Ok(self.fat_of(None))
             }
             // `&str` とスライスの値は `fat` (`{ptr, len}`)。要素はスカラーのものだけ (`sig_ty` と同じ条件)。Option のペイロードにも置ける。
-            Src::Ref(_, inner, _) if matches!(&**inner, Src::Prim(s) if s == "str") || matches!(&**inner, Src::Slice(e) if conv(&**e).is_some()) => Ok(self.fat()),
+            Src::Ref(_, inner, _) if matches!(&**inner, Src::Prim(s) if s == "str") || matches!(&**inner, Src::Slice(e) if conv(&**e).is_some()) => {
+                let elem = match &**inner {
+                    Src::Slice(e) => conv(e),
+                    _ => Some(Ty::U8),
+                };
+                Ok(self.fat_of(elem))
+            }
             // 固定長配列 `[T; N]` (N は定数): 要素を隙間なく並べた集成体 (`layout c` の欄・`extern` の構造体の中身など)。
             Src::Array(elem, Some(n)) => {
                 let et = self.lower_ty(p, file, elem)?;
@@ -440,16 +459,58 @@ impl AggTab {
         Ok(self.fat())
     }
 
-    /// `&str` / スライスの値 (`{ptr, len}` の 16 バイトの構造体。設計_KIR.md 10.10)。名前は `fat` (利用者の型は FQN で `.` を含むので衝突しない)。
+    /// 区域 `a` の番号 (1 から。同じ行は 1 つ)。
+    pub fn area(&mut self, a: crate::kir::Area) -> u32 {
+        match self.areas.iter().position(|x| *x == a) {
+            Some(i) => i as u32 + 1,
+            None => {
+                self.areas.push(a);
+                self.areas.len() as u32
+            }
+        }
+    }
+
+    /// 要素 `elem` の列の番地の型 `ptr#k` (長さの欄は入れ物の 8 バイト後ろ。`fat` の {ptr, len}・見出しの {ptr, len, cap} とも)。
+    pub fn elems_ptr(&mut self, elem: Ty) -> Ty {
+        Ty::Ptr(self.area(crate::kir::Area::Elems { elem, len_off: 8 }))
+    }
+
+    /// 要素の型 `elem` を型つきの列にできるか (スカラーの整数・浮動小数・bool)。集成体の要素はまだ型なし。
+    pub fn typable_elem(elem: Ty) -> bool {
+        elem.is_int() || elem.is_float() || elem == Ty::Bool
+    }
+
+    /// `&str` / スライスの値 (`{ptr, len}` の 16 バイトの構造体。設計_KIR.md 10.10)。`&str` と `&[u8]` は `fat`。
     pub fn fat(&mut self) -> Ty {
-        if let Some(&i) = self.by_name.get("fat") {
+        self.fat_of(Some(Ty::U8))
+    }
+
+    /// 要素 `elem` のスライスの値。スカラーの要素は ptr の欄が型つき (`fat` = u8、他は `fat<要素の型>`)。それ以外 (集成体の要素など。None を含む) は ptr が型なしの `fat<?>`。
+    pub fn fat_of(&mut self, elem: Option<Ty>) -> Ty {
+        let elem = elem.filter(|e| Self::typable_elem(*e));
+        let name = match elem {
+            Some(Ty::U8) => "fat".to_string(),
+            Some(e) => format!("fat<{}>", e.name()),
+            None => "fat<?>".to_string(),
+        };
+        if let Some(&i) = self.by_name.get(&name) {
             return Ty::Agg(i);
         }
-        let fields = vec![
-            Field { name: "ptr".to_string(), ty: Ty::Ptr(0), off: 0 },
-            Field { name: "len".to_string(), ty: Ty::Usize, off: 8 },
-        ];
-        self.push("fat".to_string(), 16, 8, AggKind::Struct(fields))
+        let pty = match elem {
+            Some(e) => self.elems_ptr(e),
+            None => Ty::Ptr(0),
+        };
+        let fields = vec![Field { name: "ptr".to_string(), ty: pty, off: 0 }, Field { name: "len".to_string(), ty: Ty::Usize, off: 8 }];
+        let t = self.push(name, 16, 8, AggKind::Struct(fields));
+        if let (Ty::Agg(i), Some(e)) = (t, elem) {
+            self.fat_elems.insert(i, e);
+        }
+        t
+    }
+
+    /// `t` が `fat` 系 (`&str`・スライスの値) か。
+    pub fn is_fat(&self, t: Ty) -> bool {
+        matches!(t, Ty::Agg(i) if is_fat_name(&self.defs[i as usize].name))
     }
 
     /// 局所に持つ `s.split(sep)` の反復子 `core.str.Split` (sig の欄 `rest` / `sep` / `done` を平らに並べたもの。40 バイト)。
@@ -470,15 +531,30 @@ impl AggTab {
 
     /// `Vec<T>` / `String` のヘッダ `{ptr, len, cap}` (24 バイト)。構造体のフィールドに埋め込む形 (clif の配置と同じ)。名前は `vec`。
     pub fn vec_hdr(&mut self) -> Ty {
-        if let Some(&i) = self.by_name.get("vec") {
+        self.vec_hdr_of(Some(Ty::U8))
+    }
+
+    /// 要素 `elem` の `Vec` のヘッダ。スカラーの要素は ptr の欄が型つき (`vec` = u8 (`String` も)、他は `vec<要素の型>`)。それ以外 (None を含む) は型なしの `vec<?>`。
+    pub fn vec_hdr_of(&mut self, elem: Option<Ty>) -> Ty {
+        let elem = elem.filter(|e| Self::typable_elem(*e));
+        let name = match elem {
+            Some(Ty::U8) => "vec".to_string(),
+            Some(e) => format!("vec<{}>", e.name()),
+            None => "vec<?>".to_string(),
+        };
+        if let Some(&i) = self.by_name.get(&name) {
             return Ty::Agg(i);
         }
+        let pty = match elem {
+            Some(e) => self.elems_ptr(e),
+            None => Ty::Ptr(0),
+        };
         let fields = vec![
-            Field { name: "ptr".to_string(), ty: Ty::Ptr(0), off: 0 },
+            Field { name: "ptr".to_string(), ty: pty, off: 0 },
             Field { name: "len".to_string(), ty: Ty::Usize, off: 8 },
             Field { name: "cap".to_string(), ty: Ty::Usize, off: 16 },
         ];
-        self.push("vec".to_string(), 24, 8, AggKind::Struct(fields))
+        self.push(name, 24, 8, AggKind::Struct(fields))
     }
 
     /// `std.thread.JoinHandle<T, A>` = `{A, usize, *mut T}`。`result` フィールドはオフセット 16。
@@ -526,7 +602,7 @@ impl AggTab {
     /// 要素が所有物 (`Vec<String>`、`Vec<構造体>`) の `Vec` の型。配置は `vec` と同じで、名前 `vec<#要素の型の添字>` で要素の型を持つ
     /// (所有物の解放は型だけを見るので、Vec を解放するとき各要素も解放できる。設計_KIR.md 13.8)。それ以外の要素は `vec`。
     pub fn vec_of(&mut self, elem: Option<Ty>) -> Ty {
-        let Some(Ty::Agg(i)) = elem.filter(|e| self.owns_heap(*e)) else { return self.vec_hdr() };
+        let Some(Ty::Agg(i)) = elem.filter(|e| self.owns_heap(*e)) else { return self.vec_hdr_of(elem) };
         let name = format!("vec<#{}>", i);
         if let Some(&k) = self.by_name.get(&name) {
             return Ty::Agg(k);
@@ -749,8 +825,11 @@ impl AggTab {
         // `Option<&[T; N]>` は `Option<&[T]>` と同じ値 (`fat`) で持つ。長さ N は型検査が両辺を揃えるので、値には要らない。
         // (`lower_ty` の `&[T; N]` は参照 `ref<fat>` で、Option のペイロードには置けないため。)
         if let Src::Ref(_, inner, _) = t {
-            if matches!(&**inner, Src::Array(e, _) if conv(e).is_some()) {
-                return Pay::of(self.fat()).ok_or_else(|| "&[T; N] の fat は Option のペイロードに使えない".to_string());
+            if let Src::Array(e, _) = &**inner {
+                if conv(e).is_some() {
+                    let fat = self.fat_of(conv(e));
+                    return Pay::of(fat).ok_or_else(|| "&[T; N] の fat は Option のペイロードに使えない".to_string());
+                }
             }
         }
         // `&Vec` / `&String` / `&HashMap` は借用のヘッダのアドレス (`ptr`)。
@@ -981,7 +1060,7 @@ impl<'a> Lw<'a> {
 
     /// `&[T; N]` の参照 (`ref<fat>`) `v` が、スライスの値 `fat` の位置に来たら (配列の参照からスライスへの型の調整)、値を読む。
     pub(super) fn deref_fat_to(&mut self, v: VId, want: Ty) -> VId {
-        if want == self.fat_ty() {
+        if self.is_fat(want) {
             if let Ty::Ref(_, Pointee::Agg(fi)) = self.vty(v) {
                 if Ty::Agg(fi) == want {
                     return self.emit(want, Op::Load(v));
@@ -998,7 +1077,7 @@ impl<'a> Lw<'a> {
             return v;
         }
         let Ty::Agg(fi) = self.vty(v) else { return v };
-        if self.agg_def(fi).name != "fat" {
+        if !is_fat_name(&self.agg_def(fi).name) {
             return v;
         }
         let base = self.emit(Ty::Ptr(0), Op::Field { a: v, off: 0 });
@@ -2038,7 +2117,7 @@ end t.main
             assert!(names.contains(&want), "型表に {} がない: {:?}", want, names);
         }
         // `fat` / `vec` は、利用者の型ではなくスライス・`Vec` のヘッダ (他の module の `fn` (`std.json` など) を下ろすときに入る)。`(fat,fat)` は `std.path` の `split_at` の結果。
-        for d in lo.module.aggs.iter().filter(|d| !super::STD_TYPES.contains(&d.name.as_str()) && d.name != "fat" && d.name != "split_it" && d.name != "bref" && !super::is_vec_name(&d.name) && d.name != "(fat,fat)") {
+        for d in lo.module.aggs.iter().filter(|d| !super::STD_TYPES.contains(&d.name.as_str()) && !super::is_fat_name(&d.name) && d.name != "split_it" && d.name != "bref" && !super::is_vec_name(&d.name) && d.name != "(fat,fat)") {
             // 期待値は、削除した clif.rs の `layout` / `enum_layout` が出していた配置 (C と同じ規則) を固定したもの。
             let (size, align, offs, vars): (u32, u32, Vec<u32>, Vec<Vec<u32>>) = match d.name.as_str() {
                 "t.A" => (24, 8, vec![0, 8, 16], vec![]),

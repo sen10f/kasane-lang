@@ -126,6 +126,14 @@ fn field_of(c: &Ctx, k: u32, off: u32, t: Ty, what: &str) -> Result<Ty, String> 
 
 /// 関数 `f` の番地の命令を区域の表で検算する。成功なら型なしの Ptr の命令の数を返す。
 pub fn check(m: &Module, f: &Func) -> Result<usize, String> {
+    match scan(m, f) {
+        (raw, errs) if errs.is_empty() => Ok(raw),
+        (_, errs) => Err(errs[0].1.clone()),
+    }
+}
+
+/// `check` の、最初の誤りで止まらない版: (型なしの Ptr の命令の数, 各誤りの (命令の結果の値, 文面))。下ろしの型づけ (`kir_ptrtype`) が、通らない命令を直すのに使う。
+pub fn scan(m: &Module, f: &Func) -> (usize, Vec<(VId, String)>) {
     let mut tys = HashMap::new();
     let mut defs = HashMap::new();
     for (bi, b) in f.blocks.iter().enumerate() {
@@ -139,6 +147,7 @@ pub fn check(m: &Module, f: &Func) -> Result<usize, String> {
     }
     let c = Ctx { m, tys, defs, dom: Dom::new(f.blocks.len(), &|b| succs(f, b)), f };
     let mut raw = 0usize;
+    let mut errs: Vec<(VId, String)> = vec![];
     for (bi, b) in f.blocks.iter().enumerate().filter(|(bi, _)| c.dom.reachable(*bi)) {
         for (k, i) in b.insts.iter().enumerate() {
             let at = (bi, k + 1);
@@ -183,10 +192,35 @@ pub fn check(m: &Module, f: &Func) -> Result<usize, String> {
                         (Ty::Ptr(0), Ty::Ref(..)) => 1,
                         (Ty::Ptr(0), Ty::Ptr(k)) if k != 0 => {
                             // 区域を作る向き。型なしの番地を型つきにするのは、型なしの Ptr の命令の置ける関数だけ。
+                            // ただし大きさの分かる領域 (static.bytes・frame.bytes) の先頭を要素の列にするのは、その領域から外へ出られない使い方 (下の `Make`) しかできないので数えない。
                             tyv(*a)?;
-                            1
+                            if matches!(c.area(k)?, Area::Elems { .. }) && region_bytes(&c, *a).is_some() {
+                                0
+                            } else {
+                                1
+                            }
                         }
+                        // 区域を忘れる向き (型の流れと同じ。型なしの Ptr の命令にはならない)。
+                        (Ty::Ptr(_), Ty::Ptr(0)) => 0,
                         (Ty::Ptr(j), Ty::Ptr(k)) if j != k => return Err("型つきの ptr どうしの bitcast は使えない (忘れる向きは型の流れ、作る向きは型なしの ptr から)".into()),
+                        _ => 0,
+                    },
+                    Op::Make { variant: None, fields } => slice_pair(&c, i.ty, fields)?,
+                    // 組の欄 (ptr・長さ・cap) の 1 つだけを取り替えると、組が食い違う。証拠の形が無いので数える。
+                    Op::SetField { off, .. } if slice_shape(&c, i.ty).is_some_and(|fs| fs.iter().any(|f| f.off == *off)) => 1,
+                    // 局所の領域を型つきの番地にする (Vec・String の見出しなど): 区域の配置がフレームの大きさに収まること。
+                    Op::FrameBytes { size } => match i.ty {
+                        Ty::Ptr(k) if k != 0 => {
+                            let need = match c.area(k)? {
+                                Area::Rec { size: rs, .. } => *rs,
+                                Area::One(t) => size_of(&c.m.aggs, *t),
+                                Area::Elems { .. } => return Err("frame.bytes は要素の列にできない (長さが分からない)".into()),
+                            };
+                            if need > *size {
+                                return Err(format!("frame.bytes {} が区域 {} の大きさ {} に足りない", size, k, need));
+                            }
+                            0
+                        }
                         _ => 0,
                     },
                     _ => 0,
@@ -194,11 +228,61 @@ pub fn check(m: &Module, f: &Func) -> Result<usize, String> {
             })();
             match r {
                 Ok(n) => raw += n,
-                Err(e) => return Err(format!("{}: %{}: {}", f.key, i.dst, e)),
+                Err(e) => errs.push((i.dst, format!("{}: %{}: {}", f.key, i.dst, e))),
             }
         }
     }
-    Ok(raw)
+    (raw, errs)
+}
+
+/// 値 `v` が、大きさの分かる領域 (static.bytes・frame.bytes。直接かその先頭を要素の列へ読み替えたもの) の先頭なら、その領域のバイト数。
+fn region_bytes(c: &Ctx, v: VId) -> Option<u64> {
+    let direct = |v: VId| match &c.defs.get(&v)?.2.op {
+        Op::StaticBytes(b) => Some(b.len() as u64),
+        Op::FrameBytes { size } => Some(*size as u64),
+        // null (要素が 0 個の空の列)。
+        Op::Const(0) => Some(0),
+        _ => None,
+    };
+    match &c.defs.get(&v)?.2.op {
+        Op::Bitcast { a, .. } => direct(*a),
+        _ => direct(v),
+    }
+}
+
+/// 型 `t` が「要素の列の ptr と長さ」の組の形 (構造体で、+0 が型つきの要素の列の ptr、次が `len_off` の usize) なら、その欄。
+fn slice_shape<'a>(c: &Ctx<'a>, t: Ty) -> Option<&'a [Field]> {
+    let Ty::Agg(ai) = t else { return None };
+    let AggKind::Struct(fs) = &c.m.aggs.get(ai as usize)?.kind else { return None };
+    let (f0, f1) = (fs.first()?, fs.get(1)?);
+    let Ty::Ptr(k) = f0.ty else { return None };
+    let Some(Area::Elems { len_off, .. }) = c.m.areas.get((k as usize).wrapping_sub(1)) else { return None };
+    (k != 0 && f0.off == 0 && f1.ty == Ty::Usize && f1.off == *len_off).then_some(&fs[..])
+}
+
+/// `make` が「要素の列の ptr と長さ」の組 (`fat` の形: +0 が型つきの要素の列の ptr、+len_off が usize) を作るとき、組が食い違わない証拠があるか。
+/// 証拠の形: (1) 大きさの分かる領域の先頭と、それに収まる定数の長さ、(2) 同じ入れ物の ptr の欄と長さの欄を読んだもの (複写)。
+/// 無ければ型なしの Ptr の命令 1 つと数える (組の食い違いは、後の `ptr.add` の範囲の検算の前提を壊す)。
+fn slice_pair(c: &Ctx, t: Ty, fields: &[VId]) -> Result<usize, String> {
+    let Some(fs) = slice_shape(c, t) else { return Ok(0) };
+    let Ty::Ptr(k) = fs[0].ty else { return Ok(0) };
+    let Area::Elems { elem, .. } = *c.area(k)? else { return Ok(0) };
+    if fields.len() != fs.len() {
+        return Ok(0);
+    }
+    let p = fields[0];
+    let sz = size_of(&c.m.aggs, elem) as i128;
+    // 組の残りの欄 (len と、あれば cap の usize) が、すべて領域に収まる定数か、同じ入れ物の同じ位置の欄の読みか。
+    let fits = |n: u64| fs.iter().zip(fields).skip(1).all(|(f, v)| f.ty == Ty::Usize && c.const_of(*v).is_some_and(|l| l >= 0 && l.saturating_mul(sz) <= n as i128));
+    if region_bytes(c, p).is_some_and(fits) {
+        return Ok(0);
+    }
+    if let Some(Op::Field { a: x, off: 0 }) = c.defs.get(&p).map(|d| &d.2.op) {
+        if fs.iter().zip(fields).skip(1).all(|(f, v)| f.ty == Ty::Usize && matches!(c.defs.get(v).map(|d| &d.2.op), Some(Op::Field { a: y, off }) if y == x && *off == f.off)) {
+            return Ok(0);
+        }
+    }
+    Ok(1)
 }
 
 fn one_of(c: &Ctx, k: u32, t: Ty, what: &str) -> Result<usize, String> {
@@ -335,6 +419,27 @@ mod tests {
         assert!(verify_module(&parse_module(&text("ptr")).unwrap()).is_empty());
         let e = verify_module(&parse_module(&text("ptr#1")).unwrap());
         assert!(e.iter().any(|x| x.1.contains("型つきの ptr")), "{:?}", e);
+    }
+
+    // fat = {ptr#1 (u8 の列), usize}。
+    const FAT: &str = "agg#0 struct fat size=16 align=8 {ptr:ptr#1@0 len:usize@8}\narea#1 elems u8 8\narea#2 one u8\n";
+
+    #[test]
+    fn slice_pair_needs_evidence() {
+        // 文字列リテラル: static.bytes の先頭を要素の列にして、収まる定数の長さと組む。型なしの Ptr の命令には数えない。
+        let lit = |n: u32| format!("  b0():\n    %0: ptr = static.bytes 68656c6c6f\n    %1: ptr#1 = bitcast.ptr#1.ptr %0\n    %2: usize = const.usize {}\n    %3: agg#0 = make(%1, %2)\n    %4: unit = const.unit ()\n    ret %4\n", n);
+        let m = module(FAT, &lit(5));
+        assert_eq!(check(&m, &m.funcs[0]), Ok(0));
+        // 領域より長い組は証拠にならない (数える)。
+        let m = module(FAT, &lit(6));
+        assert_eq!(check(&m, &m.funcs[0]), Ok(1));
+        // 型なしの領域 (大きさの分からない ptr) を要素の列にするのは数える (組も数える)。
+        let m = module(FAT, "  b0(%0: ptr, %1: usize):\n    %2: ptr#1 = bitcast.ptr#1.ptr %0\n    %3: agg#0 = make(%2, %1)\n    %4: unit = const.unit ()\n    ret %4\n");
+        assert_eq!(check(&m, &m.funcs[0]), Ok(2));
+        // 同じ fat の ptr の欄と長さの欄を読み直した組 (複写) は数えない。別の長さとの組は数える。
+        let copy = "  b0(%0: agg#0, %5: usize):\n    %1: ptr#1 = field %0, +0\n    %2: usize = field %0, +8\n    %3: agg#0 = make(%1, %2)\n    %4: agg#0 = make(%1, %5)\n    %6: unit = const.unit ()\n    ret %6\n";
+        let m = module(FAT, copy);
+        assert_eq!(check(&m, &m.funcs[0]), Ok(1));
     }
 
     #[test]
