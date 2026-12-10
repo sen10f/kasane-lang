@@ -942,7 +942,7 @@ impl<'a> Lw<'a> {
         let Ty::Opt(p) = res else {
             return self.err(line, "slice の next の結果が Option ではない");
         };
-        let fat = self.fat_ty();
+        let fat = self.slots[s].1;
         let cur = self.read_slot(s);
         let ptr = self.emit(Ty::Ptr(0), Op::Field { a: cur, off: 0 });
         let len = self.emit(Ty::Usize, Op::Field { a: cur, off: 8 });

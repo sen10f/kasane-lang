@@ -1062,6 +1062,9 @@ impl<'a> Lw<'a> {
             } else {
                 v
             };
+            // 型なしの `ptr` を型つきの戻り値 (`&Vec<T>` の見出しの区域 `ptr#H` など) で返す: `kir_ptrtype::legalize` の `flow` と同じ
+            // 型なし → 型つきの bitcast をここで置く (型なしの Ptr の命令として検算器が数える)。
+            let v = if self.vty(v) == Ty::Ptr(0) && matches!(ret, Ty::Ptr(k) if k != 0) { self.emit(ret, Op::Bitcast { src: Ty::Ptr(0), a: v }) } else { v };
             if self.vty(v) != ret {
                 return Err(format!("本体の値の型が戻り値の型と合わない ({} / {})", self.name_ty_dbg(self.vty(v)), self.name_ty_dbg(ret)));
             }
