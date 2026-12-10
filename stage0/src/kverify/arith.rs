@@ -816,6 +816,20 @@ mod tests {
         assert!(rerrs(&range_module("", "", guard)).is_empty(), "{:?}", rerrs(&range_module("", "", guard)));
     }
 
+    /// 範囲型の欄を読んだ値への `x + k` / `x - k` は区間の上端・下端から溢れないと言えるときだけ通る (前段の `x.get() + k` の裏づけ)。範囲を落とした KIR は拒む。
+    #[test]
+    fn range_field_bounds_add_and_sub_of_a_literal() {
+        let f = |op: &str, k: u32| format!("    %2: u8 = const.u8 7\n    %3: agg#0 = make(%2)\n    %4: u8 = field %3, +0\n    %5: u8 = const.u8 {k}\n    %6: u8 = {op}.u8.trap %4, %5\n    ret %6\n");
+        // 区間 1..=100: +155 は 255 に収まり、+156 は溢れる。-1 は 0 に収まり、-2 は下回る。
+        assert!(rerrs(&range_module(RNG, "", &f("add", 155))).is_empty(), "{:?}", rerrs(&range_module(RNG, "", &f("add", 155))));
+        assert_eq!(rerrs(&range_module(RNG, "", &f("add", 156))).len(), 1);
+        assert!(rerrs(&range_module(RNG, "", &f("sub", 1))).is_empty());
+        assert_eq!(rerrs(&range_module(RNG, "", &f("sub", 2))).len(), 1);
+        // 範囲を落とした KIR・区間が広い型では証拠が無い。
+        assert_eq!(rerrs(&range_module("", "", &f("add", 155))).len(), 1);
+        assert_eq!(rerrs(&range_module(" range=0:200", "", &f("add", 155))).len(), 1);
+    }
+
     /// 範囲型の欄の番地 (`fieldaddr`) は `load` と区間内の `store` にだけ使える。関数へ渡す・区間外を書く・`setfield` で区間外を書くのは拒む。
     #[test]
     fn range_field_address_may_only_be_loaded_or_stored_inside_the_interval() {
