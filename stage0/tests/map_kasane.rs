@@ -50,7 +50,7 @@ fn scratch_source() -> String {
     let ksn = drop_from(&ksn, "fn alloc.collections.HashSet.contains[", "end alloc.collections.HashSetIter.next");
     let ksn = drop_from(&ksn, "fn alloc.collections.HashMap.iter[", "end alloc.collections.HashMap.iter");
     let ksn = drop_from(&ksn, "impl['a, K, V] core.iter.Iterator<(&'a K, &'a V)", "end alloc.collections.HashMapIter.next");
-    let main = drop_from(MAIN, "    // 反復は挿入順", "    core.check.eq(j, keys.len())\n");
+    let main = drop_from(MAIN, "    // 反復は挿入順", "    core.check.eq(j.get(), keys.len())\n");
     format!("{}\n\n{}\n\n{}", types, ksn, main).replace("alloc.collections.", "scr.")
 }
 

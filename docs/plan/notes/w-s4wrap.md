@@ -78,3 +78,23 @@ English: "Plain integers have no wrapping or saturating arithmetic. Wrap the val
 - 参照解 fnv1a・djb2・lcg32 を同じ形にそろえた (adler32・volume は Wrapping なしか式 1 つで変更なし)。.ksnr は変数ごとの形で既にそろっているので触っていない。
 - 試験: wrapping_types に 2 本 (fmt の括り出し・E4004 の案内)。確かめ: wrapping_types 8/8、check_diag の e4004、doc_examples 0 失敗、verify_reference 5/5。check_diag の native 系の失敗は上の「残り」の既知 (test_support の wrapping_*) で、この直しとは無関係。
 - tests/oneway_ledger.json の while_counter は 347 → 345 に減った (参照解を for にしたため)。台帳は未更新 (--update は取り込み側で)。
+
+## dev (75f59356) の取り込みと仕上げ (取り込み担当)
+
+- 取り込み: `git merge dev` の衝突 19 本 (K10_ok・examples の shape/json/tour・net.ksn(.ksnr)・linear_ok/threads/unsound/user_drop の入力・depth_explicit・if_let・kir_inline_depth・suspend_native・threads の試験) は、dev 側 (名前付きの欄名・spawn が JoinHandle) を採り、dev で新しく書かれた `wrapping_*` を `core.num.Wrapping.new(..)` の式に直した (suspend_native の total は変数ごと Wrapping)。dev で新しく入った spawn_join (適合試験 T2)・debug.rs・threads.rs などの `wrapping_*` も同様。stdcache の MAGIC (`KSNSTD06`) は Def の形が変わっていないので据え置き (dev も同じ値)。
+- 残りの直し: `stage0/test_support/src/lib.rs` の ksn 断片の `wrapping_*` 108 か所を `tools/fuzz/wrapconv.py` の変換で直した (check_diag のネイティブ系の失敗の原因)。net.ksn の 100 字超の行を let に出した。E2091 の explain が「`ksn fix` が素の側を包む」と書いていたが直しは実装していないので文を外した (check_all の guidance 検査)。lint_fail/order_capture は dev の違反の形 (`capture [move b, move a]`) に戻した。`ksn fix` が直す while の数え上げ (examples/threads・bench の adler32・lcg32・repeat_str・selfhost/lower・ui/kasane・golden・smoke) を for に当てた。.ksnr は ksnr_roundtrip --write で作り直し、--strict は古い .ksnr 0 本。
+- 検証の注意 (重要): CARGO_TARGET_DIR=slot4 の dev-fast は他の枝の作業と共有で、cargo の単位が作業ツリーの絶対パスに依らないため、他の枝の cargo が `dev-fast/ksn` を別の枝の実行体で上書きする。dev-fast のままの full 層はこれで大量に (wrapping_types まで) 失敗したので結果として使えない。par_test.py の choices に一時的に `s4w` を足し、`CARGO_PROFILE_S4W_INHERITS=dev-fast`・`--profile s4w` で slot4 内の別の出力 (slot4/s4w/) に隔離して回した (par_test.py の変更はコミットしない)。python の道具は、ビルド直後に実行体を写した物 (KSN / KSN_BENCH_EXE) で流した。
+- 道具の結果: check_all.py 全通過 (初回は net.ksn の長い行・E2091 の fix 主張・order_capture の 3 件、修正済み)。doc_examples.py 0 失敗。oneway_ledger --update: opt_unwrap 91 → 88 (dev の spawn が JoinHandle になり match が減った)、while_counter は 347 のまま変化なし (while_counter の台帳の理由: 数え上げの `while` は for に当てた分と dev の新規分が相殺)。fmt_fix_diff: ksn fix が当たる 8 パッケージ (上の while→for) を直した。ほかの差は既知。verify_reference: 31 本中 bad 2 = ffi_tags (lock の E9048。lock は触らない) と net_loopback (参照解が listen/connect できず 0 を返す。この実行環境でソケットが使えないためと見る。dev でも同じはず)。
+- bench 数字 (LLM 測り直し、既定にする): e1-wrap-base 11/20・pass@4 20/20、e1-wrap-after 6/20・19/20、改善後 e1-wrap-after2 12/20・20/20。1 回目の符号は E4004 5・E1101・E0055・E1020 各 1、書き方は Wrapping 15・Saturating 2・素の wrapping_* 0。
+
+### 取り込み後の全層 (--tier full、s4w 隔離) の結果と残り (取り込み担当)
+
+初回: 2255 passed / 151 failed (50 バイナリ)。その後の直し: alloc.string.String.push_u64 が dev の `+ 48` を取り込みで落としていたのを Wrapping の式で戻した (数字が制御文字で出る失敗の原因)。fmt_hoist の hoist_wrap は閉包を含む行を括り出さない (fmt_fix の暴走の止め)。試験の入力は Wrapping の型混在・長い行・USER_ITER_SRC の分割位置・KIR 型表の Wrapping/Saturating の期待値・ksnr の `a << 3` 試験を直した。
+
+残り (直し後の全層の再実行は未了):
+- E2088/E2089 (名前なしの複数ペイロード列挙子): kir_lower3・kir_native ほか。w/slowenum の担当。触っていない。
+- E9048 (kasane.lock の前提違い): cache_incremental ほか。kasane.lock は書き換えない方針で据え置き。ui_parity も同様。
+- 環境依存: net_*・http_tls・wasm・windows・aarch64 系 (ソケット・クロス道具。dev でも落ちる見込み。未確認)。
+- contract の provable_obligations_pass_and_run_on_vm_and_native: t.looped の `t.at(i, n)` が E4043。入力は dev と同一なので、枝側の検査器の変更で loop 内の pre の証明が通らなくなった疑い。未調査。
+- rephrase 台帳: 新規 16 件・塞いだ 10 件 (Wrapping で E0055 の長い行、spawn の E3003 から E4001)。REPHRASE_UPDATE は未実施。
+- tests/fmt_fix_diff_known.json: 3 件がもう差分ではなくなった。未更新。

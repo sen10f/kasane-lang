@@ -904,7 +904,7 @@ fn kir_review_user_iterator_advance_crosses_outer_joins() {
     // (前は `scan_mut` が `For` を見ず、外側の合流が古い `it` を使い続けた)。
     let fns = format!(
         "{}\nfn t.outer(rounds: u32) -> u32 uses [] panics may\n    let mut it = t.Upto {{ cur: 0u32, stop: 100u32 }}\n    let mut acc = 0u32\n    let mut r = 0u32\n    while r < rounds {{\n        for x in it {{\n            acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(x)).get()\n            if x % 4u32 == 3u32 {{\n                break\n            }}\n        }}\n        r = (core.num.Wrapping.new(r) + core.num.Wrapping.new(1u32)).get()\n    }}\n    acc\nend t.outer\n\nfn t.cond(c: bool) -> u32 uses [] panics never\n    let mut it = t.Upto {{ cur: 0u32, stop: 6u32 }}\n    let mut acc = 0u32\n    if c {{\n        for x in it {{\n            if x == 2u32 {{\n                break\n            }}\n            acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(x)).get()\n        }}\n    }}\n    for y in it {{\n        let w17 = (core.num.Wrapping.new(y) * core.num.Wrapping.new(10u32)).get()\n        let w22 = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(w17)).get()\n        acc = w22\n    }}\n    acc\nend t.cond\n\nfn t.sel(k: u32) -> u32 uses [] panics never\n    let mut it = t.Upto {{ cur: 0u32, stop: 6u32 }}\n    let mut acc = 0u32\n    match k {{\n        0u32 => {{\n            for x in it {{\n                if x == 1u32 {{\n                    break\n                }}\n                acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(1u32)).get()\n            }}\n        }}\n        _ => {{\n            ()\n        }}\n    }}\n    for y in it {{\n        acc = (core.num.Wrapping.new(acc) + core.num.Wrapping.new(y)).get()\n    }}\n    acc\nend t.sel\n",
-        USER_ITER_SRC.split("fn t.sum(").next().unwrap()
+        USER_ITER_SRC.split("fn t.main(").next().unwrap()
     );
     kir_review_cases("uiter_outer", &fns, "t.outer", &[(&["2"], "t.outer(2u32)", "28u32", "28"), (&["3"], "t.outer(3u32)", "66u32", "66")]);
     kir_review_cases("uiter_cond", &fns, "t.cond", &[(&["true"], "t.cond(true)", "121u32", "121"), (&["false"], "t.cond(false)", "150u32", "150")]);
@@ -1754,7 +1754,7 @@ fn t.dyn_vec_r(n: u32) -> Result<u32, alloc.alloc.AllocError> uses [alloc] panic
     let mut total = core.num.Wrapping.new(0u32)
     let mut j = core.num.Wrapping.new(0usize)
     while j.get() < v.len() {
-        total = total + core.num.Wrapping.new(v[j].h.area())
+        total = total + core.num.Wrapping.new(v[j.get()].h.area())
         j = j + core.num.Wrapping.new(1usize)
     }
     Ok(total.get())

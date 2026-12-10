@@ -594,7 +594,8 @@ fn t.P.bump(self: &mut t.P) -> i32 uses [] panics never pub
 end t.P.bump
 
 fn t.P.dot(self: &t.P, o: &t.P) -> i32 uses [] panics never pub
-    (core.num.Wrapping.new(self.x) * core.num.Wrapping.new(o.x) + core.num.Wrapping.new(self.y) * core.num.Wrapping.new(o.y)).get()
+    let xs = core.num.Wrapping.new(self.x) * core.num.Wrapping.new(o.x)
+    (xs + core.num.Wrapping.new(self.y) * core.num.Wrapping.new(o.y)).get()
 end t.P.dot
 
 fn t.P.never_called(self: &t.P) -> i32 uses [] panics never pub

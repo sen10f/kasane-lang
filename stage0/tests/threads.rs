@@ -224,7 +224,8 @@ fn t.reversed() -> u64 uses [alloc, state, thread] panics may
     let z = c.join()
     let y = b.join()
     let x = a.join()
-    (core.num.Wrapping.new(x) * core.num.Wrapping.new(10000u64) + core.num.Wrapping.new(y) * core.num.Wrapping.new(100u64) + core.num.Wrapping.new(z)).get()
+    let hi = core.num.Wrapping.new(x) * core.num.Wrapping.new(10000u64)
+    (hi + core.num.Wrapping.new(y) * core.num.Wrapping.new(100u64) + core.num.Wrapping.new(z)).get()
 end t.reversed
 
 fn t.say(n: u32) -> u32 uses [io.console.out] panics never

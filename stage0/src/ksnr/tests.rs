@@ -89,7 +89,7 @@ fn casts_are_typed_by_text_only() {
 
 #[test]
 fn semantic_choices_are_stopped_with_position() {
-    let d = err("fn f(a: u32) -> u32 {\n    a << 3\n}");
+    let d = err("fn f(mut a: u32) -> u32 {\n    a <<= 3;\n    a\n}");
     assert_eq!((d[0].code, d[0].line, d[0].col), ("E0072", 2, 5));
     let d = err("fn f() { println!(\"x\"); }");
     assert_eq!(d[0].code, "E0072");

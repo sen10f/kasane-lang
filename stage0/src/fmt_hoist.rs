@@ -216,7 +216,9 @@ fn hoist_line(line: &str, used: &HashSet<String>) -> Option<Vec<String>> {
 fn hoist_wrap(line: &str, used: &HashSet<String>) -> Option<Vec<String>> {
     let indent = line.len() - line.trim_start().len();
     let t = &line[indent..];
-    if t.starts_with("//") || t.contains('"') || t.contains("=>") || t.contains('{') || HEADER_KW.contains(&t.split(' ').next().unwrap_or("")) {
+    // 閉包の引数 (`|v|`) を括り出すと名前が外へ漏れるので、閉包を含む行は括り出さない。
+    let closure = t.contains("(|") || t.contains(", |") || t.contains("= |") || t.contains("||");
+    if closure || t.starts_with("//") || t.contains('"') || t.contains("=>") || t.contains('{') || HEADER_KW.contains(&t.split(' ').next().unwrap_or("")) {
         return None;
     }
     let (head, rhs) = split_head(t)?;
