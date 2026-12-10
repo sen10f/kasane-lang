@@ -48,6 +48,8 @@ fn scratch_source() -> String {
     let ksn = drop_from(&ksn, "impl['a, K, V] core.iter.Iterator<(&'a K, &'a V), [], never> for alloc.collections.BtreeMapIter", "end alloc.collections.BtreeMapIter.next");
     // `HashSet` (`HashMap` の上の薄い包み) はこの試験の対象外なので、本体ごと写さない。
     let ksn = drop_from(&ksn, "fn alloc.collections.HashSet.contains[", "end alloc.collections.HashSetIter.next");
+    // `VecDeque` (`Vec` の薄い包み) も対象外。
+    let ksn = drop_from(&ksn, "fn alloc.collections.VecDeque.is_empty[", "end alloc.collections.VecDeque.push_front");
     let ksn = drop_from(&ksn, "fn alloc.collections.HashMap.iter[", "end alloc.collections.HashMap.iter");
     let ksn = drop_from(&ksn, "impl['a, K, V] core.iter.Iterator<(&'a K, &'a V)", "end alloc.collections.HashMapIter.next");
     let main = drop_from(MAIN, "    // 反復は挿入順", "    core.check.eq(j.get(), keys.len())\n");
