@@ -484,3 +484,7 @@ ui_parity (lock 待ち。直さない) は各行に 1 試験・1 バイナリ含
 ### 判断
 
 DENY_UNTYPED_IN_USER は false のまま (24 試験 / 16 バイナリが残り、0 に届かない。残りの形は上の表。緩めて入れていない)。
+
+### 検証 (その 10)
+
+cargo check 3 通り・`-p ksn-verify` 単体 109・`tests/kverify_lines.py` (8659 行)・`spec/tools/check_all.py` は通った。engine_compare (全群。ref は test-hooks ビルド) は不一致 0。最終状態 (DENY=false) の fast は 1610 通り、ui_parity 1 件だけ失敗 (lock 待ち。直さない)。
