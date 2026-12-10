@@ -89,8 +89,8 @@ fn casts_are_typed_by_text_only() {
 
 #[test]
 fn semantic_choices_are_stopped_with_position() {
-    let d = err("fn f(mut a: u32) -> u32 {\n    a <<= 3;\n    a\n}");
-    assert_eq!((d[0].code, d[0].line, d[0].col), ("E0072", 2, 5));
+    let d = err("fn f(a: u32) -> u32 {\n    let mut b = a;\n    b <<= 3;\n    b\n}");
+    assert_eq!((d[0].code, d[0].line, d[0].col), ("E0072", 3, 5));
     let d = err("fn f() { println!(\"x\"); }");
     assert_eq!(d[0].code, "E0072");
     assert_eq!(d[0].fix.as_deref(), Some("std::io::print_line(..)?"));

@@ -261,8 +261,8 @@ fn t.moved(k: u32) -> u32 uses [alloc, state, thread] panics may
     let mut n = k
     let h = std.thread.spawn(
         std.alloc.SYSTEM,
-        fn() -> u64 capture [] {
-            10u64
+        fn() -> u32 capture [move n] {
+            (core.num.Wrapping.new(n) * core.num.Wrapping.new(2u32)).get()
         },
     )
     n = 100u32

@@ -63,7 +63,7 @@ end t.main
 #[test]
 fn a_positional_variant_with_two_payloads_is_e2088_and_its_uses_are_e2089() {
     let src = format!(
-        "enum t.Shape derive [Debug] pub\n    Circle(i32)\n    Rect(i32, i32)\nend t.Shape\n\nfn t.f(s: &t.Shape) -> i32 uses [] panics never\n    match s {{\n        t.Shape.Circle(r) => *r\n        t.Shape.Rect(w, h) => (core.num.Wrapping.new(w) * core.num.Wrapping.new(*h)).get()\n    }}\nend t.f\n\nfn t.g() -> t.Shape uses [] panics never\n    t.Shape.Rect(1i32, 2i32)\nend t.g\n{}",
+        "enum t.Shape derive [Debug] pub\n    Circle(i32)\n    Rect(i32, i32)\nend t.Shape\n\nfn t.f(s: &t.Shape) -> i32 uses [] panics never\n    match s {{\n        t.Shape.Circle(r) => *r\n        t.Shape.Rect(w, h) => (core.num.Wrapping.new(*w) * core.num.Wrapping.new(*h)).get()\n    }}\nend t.f\n\nfn t.g() -> t.Shape uses [] panics never\n    t.Shape.Rect(1i32, 2i32)\nend t.g\n{}",
         MAIN
     );
     let cs = code_of("enum_named_e2088", &src);
@@ -74,7 +74,7 @@ fn a_positional_variant_with_two_payloads_is_e2088_and_its_uses_are_e2089() {
 #[test]
 fn ksn_fix_names_the_fields_from_their_types_and_rewrites_every_use() {
     let src = format!(
-        "enum t.Shape derive [Debug] pub\n    Circle(i32)\n    Rect(i32, i32)\n    Tagged(std.string.String, t.Id, t.Id)\nend t.Shape\n\ntype t.Id = u32 pub\n\nfn t.f(s: &t.Shape) -> i32 uses [] panics never\n    match s {{\n        t.Shape.Circle(r) => *r\n        t.Shape.Rect(w, h) => (core.num.Wrapping.new(w) * core.num.Wrapping.new(*h)).get()\n        t.Shape.Tagged(_, _, _) => 0i32\n    }}\nend t.f\n\nfn t.g() -> t.Shape uses [] panics never\n    t.Shape.Rect(1i32, 2i32)\nend t.g\n{}",
+        "enum t.Shape derive [Debug] pub\n    Circle(i32)\n    Rect(i32, i32)\n    Tagged(std.string.String, t.Id, t.Id)\nend t.Shape\n\ntype t.Id = u32 pub\n\nfn t.f(s: &t.Shape) -> i32 uses [] panics never\n    match s {{\n        t.Shape.Circle(r) => *r\n        t.Shape.Rect(w, h) => (core.num.Wrapping.new(*w) * core.num.Wrapping.new(*h)).get()\n        t.Shape.Tagged(_, _, _) => 0i32\n    }}\nend t.f\n\nfn t.g() -> t.Shape uses [] panics never\n    t.Shape.Rect(1i32, 2i32)\nend t.g\n{}",
         MAIN
     );
     let t = Tmp::new_raw("enum_named_fix", &src);

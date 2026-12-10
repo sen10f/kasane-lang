@@ -682,10 +682,7 @@ fn fixes_w(weaken: bool, code: &str, msg: &str, file: &str, line: usize, col: us
             let Some(text) = get(line) else { return vec![] };
             let re = Regex::new(r" stack [0-9][0-9_]*").unwrap();
             let Some(m) = re.find(text) else { return vec![] };
-            let mut end_byte = m.end();
-            if end_byte < text.len() && text.as_bytes()[end_byte] == b' ' {
-                end_byte += 1;
-            }
+            let end_byte = m.end();
             let b0 = char_idx(text, m.start());
             let b1 = char_idx(text, end_byte);
             if b1 <= b0 {

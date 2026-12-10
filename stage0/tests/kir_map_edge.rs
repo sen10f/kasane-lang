@@ -256,7 +256,7 @@ fn random_churn_in_a_dense_table_matches_a_model() {
             count = count + core.num.Wrapping.new(1usize)
         }
     }
-    core.check.eq(live.get(), count)
+    core.check.eq(live.get(), count.get())
     core.check.eq(m.len(), count.get())
     core.mem.drop(std.io.print_line("churn ok"))
     Ok(())

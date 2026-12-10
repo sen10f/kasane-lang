@@ -787,19 +787,19 @@ fn hover_definition_method_calls_resolve_by_receiver_type() {
     c.initialize(&t.0);
     c.open(&uri, METHODS);
     // 同じ名前の 2 つのメソッド: `s.area()` は `Sq` の、`c.area()` は `Ci` の定義 (行 35 = 0 始まり 34)。
-    let md = hover_md(&mut c, &uri, 34, 7);
+    let md = hover_md(&mut c, &uri, 34, 37);
     assert!(md.contains("fn t.Sq.area(self: &t.Sq) -> u32"), "{}", md);
-    let d = c.call("textDocument/definition", at(&uri, 34, 7));
+    let d = c.call("textDocument/definition", at(&uri, 34, 37));
     assert_eq!(d[0]["range"]["start"], json!({"line": 18, "character": 3}), "{}", d);
-    let md = hover_md(&mut c, &uri, 34, 29);
+    let md = hover_md(&mut c, &uri, 34, 71);
     assert!(md.contains("fn t.Ci.area(self: &t.Ci) -> u32"), "{}", md);
-    let d = c.call("textDocument/definition", at(&uri, 34, 29));
+    let d = c.call("textDocument/definition", at(&uri, 34, 71));
     assert_eq!(d[0]["range"]["start"], json!({"line": 13, "character": 3}), "{}", d);
     // 閉包の中の `q.area()` (`q: &t.Sq`)。
     let md = hover_md(&mut c, &uri, 32, 11);
     assert!(md.contains("fn t.Sq.area"), "{}", md);
     // 総称の受け手 (境界 `T: t.Area`) の `v.area()`: 境界が宣言するメソッド (トレイトの宣言)。
-    let md = hover_md(&mut c, &uri, 38, 6);
+    let md = hover_md(&mut c, &uri, 40, 6);
     assert!(md.contains("fn area(self: &Self) -> u32"), "{}", md);
     // 標準のメソッド `v.push` (`alloc.vec.Vec` の定義)。
     let md = hover_md(&mut c, &uri, 30, 21);
@@ -821,9 +821,9 @@ fn method_call_hover_through_ksnh_sibling_keeps_doc_and_lines() {
     // `.ksn` を開く: `s.area()` は ksn の 35 行目 (0 始まり 34)。ksnh では 1 行多い。
     let uri = t.uri("src/t.ksn");
     c.open(&uri, &ksn);
-    let md = hover_md(&mut c, &uri, 34, 7);
+    let md = hover_md(&mut c, &uri, 34, 37);
     assert!(md.contains("fn t.Sq.area(self: &t.Sq) -> u32") && md.contains("正方形の面積。"), "{}", md);
-    let d = c.call("textDocument/definition", at(&uri, 34, 7));
+    let d = c.call("textDocument/definition", at(&uri, 34, 37));
     assert!(d[0]["uri"].as_str().unwrap().ends_with("src/t.ksn"), "{}", d);
     assert_eq!(d[0]["range"]["start"], json!({"line": 18, "character": 3}), "{}", d);
     c.shutdown();
@@ -832,9 +832,9 @@ fn method_call_hover_through_ksnh_sibling_keeps_doc_and_lines() {
     c.initialize(&t.0);
     let uri = t.uri("src/t.ksnh");
     c.open(&uri, &src);
-    let md = hover_md(&mut c, &uri, 35, 7);
+    let md = hover_md(&mut c, &uri, 35, 37);
     assert!(md.contains("fn t.Sq.area(self: &t.Sq) -> u32") && md.contains("正方形の面積。"), "{}", md);
-    let d = c.call("textDocument/definition", at(&uri, 35, 7));
+    let d = c.call("textDocument/definition", at(&uri, 35, 37));
     assert!(d[0]["uri"].as_str().unwrap().ends_with("src/t.ksnh"), "{}", d);
     assert_eq!(d[0]["range"]["start"], json!({"line": 19, "character": 3}), "{}", d);
     c.shutdown();

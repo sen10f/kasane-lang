@@ -219,6 +219,7 @@ fn t.looped(n: u32) -> u32 uses [] panics never pub
         s = t.at(i, n)
         i = i + 1u32
     }
+    core.mem.drop(i)
     s
 end t.looped
 

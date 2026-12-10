@@ -415,5 +415,7 @@ fn annotated_lets_and_returned_tuples_widen_fn_values_in_the_kir() {
     assert!(o.status.success() && text(&o.stdout).contains("= bitcast.fn#"), "{}{}", text(&o.stdout), text(&o.stderr));
     let o = run(&["kir", "t.pair"], &t.0);
     let s = text(&o.stdout);
-    assert!(o.status.success() && s.contains("= bitcast.fn#") && s.matches("= make(").count() == 2, "{}{}", s, text(&o.stderr));
+    // 依存の関数 (Wrapping.new など) の `make` は数えない: `t.pair` 自身の本体だけ見る
+    let body = s.split("fn t.pair ").nth(1).and_then(|r| r.split("end t.pair").next()).unwrap_or("");
+    assert!(o.status.success() && body.contains("= bitcast.fn#") && body.matches("= make(").count() == 2, "{}{}", s, text(&o.stderr));
 }

@@ -94,15 +94,12 @@ fn t.opt(lg: *mut u64, id: u64) -> Option<t.D> uses [] panics never
 end t.opt
 
 fn t.s_field_let(lg: *mut u64) -> () uses [] panics never
-    let v95 = core.num.Wrapping.new(t.mk(lg, 1u64).id)
-    let a = (v95 + core.num.Wrapping.new(t.mark(lg, 9u64))).get()
+    let a = t.sum(t.mk(lg, 1u64).id, t.mark(lg, 9u64))
     core.mem.drop(a)
 end t.s_field_let
 
 fn t.s_field_stmt(lg: *mut u64) -> () uses [] panics never
-    let v100 = core.num.Wrapping.new(t.mk(lg, 1u64).id)
-    let w100 = (v100 + core.num.Wrapping.new(t.mark(lg, 9u64))).get()
-    core.mem.drop(w100)
+    core.mem.drop(t.sum(t.mk(lg, 1u64).id, t.mark(lg, 9u64)))
 end t.s_field_stmt
 
 fn t.s_if_let_else(lg: *mut u64) -> () uses [] panics never
@@ -121,6 +118,15 @@ fn t.s_if_let_then(lg: *mut u64) -> () uses [] panics never
     }
 end t.s_if_let_then
 
+fn t.sum(a: u64, b: u64) -> u64 uses [] panics never
+    (core.num.Wrapping.new(a) + core.num.Wrapping.new(b)).get()
+end t.sum
+
+fn t.nine(id: u64) -> u64 uses [] panics never
+    let z = core.num.Wrapping.new(id) * core.num.Wrapping.new(0u64)
+    (core.num.Wrapping.new(9u64) + z).get()
+end t.nine
+
 fn t.s_lit_struct_bind(lg: *mut u64) -> () uses [] panics never
     match t.mkp(lg) {
         t.P {
@@ -129,7 +135,7 @@ fn t.s_lit_struct_bind(lg: *mut u64) -> () uses [] panics never
                 log: _
             }
             b: b
-        } => core.mem.drop(t.mark(lg, (core.num.Wrapping.new(9u64) + core.num.Wrapping.new(b.id) * core.num.Wrapping.new(0u64)).get()))
+        } => core.mem.drop(t.mark(lg, t.nine(b.id)))
         t.P {
             a: _
             b: _
@@ -143,7 +149,8 @@ fn t.s_lit_tuple_bind(lg: *mut u64) -> () uses [] panics never
             id: 1u64
             log: _
         }, y) => {
-            let m = (core.num.Wrapping.new(9u64) + core.num.Wrapping.new(y.id) * core.num.Wrapping.new(0u64)).get()
+            let z = core.num.Wrapping.new(y.id) * core.num.Wrapping.new(0u64)
+            let m = (core.num.Wrapping.new(9u64) + z).get()
             core.mem.drop(t.mark(lg, m))
         }
         (_, _) => core.mem.drop(t.mark(lg, 8u64))
@@ -154,7 +161,8 @@ fn t.s_local_reuse(lg: *mut u64) -> () uses [] panics never
     let e = t.E.B(t.mk(lg, 2u64))
     match e {
         t.E.A(d) => {
-            let m = (core.num.Wrapping.new(8u64) + core.num.Wrapping.new(d.id) * core.num.Wrapping.new(0u64)).get()
+            let z = core.num.Wrapping.new(d.id) * core.num.Wrapping.new(0u64)
+            let m = (core.num.Wrapping.new(8u64) + z).get()
             core.mem.drop(t.mark(lg, m))
         }
         t.E.B(_) => {
@@ -170,7 +178,8 @@ fn t.s_local_unbound_arm(lg: *mut u64) -> () uses [] panics never
     let e = t.E.B(t.mk(lg, 2u64))
     match e {
         t.E.A(d) => {
-            let m = (core.num.Wrapping.new(8u64) + core.num.Wrapping.new(d.id) * core.num.Wrapping.new(0u64)).get()
+            let z = core.num.Wrapping.new(d.id) * core.num.Wrapping.new(0u64)
+            let m = (core.num.Wrapping.new(8u64) + z).get()
             core.mem.drop(t.mark(lg, m))
         }
         t.E.B(_) => core.mem.drop(t.mark(lg, 9u64))
@@ -240,7 +249,8 @@ end t.s_return_bound
 fn t.s_tuple_rest_first(lg: *mut u64) -> () uses [] panics never
     match t.two(lg) {
         (x, _) => {
-            let m = (core.num.Wrapping.new(9u64) + core.num.Wrapping.new(x.id) * core.num.Wrapping.new(0u64)).get()
+            let z = core.num.Wrapping.new(x.id) * core.num.Wrapping.new(0u64)
+            let m = (core.num.Wrapping.new(9u64) + z).get()
             core.mem.drop(t.mark(lg, m))
         }
     }
@@ -249,7 +259,8 @@ end t.s_tuple_rest_first
 fn t.s_tuple_rest_second(lg: *mut u64) -> () uses [] panics never
     match t.two(lg) {
         (_, y) => {
-            let m = (core.num.Wrapping.new(9u64) + core.num.Wrapping.new(y.id) * core.num.Wrapping.new(0u64)).get()
+            let z = core.num.Wrapping.new(y.id) * core.num.Wrapping.new(0u64)
+            let m = (core.num.Wrapping.new(9u64) + z).get()
             core.mem.drop(t.mark(lg, m))
         }
     }

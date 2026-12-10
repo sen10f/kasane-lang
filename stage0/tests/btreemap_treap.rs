@@ -76,7 +76,7 @@ const SRC: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io.con
         }
         j = j + core.num.Wrapping.new(1usize)
     }
-    core.check.eq(inside.get(), expect)
+    core.check.eq(inside.get(), expect.get())
     core.check.eq(bad.get(), 0u32)
     core.check.eq(b.len() > 50usize, true)
     core.mem.drop(std.io.print_line("ok"))

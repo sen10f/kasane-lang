@@ -134,7 +134,7 @@ fn bump_stmts(ts: &[S], s: &S, path: &str, out: &mut Vec<String>) {
         match f {
             F::Sc(k, _) => {
                 let rd = p.replacen("r.", "s.", 1);
-                let v = if k.starts_with('f') { format!("{} + 1.0{}", rd, k) } else { format!("{}(core.num.Wrapping.new() + core.num.Wrapping.new(1{})).get()", rd, k) };
+                let v = if k.starts_with('f') { format!("{} + 1.0{}", rd, k) } else { format!("(core.num.Wrapping.new({}) + core.num.Wrapping.new(1{})).get()", rd, k) };
                 out.push(format!("    {} = {}", p, v));
             }
             F::St(n) => bump_stmts(ts, find(ts, n), &p, out),

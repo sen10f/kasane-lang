@@ -4710,10 +4710,10 @@ fn type_table_records_each_expression_type() {
     let t = Tmp::new("type_table_rows", &main_wrap(ADD1, ""));
     let rows = type_rows(&dump_types(&t.0));
     let add1: Vec<_> = rows.iter().filter(|r| r.0 == "t.add1").collect();
-    // `a` (Path)、`1` (Lit)、`b.wrapping_add(1)` (パスの呼び出し Call) はすべて u8
+    // `a` (Path)、`1` (Lit)、`(Wrapping.new(b) + Wrapping.new(1)).get()` (メソッド呼び出し MCall) はすべて u8
     assert!(add1.iter().any(|r| r.2 == "Path" && r.3 == "u8"), "{:?}", add1);
     assert!(add1.iter().any(|r| r.2 == "Lit" && r.3 == "u8"), "{:?}", add1);
-    assert!(add1.iter().any(|r| r.2 == "Call" && r.3 == "u8"), "{:?}", add1);
+    assert!(add1.iter().any(|r| r.2 == "MCall" && r.3 == "u8"), "{:?}", add1);
     // 式 ID は 1 から振られ、関数の中で重複しない
     let mut ids: Vec<u32> = add1.iter().map(|r| r.1).collect();
     assert!(ids.iter().all(|&i| i >= 1));

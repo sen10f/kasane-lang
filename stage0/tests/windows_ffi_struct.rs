@@ -163,7 +163,7 @@ fn bump(k: &str, path: &str) -> String {
     if k.starts_with('f') {
         format!("{} + 1.0{}", path, k)
     } else {
-        format!("{}(core.num.Wrapping.new() + core.num.Wrapping.new(1{})).get()", path, k)
+        format!("(core.num.Wrapping.new({}) + core.num.Wrapping.new(1{})).get()", path, k)
     }
 }
 

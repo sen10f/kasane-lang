@@ -2596,7 +2596,7 @@ fn final_review_nested_clone_is_unsupported_not_unreachable() {
 /// Fable の最終レビュー M1: `--opt` の定数の畳み込みの `saturating_*` は型の最小・最大で切る (参照実行器と同じ算術)。
 #[test]
 fn final_review_opt_folds_saturating_like_the_reference() {
-    let fns = "fn t.s(k: u32) -> u64 uses [] panics never\n    let a = (core.num.Saturating.new(200u8) + core.num.Saturating.new(100u8)).get()\n    let b = (core.num.Saturating.new(0u32) - core.num.Saturating.new(1u32)).get()\n    let c = -(core.num.Saturating.new(100i8) - core.num.Saturating.new(100i8)).get()\n    let d = (core.num.Wrapping.new(u64.from_u8(a)) + core.num.Wrapping.new(u64.from_u32(b))).get()\n    let v6 = core.num.Wrapping.new(d)\n    let v6a = v6 + core.num.Wrapping.new(u64.from_u32(c.count_ones()))\n    (v6a + core.num.Wrapping.new(u64.from_u32(k))).get()\nend t.s\n";
+    let fns = "fn t.s(k: u32) -> u64 uses [] panics never\n    let a = (core.num.Saturating.new(200u8) + core.num.Saturating.new(100u8)).get()\n    let b = (core.num.Saturating.new(0u32) - core.num.Saturating.new(1u32)).get()\n    let c = (core.num.Saturating.new(-100i8) - core.num.Saturating.new(100i8)).get()\n    let d = (core.num.Wrapping.new(u64.from_u8(a)) + core.num.Wrapping.new(u64.from_u32(b))).get()\n    let v6 = core.num.Wrapping.new(d)\n    let v6a = v6 + core.num.Wrapping.new(u64.from_u32(c.count_ones()))\n    (v6a + core.num.Wrapping.new(u64.from_u32(k))).get()\nend t.s\n";
     kir_review_cases("final_sat", fns, "t.s", &[(&["0"], "t.s(0u32)", "256u64", "256")]);
     let t = Tmp::new("final_sat_opt", &format!("{}\nfn t.main() -> () uses [] panics never\nend t.main\n", fns));
     let k = kir_run(&["kir", "t.s", "--opt", "--run", "0"], &t.0);

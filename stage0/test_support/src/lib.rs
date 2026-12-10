@@ -2993,7 +2993,8 @@ fn t.pair_run(n: u32) -> usize uses [alloc] panics never
     core.mem.drop(p.name.push_str(\"héllo\"))
     core.mem.drop(p.name.push('!'))
     let la = p.a.len()
-    (core.num.Wrapping.new(la) + core.num.Wrapping.new(p.name.len()) + core.num.Wrapping.new(p.n)).get()
+    let ln = p.name.len()
+    (core.num.Wrapping.new(la) + core.num.Wrapping.new(ln) + core.num.Wrapping.new(p.n)).get()
 end t.pair_run
 
 fn t.pair_param(p: t.Pair) -> usize uses [alloc] panics never

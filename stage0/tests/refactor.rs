@@ -486,7 +486,7 @@ fn doc_comment_mentions_are_not_rewritten_but_reported() {
 fn rename_finds_both_spellings_and_keeps_each_form() {
     let p = Pkg::fixture("both_forms");
     // 本体の FQN 形 (import 済みモジュール) とヘッダの短縮形 (正規形ではないが受け入れられる) を足す。
-    let u = p.read("src/app/util.ksn").replace("(core.num.Wrapping.new(h.double()) + core.num.Wrapping.new(h.len)).get()", "let w15 = core.num.Wrapping.new(h.double()) + core.num.Wrapping.new(net.make(h.len).len)\nlet w32 = (w15 + core.num.Wrapping.new(app.net.make(0u32).len)).get()\nw32");
+    let u = p.read("src/app/util.ksn").replace("(core.num.Wrapping.new(h.double()) + core.num.Wrapping.new(h.len)).get()", "let w15 = core.num.Wrapping.new(h.double()) + core.num.Wrapping.new(net.make(h.len).len)\n    let w32 = (w15 + core.num.Wrapping.new(app.net.make(0u32).len)).get()\n    w32");
     let u = u.replace("fn app.util.total(h: &app.net.Header)", "fn app.util.total(h: &net.Header)");
     p.write("src/app/util.ksn", &u);
     // 正規形でない書き方は check の誤り (E0020、書き方は 1 通り)。rename はそれでも両方の形を見つけて、それぞれの形のまま直す。
@@ -496,13 +496,13 @@ fn rename_finds_both_spellings_and_keeps_each_form() {
     let o = p.ksn(&["rename", "app.net.make", "app.net.build"]);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let s = p.read("src/app/util.ksn");
-    assert!(s.contains("let w16 = core.num.Wrapping.new(h.double()) + core.num.Wrapping.new(net.build(h.len).len)\nlet w33 = (w16 + core.num.Wrapping.new(app.net.build(0u32).len)).get()\nw33"), "{}", s);
+    assert!(s.contains("let w15 = core.num.Wrapping.new(h.double()) + core.num.Wrapping.new(net.build(h.len).len)\n    let w32 = (w15 + core.num.Wrapping.new(app.net.build(0u32).len)).get()\n    w32"), "{}", s);
     let o = p.ksn(&["rename", "app.net.Header", "app.net.Head"]);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let s = p.read("src/app/util.ksn");
     assert!(s.contains("fn app.util.total(h: &net.Head)"), "{}", s);
     // `fmt` が正規形にすれば check も test も通る。
-    assert_eq!(p.ksn(&["fmt"]).status.code(), Some(0));
+    { let o = p.ksn(&["fmt"]); assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr)); }
     assert_eq!(p.ksn(&["check"]).status.code(), Some(0), "{}", text(&p.ksn(&["check"]).stdout));
     assert_eq!(p.ksn(&["test"]).status.code(), Some(0));
 }
