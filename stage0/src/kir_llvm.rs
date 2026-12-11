@@ -3918,7 +3918,7 @@ mod tests {
             f("alloc.vec.Vec.leaf", "    %0: i64 = const.i64 0\n    ret %0\n"),
         );
         let m = crate::kir::parse_module(&text).expect("parse");
-        let ok = bare_base_insts(&m);
+        let ok = depth::bare_base_insts(&m);
         assert!(ok.contains("alloc.vec.Vec.leaf"), "{ok:?}");
         assert!(!ok.contains("alloc.vec.Vec.a") && !ok.contains("alloc.vec.Vec.b") && !ok.contains("alloc.vec.Vec.c"), "{ok:?}");
     }
