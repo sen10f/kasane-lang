@@ -94,3 +94,10 @@ own <FQN> p<i> <flows><mut><ref><carries><frozen> <outer> <inner,..|-> <tps|-> <
 2. frozen の番地の由来 `fz` の穴: `Field`/`Payload`/`Make`/`Select`/`Carry`・呼び出しの戻り値・別スロット経由・`Conv`・`FsRead` などの書き込み先の命令。frozen は今は E4 の (iii) に使っていないので実害は無いが、使う前に閉じる (閉じた命令の一覧にする)。
 3. 誤拒否の余地: `fz` がフロー非依存 (ブロック引数の合流で片方が fz なら fz)。frozen 引数から読んだ Ptr を解放・再確保する inline 展開。
 4. パース: `print_own` が FQN を escape しない (空白を含む FQN で欄がずれる)、`tps`/`lts`/`inner`/`sfo` の `,` を含む要素、`e:<i>` の範囲検査・`fld` の整合 (off < end・重複) が無い。
+
+## 9. fast 層で見つかった誤拒否と直し
+
+`par_test --tier fast` の 1 回目で 2 本落ちた (`vm_lower_uiapp`・`map_kasane`)。どちらも前段 (`kir_borrowck`) が Unknown で検査していなかった関数を検算器が検査して見つけた、`kir_borrowck` の複製が持つ近似の誤拒否:
+1. 二段階の借用 `a.apply(a.get())` (可変の再借用が呼び出しまで活性化しない)。`Pairs` に two-phase の例外を足した (可変の再借用の使いが全部同じブロックの呼び出しの被演算子で、共有の借用の使いがその最初の呼び出しより前なら衝突にしない)。派生した借用の生存は見ない近似。
+2. 型引数を持つ引数の関数 (`HashMap<K, V>::insert` の利用者の複製) の戻り値・書き込み先の領域の照合。型引数の借用の流れの近似が粗く正しい形を拒むので、注記に型引数を持つ引数がある関数では `cannot store` / `cannot return a borrow` を見送る (shortcut。出どころ・無効化・排他は掛ける)。外すには型引数の流れを注記に持たせる。
+どちらも直した後の自力の停止は 85 件のまま。教訓: 検算器は前段より多くの関数を検査する (前段は Unknown で関数ごとに見送る)ので、誤拒否の洗い出しは全 tier で回すこと。

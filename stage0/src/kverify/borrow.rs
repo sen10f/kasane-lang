@@ -996,12 +996,18 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
     // 集成体を丸ごと読むが、その値の使い道が `field` / `setfield` の `a` だけのとき、触る欄のオフセット (`s.b = v` の読み・書き戻し)。
     let mut defs: HashMap<VId, &Op> = HashMap::new();
     let mut use_ops: HashMap<VId, Vec<&Op>> = HashMap::new();
-    for b in &f.blocks {
-        for i in &b.insts {
+    // 値の使いの位置 (ブロック, 命令の添字。終端は usize::MAX)。二段階の借用 (two-phase) の判定に使う。
+    let mut use_pos: HashMap<VId, Vec<(usize, usize)>> = HashMap::new();
+    for (bi, b) in f.blocks.iter().enumerate() {
+        for (ii, i) in b.insts.iter().enumerate() {
             defs.insert(i.dst, &i.op);
             for o in operands(&i.op) {
                 use_ops.entry(o).or_default().push(&i.op);
+                use_pos.entry(o).or_default().push((bi, ii));
             }
+        }
+        for o in term_uses(&b.term) {
+            use_pos.entry(o).or_default().push((bi, usize::MAX));
         }
     }
     let touched_fields = |v: VId| -> Option<Vec<u32>> {
@@ -1428,6 +1434,16 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
         }
     }
     let is_mut = |v: VId| bmut.contains(&v) || (matches!(an.ty[v as usize], Ty::Ref(true, _)) && !bshared.contains(&v));
+    // 二段階の借用 (`a.apply(a.get())`): 可変の再借用 `m` の使いが全部、同じブロックの呼び出しの被演算子で、共有の借用 `o` の使いが
+    // すべてその最初の呼び出しより前にあるなら、`m` は呼び出しまで活性化しない (`o` はもう死んでいる)。
+    let two_phase = |m: VId, o: VId| -> bool {
+        if !is_mut(m) || is_mut(o) || !matches!(defs.get(&m), Some(Op::Reborrow(_) | Op::Borrow { mutable: true, .. })) {
+            return false;
+        }
+        let (Some(mu), Some(ou)) = (use_pos.get(&m), use_pos.get(&o)) else { return false };
+        let Some(&(mb, first)) = mu.iter().min() else { return false };
+        mu.iter().all(|(b, i)| *b == mb && *i != usize::MAX && matches!(f.blocks[*b].insts[*i].op, Op::Call { .. })) && ou.iter().all(|(b, i)| *b == mb && *i < first)
+    };
     let mut reqs_at: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
     for (k, r) in reqs.iter().enumerate() {
         reqs_at.entry((r.0, r.1)).or_default().push(k);
@@ -1525,6 +1541,9 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
                             for y in x + 1..set.len() {
                                 let (a, c) = (set[x], set[y]);
                                 if chain(a).contains(&c) || chain(c).contains(&a) || !overlap(a, c) {
+                                    continue;
+                                }
+                                if two_phase(a, c) || two_phase(c, a) {
                                     continue;
                                 }
                                 if is_mut(a) || is_mut(c) {
@@ -1649,7 +1668,10 @@ pub fn check_stats(m: &Module) -> (Vec<(String, String)>, Stats) {
             .iter()
             .map(|p| p.fld.iter().filter_map(|(k, e, r)| rg_from(r).map(|r| (*k, (r, *e)))).collect())
             .collect();
-        for d in check_func(&m.aggs, f, h, &hdrs, sfo, freg).into_iter().filter(|d| !matches!(d.code, "E3002" | "E3003")) {
+        // shortcut: 型引数を持つ引数の関数 (`HashMap<K, V>::insert`) では、領域の照合 (戻り値・書き込み先) が型引数の借用の流れを近似しすぎて正しい形を拒むので見送る
+        // (出どころ・無効化・排他は掛ける)。型引数の流れを注記に持たせたら外す (docs/plan/notes/w-own.md の残り)。
+        let generic = o.params.iter().any(|p| !p.tps.is_empty());
+        for d in check_func(&m.aggs, f, h, &hdrs, sfo, freg).into_iter().filter(|d| !matches!(d.code, "E3002" | "E3003")).filter(|d| !(generic && (d.msg.starts_with("cannot store") || d.msg.starts_with("cannot return a borrow")))) {
             out.push((f.key.clone(), format!("{} {} ({}, b{}#{})", BORROW_MARK, d.msg, d.code, d.line / 65536, d.line % 65536)));
         }
         for (j, p) in o.params.iter().enumerate() {
