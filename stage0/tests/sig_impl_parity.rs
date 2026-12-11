@@ -1,9 +1,9 @@
-//! `spec/stdlib/**/*.sig` の宣言と木走査 (インタプリタ) の実装の食い違いの検出 (G10)。
+//! `spec/stdlib/**/*.sig` の宣言と実装 (KIR の下ろし・VM の組み込み) の食い違いの検出 (G10)。
 //! `std.io.stdin()` が `panics never` と宣言されたまま「実装がない」で落ちた事故の再発防止。許す一覧は持たない。
 //!
-//! - 自由関数 (`self` なし) は厳密に見る: Kasane の定義 (`.ksn`)、組み込み表 `NATIVE_NAMES`、木走査が名前で扱う `core.ptr.*`・`extern`・
+//! - 自由関数 (`self` なし) は厳密に見る: Kasane の定義 (`.ksn`)、組み込み表 `NATIVE_NAMES`、下ろしが名前で扱う `core.ptr.*`・`extern`・
 //!   数値の変換 (`wrapping_` など) のどれか。
-//! - メソッドは受け手の値の種類で振り分けるため、ソース中の文字列で近似する: 名前が `stage0/src` (検査・KIR を除く) に文字列として現れること
+//! - メソッドは受け手の値の種類で振り分けるため、ソース中の文字列で近似する: 名前が `stage0/src` (検査を除く。KIR の下ろしを含む) に文字列として現れること
 //!   (近似なので見逃しはありうるが、誤報はしない。型名は見ない: チャネル・`Mutex` などは型名でなく値の種類で振り分ける)。
 
 use std::fs;
@@ -94,7 +94,7 @@ fn missing(methods: bool) -> Vec<String> {
     files(&root.join("stage0/src"), "rs", &mut rs);
     for f in rs {
         let b = f.file_name().unwrap().to_string_lossy().to_string();
-        if ["kir", "check", "types", "borrowck", "infer", "resolve", "lsp", "doc", "refactor", "fmt", "lint"].iter().any(|p| b.starts_with(p)) {
+        if ["check", "types", "borrowck", "infer", "resolve", "lsp", "doc", "refactor", "fmt", "lint"].iter().any(|p| b.starts_with(p)) {
             continue;
         }
         src += &fs::read_to_string(f).unwrap();
@@ -103,7 +103,7 @@ fn missing(methods: bool) -> Vec<String> {
     let mut out = Vec::new();
     for s in sigs(&root) {
         if s.ext || s.method != methods || bodies.contains(&s.name) || names.contains(&s.name) || s.name.starts_with("core.ptr.")
-            // `core.ffi.trampoline` も `core.ptr.*` と同じく interp.rs の呼び出しの所で直接扱う。
+            // `core.ffi.trampoline` も `core.ptr.*` と同じく 下ろしの呼び出しの所で直接扱う。
             || s.name == "core.ffi.trampoline"
         {
             continue;
@@ -127,13 +127,13 @@ fn missing(methods: bool) -> Vec<String> {
 }
 
 #[test]
-fn every_sig_free_function_has_a_tree_walker_body() {
+fn every_sig_free_function_has_an_implementation() {
     let m = missing(false);
-    assert!(m.is_empty(), ".sig に宣言があるのに木走査の本体がない自由関数:\n{}", m.join("\n"));
+    assert!(m.is_empty(), ".sig に宣言があるのに実装がない自由関数:\n{}", m.join("\n"));
 }
 
 #[test]
-fn every_sig_method_has_a_tree_walker_body() {
+fn every_sig_method_has_an_implementation() {
     let m = missing(true);
-    assert!(m.is_empty(), ".sig に宣言があるのに木走査の本体がないメソッド:\n{}", m.join("\n"));
+    assert!(m.is_empty(), ".sig に宣言があるのに実装がないメソッド:\n{}", m.join("\n"));
 }

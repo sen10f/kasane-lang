@@ -222,7 +222,7 @@ const SCOPE_ALL: &str = "[scope]\n\"io.fs.read\" = [\"/\"]\n\"io.fs.write\" = [\
 fn vm_output(p: &Pkg) -> String {
     let o = run(&["run"], &p.0);
     let err = text(&o.stderr);
-    assert!(o.status.code() == Some(0) && !err.contains("vm engine skipped"), "VM で動かなかった: {}{}", text(&o.stdout), err);
+    assert!(o.status.code() == Some(0) && !err.contains("E9040"), "VM で動かなかった: {}{}", text(&o.stdout), err);
     text(&o.stdout)
 }
 
@@ -393,20 +393,6 @@ fn fs_scope_stat_uses_path_open_and_dots_are_names() {
         assert_eq!(out, want, "{}", name);
         assert!(p.0.join("out/.../d").is_dir() && !p.0.join("out/d").exists(), "{}: `...` の下ではなく根に作った", name);
     }
-}
-
-/// 範囲を書いたパッケージは、run_entry を通らない木走査の道 (`ksn test --engine=tree`) でも照合なしに走らない。
-#[test]
-fn fs_scope_stops_tree_walk_tests() {
-    if !cfg!(target_os = "linux") {
-        return;
-    }
-    let src = "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out, io.fs.read] panics never\n    t.read(\"read out\", \"secret.txt\")\n    Ok(())\nend t.main\n\ntest t.main.test_read_out\n    match std.fs.open(\"secret.txt\") {\n        Ok(f) => core.mem.drop(f.close())\n        Err(_e) => core.mem.drop(1i32)\n    }\nend t.main.test_read_out\n";
-    let p = pkg("tree", SCOPE, src);
-    let o = run(&["test", "--engine=tree"], &p.0);
-    let log = text(&o.stdout) + &text(&o.stderr);
-    assert_ne!(o.status.code(), Some(0), "{}", log);
-    assert!(log.contains("do not enforce the [scope]"), "{}", log);
 }
 
 /// `ksn kir --run/--native` は範囲の表を下ろしに使わないので、範囲を書いたパッケージでは実行しない。

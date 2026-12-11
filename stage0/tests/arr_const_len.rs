@@ -31,7 +31,7 @@ fn const_len_array_check_vm_native() {
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(0), "run: {}{}", text(&o.stderr), text(&o.stdout));
     assert_eq!(text(&o.stdout), "ok\n");
-    assert!(!text(&o.stderr).contains("falling back"), "VM へ退避した: {}", text(&o.stderr));
+    assert!(!text(&o.stderr).contains("E9040"), "VM へ退避した: {}", text(&o.stderr));
     for release in [false, true] {
         let (bt, exe, out) = build_native_strict(&format!("arr_const_len_{}", release), SRC, release);
         let p = exe.unwrap_or_else(|| panic!("ネイティブの実行ファイルが無い (release: {}): {}", release, out));

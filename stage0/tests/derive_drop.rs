@@ -154,11 +154,11 @@ end t.main
 }
 
 #[test]
-fn derive_drop_runs_in_the_tree_walker_and_the_vm() {
+fn derive_drop_runs_in_the_vm() {
     let t = Tmp::new("engines", &program(2000, 3));
     let c = run(&["check"], &t.0);
     assert_eq!(c.status.code(), Some(0), "check: {}{}", text(&c.stdout), text(&c.stderr));
-    for engine in ["--engine=tree", "--engine=vm"] {
+    for engine in ["--engine=vm"] {
         let o = run(&["run", engine], &t.0);
         assert_eq!(o.status.code(), Some(0), "{}: {}{}", engine, text(&o.stdout), text(&o.stderr));
         assert_eq!(text(&o.stdout), "done\n", "{}", engine);

@@ -540,7 +540,13 @@ impl<'a> Lw<'a> {
         if matches!(name.as_str(), "cmp" | "partial_cmp") && args.len() == 1 && matches!(rt, Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_) | Ty::Ref(..)) && deref_int(rt).is_none() {
             if let Ok(sa) = self.src_ty(&f[0]) {
                 let Some(recv) = self.expr_peek(&f[0])? else { return Ok(Some(None)) };
-                return Ok(Some(self.agg_cmp_call(e, sa, recv, &args[0], line)?));
+                return Ok(Some(self.agg_cmp_call(e, sa, recv, &args[0], line, name == "partial_cmp")?));
+            }
+        }
+        if matches!(name.as_str(), "min" | "max") && args.len() == 1 && matches!(rt, Ty::Agg(_)) && !self.aggs.borrow().is_vec(rt) {
+            if let Ok(sa) = self.src_ty(&f[0]) {
+                let Some(recv) = self.expr_peek(&f[0])? else { return Ok(Some(None)) };
+                return Ok(Some(self.agg_minmax_call(sa, recv, &args[0], name == "max", line)?));
             }
         }
         if name == "try_clone" && args.is_empty() && deref_int(rt).is_some() {

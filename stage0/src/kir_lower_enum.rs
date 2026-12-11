@@ -94,10 +94,11 @@ impl<'a> Lw<'a> {
         if let Some(dst) = method.strip_prefix("trunc_to_") {
             return self.trunc_to(e, recv, dst, args);
         }
-        if !rt.is_int() || rt.bits() > 64 {
+        let shift = matches!(method, "checked_shl" | "checked_shr");
+        // シフトは 128 ビットでも下ろせる (量の上限は型の幅。`abs` / `neg` の定数 `min` は 128 ビットでは持てない)。
+        if !rt.is_int() || (rt.bits() > 64 && !shift) {
             return self.err(line, format!("{} の受け手が 64 ビット以下の整数ではない", method));
         }
-        let shift = matches!(method, "checked_shl" | "checked_shr");
         if args.len() != usize::from(shift) {
             return self.err(line, format!("{} の引数の個数が違う", method));
         }
@@ -105,9 +106,17 @@ impl<'a> Lw<'a> {
             return self.err(line, "checked_abs の受け手が符号付きではない");
         }
         let res = self.ty_of(e)?;
-        let want = Ty::Opt(Pay::of(rt).expect("整数はスカラー"));
-        if res != want {
-            return self.err(line, format!("{} の結果の型 {} が {} と違う", method, res.name(), want.name()));
+        // 128 ビットの結果は `Option<包み>` (`checked_wide` と同じ。`Some` の中身は `wide_in` で包む)。
+        let wide = matches!(rt, Ty::I128 | Ty::U128);
+        if wide {
+            if !matches!(res, Ty::Opt(p) if self.aggs.borrow().wide_inner(p.ty()) == Some(rt)) {
+                return self.err(line, format!("128 ビットの {} の結果の型 {} が Option<{}> と違う", method, res.name(), rt.name()));
+            }
+        } else {
+            let want = Ty::Opt(Pay::of(rt).expect("整数はスカラー"));
+            if res != want {
+                return self.err(line, format!("{} の結果の型 {} が {} と違う", method, res.name(), want.name()));
+            }
         }
         let amount = if shift {
             let Some(n) = self.expr(&args[0])? else { return Ok(None) };
@@ -147,6 +156,7 @@ impl<'a> Lw<'a> {
                 self.emit(rt, Op::MinMax { max: true, a: recv, b: neg })
             }
         };
+        let v = if wide { self.wide_in(v, match res { Ty::Opt(p) => p.ty(), _ => unreachable!("上で確かめた") }) } else { v };
         let some = self.emit(res, Op::Some(v));
         self.goto(join, vec![some]);
         self.cur = Some(no);
@@ -1516,7 +1526,9 @@ impl<'a> Lw<'a> {
             Src::Named(_, args, _) if args.len() == 2 => args[1].show(),
             _ => return unsupported(),
         };
-        let to = match from_v(&self.def.ret, &HashSet::new()) {
+        // クロージャの中では、戻り値の型は外側の関数ではなくクロージャのもの。
+        let ret_src = self.coll.closure_ret_src.clone().unwrap_or_else(|| from_v(&self.def.ret, &HashSet::new()));
+        let to = match ret_src {
             Src::Named(_, args, _) if args.len() == 2 => args[1].show(),
             _ => return unsupported(),
         };

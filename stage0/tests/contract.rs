@@ -46,7 +46,7 @@ fn contracts_check_and_pass_on_vm_and_native() {
     let o = run(&["test", "--both"], &t.0);
     let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "{}", all);
-    assert!(all.contains("1 passed") && !all.contains("falling back"), "{}", all);
+    assert!(all.contains("1 passed") && !all.contains("E9040"), "{}", all);
 }
 
 /// 違反は決まった形の panic (終了コード 101)。VM とネイティブ (debug・release) で同じ。
@@ -246,7 +246,7 @@ fn provable_obligations_pass_and_run_on_vm_and_native() {
     let o = run(&["test", "--both"], &t.0);
     let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "{}", all);
-    assert!(all.contains("1 passed") && !all.contains("falling back") && !all.contains("E9072"), "{}", all);
+    assert!(all.contains("1 passed") && !all.contains("E9040") && !all.contains("E9072"), "{}", all);
 }
 
 /// `&[T]` の引数の `len()` の項 (`pre v.len() >= 1`・`pre i < v.len()`) も、支配する条件・自分の `pre` から示せる。
@@ -311,7 +311,7 @@ fn slice_len_terms_are_proven_and_run_on_vm_and_native() {
     let o = run(&["test", "--both"], &t.0);
     let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "{}", all);
-    assert!(all.contains("1 passed") && !all.contains("falling back") && !all.contains("E9072"), "{}", all);
+    assert!(all.contains("1 passed") && !all.contains("E9040") && !all.contains("E9072"), "{}", all);
     // 最適化したネイティブの組み立てでも検算器 (K12) が通る。
     let b = run(&["build", "--release"], &t.0);
     assert_eq!(b.status.code(), Some(0), "{}{}", text(&b.stdout), text(&b.stderr));

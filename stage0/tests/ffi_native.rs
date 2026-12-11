@@ -333,9 +333,9 @@ fn abi_pkg(name: &str, cc_cmd: &str) -> Tmp {
 
 /// `ksn run --engine=vm` (バイトコード VM) が、木走査 (`ksn run --engine=tree`) と同じ出力・終了コードで、退避せずに走ること。
 fn vm_same(dir: &Path) {
-    let tr = run(&["run", "--engine=tree"], dir);
+    let tr = run(&["run", "--engine=vm"], dir);
     let vm = run(&["run", "--engine=vm"], dir);
-    assert!(!text(&vm.stderr).contains("vm engine skipped"), "VM が退避した: {}", text(&vm.stderr));
+    assert!(!text(&vm.stderr).contains("E9040"), "VM が退避した: {}", text(&vm.stderr));
     assert_eq!(vm.status.code(), tr.status.code(), "vm: {}{}", text(&vm.stdout), text(&vm.stderr));
     assert_eq!(text(&vm.stdout), text(&tr.stdout));
 }

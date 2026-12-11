@@ -2128,7 +2128,7 @@ fn static_reads_borrows_and_plain_consts_are_accepted() {
     let t = Tmp::new("v34_ok", include_str!("data/static_const/ok.ksn"));
     let o = run(&["check", "--json"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
-    let r = run(&["run", "--engine=tree"], &t.0);
+    let r = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(text(&r.stdout).trim(), "14", "{}", text(&r.stderr));
 }
 
@@ -2153,7 +2153,7 @@ fn moving_out_of_a_non_copy_static_is_rejected() {
 #[test]
 fn a_const_is_a_fresh_value_at_each_use_in_the_tree_walker() {
     let t = Tmp::new("v3_twice", include_str!("data/static_const/const_twice.ksn"));
-    let r = run(&["run", "--engine=tree"], &t.0);
+    let r = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(text(&r.stdout), "wlen=0
 k2count=3
 k2len=0
@@ -2178,7 +2178,7 @@ t=0
 w=0
 ";
     let t = Tmp::new("v3_all_tree", src);
-    let r = run(&["run", "--engine=tree"], &t.0);
+    let r = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(text(&r.stdout), want, "{}", text(&r.stderr));
     let v = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(v.status.code(), Some(0), "{}", text(&v.stderr));

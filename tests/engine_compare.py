@@ -5,7 +5,7 @@ kir_exec は feature `test-hooks` の ksn の隠しの `KSN_REF_ENGINE=kir_exec`
   `--legs`: 比べる組に足す脚 (kir_exec 対 ...)。build = `ksn build` (デバッグ。O1)、release = `ksn build --release`、noattr = release に隠しの `KSN_LLVM_NO_ATTRS=1` (`--ref-ksn` の ksn で作る)。
   実行ファイルは `target/<debug|release>/<パッケージ名>` を走らせる。
   `--extra DIR`: DIR の下の `*.ksn` (入口 `t.main`) と、`kasane.toml` を持つパッケージも対象に足す (生成器の出力など)。
-VM が退避した (stderr に `vm engine skipped`) ものは `skip` として数え、理由を集計する。不一致があれば終了コード 1。
+VM が下ろせず止まった (stderr に `E9040`) ものは `skip` として数え、理由を集計する。不一致があれば終了コード 1。
 VM は走ったが kir_exec が下ろせない・Rust で落ちた・「参照実行器 (`ksn kir --run`) 未対応」と止めた (rc 3) ものは `ref_skip` (基準なし。理由を集計)、kir_exec だけが時間切れで VM が終わったものは `ref_timeout` として別に数え、不一致にしない。
   `--floor FILE`: 退避の上限 (JSON: `skip` 件数・`ref_timeout` 件数 (古い `tree_timeout` の名前も読む)・`reasons` 理由の一覧・任意で `ref_skip` 件数)。件数が上回るか、一覧にない理由で
   退避したら終了コード 1 (黙って退避が増えるのを止める)。下回ったら上限を下げるよう note を出すだけで、ファイルは書き換えない。
@@ -50,8 +50,8 @@ def panic_lines(err):
 
 
 def reason(line):
-    """退避の行から、入口名・行番号・後ろの `; (not) falling back ...` を除いた理由 (上限の一覧と照らす形)。"""
-    r = line.split('skipped:', 1)[-1].split('; falling back', 1)[0].split('; not falling back', 1)[0].strip()
+    """停止の行 (`ksn: E9040: ... cannot run: <理由>`) から、入口名・行番号を除いた理由 (上限の一覧と照らす形)。"""
+    r = line.split('cannot run:', 1)[-1].strip()
     r = re.sub(r'^[\w.]+ を KIR に下ろせない \((.*)\)$', r'\1', r)
     return re.sub(r'^[\w.]+: 行 \d+: ', '', r)
 
@@ -90,12 +90,12 @@ def job(j):
             return grp, name, 'ref_timeout', f'ref=timeout vm={rv[0]}'
         if rt[0] == 'timeout' or rv[0] == 'timeout':
             return grp, name, ('skip' if rt[0] == 'timeout' and rv[0] == 'timeout' else 'mismatch'), f'timeout ref={rt[0]} vm={rv[0]}'
-        skipped = [l for l in rv[2].decode('utf-8', 'replace').splitlines() if 'vm engine skipped' in l]
+        skipped = [l for l in rv[2].decode('utf-8', 'replace').splitlines() if 'E9040' in l]
         if skipped:
             return grp, name, 'skip', reason(skipped[0])
         # VM は走ったが kir_exec が下ろせない・Rust で落ちた: 基準が無い (理由を集計して上限で見る)。
         rerr = rt[2].decode('utf-8', 'replace')
-        rsk = [l for l in rerr.splitlines() if 'vm engine skipped' in l]
+        rsk = [l for l in rerr.splitlines() if 'E9040' in l]
         if rsk:
             return grp, name, 'ref_skip', reason(rsk[0])
         # kir_exec が決まった文言で「未対応」と止めた (std.process・FFI のコールバックなど。VM とネイティブは対応): 基準が無いので不一致にしない。

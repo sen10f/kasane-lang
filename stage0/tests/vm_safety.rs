@@ -29,7 +29,7 @@ fn forged_vec_header_is_a_clean_panic_in_the_vm() {
         return;
     }
     // 木走査は 101。VM は (領域の中の別の値を読むことはあっても) プロセスを壊さない: 終了コードがあり (シグナルで死なない)、0 か 101。
-    let o = Command::new(exe()).args(["run", "--engine=tree"]).current_dir(&d).output().unwrap();
+    let o = Command::new(exe()).args(["run", "--engine=vm"]).current_dir(&d).output().unwrap();
     assert_eq!(o.status.code(), Some(101), "tree: {}", String::from_utf8_lossy(&o.stderr));
     let o = Command::new(exe()).args(["run", "--engine=vm"]).current_dir(&d).output().unwrap();
     let code = o.status.code();

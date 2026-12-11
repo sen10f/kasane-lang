@@ -1212,6 +1212,18 @@ impl<'a> Lw<'a> {
                 }
             }
         }
+        // 所有物を持つ static (`match t.E { .. }`) は、取り出さずに場所の値を読むだけ (所有は移らない。取り出す形は検査器が E3002 で拒む)。
+        if nname(e) == "Path" {
+            if let Some((di, rest)) = static_lower::static_root(self, e) {
+                if rest.is_empty() && static_lower::is_place_static(self, di) {
+                    if let Ok(ty) = self.ty_of(e) {
+                        if coll::owns(self, ty) && matches!(ty, Ty::Agg(_)) {
+                            return Ok(Some(static_lower::peek(self, di, ty, nline(e))?));
+                        }
+                    }
+                }
+            }
+        }
         self.expr(e)
     }
 
@@ -1592,6 +1604,22 @@ impl<'a> Lw<'a> {
                     }
                     return Ok(Some(res));
                 }
+                // `Option` / `Result` / 構造体・列挙型の `<` / `<=` / `>` / `>=`: 派生の辞書式の順序の関数 (0 / 1 / 2) を 1 と比べる。
+                if matches!(op.as_str(), "<" | "<=" | ">" | ">=") && matches!(t, Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_)) {
+                    let sa = match self.src_ty(l) {
+                        Ok(s) => s,
+                        Err(_) => return self.err(line, "順序の比較の左辺の型が分からない"),
+                    };
+                    let c = self.agg_cmp_usize(&sa, a, b, line, true)?;
+                    let one = self.emit(Ty::Usize, Op::Const(1));
+                    let cc = match op.as_str() {
+                        "<" => Cc::Lt,
+                        "<=" => Cc::Le,
+                        ">" => Cc::Gt,
+                        _ => Cc::Ge,
+                    };
+                    return Ok(Some(self.emit(Ty::Bool, Op::Cmp { cc, ty: Ty::Usize, a: c, b: one })));
+                }
                 let cc = match op.as_str() {
                     "==" => Cc::Eq,
                     "!=" => Cc::Ne,
@@ -1956,6 +1984,21 @@ impl<'a> Lw<'a> {
                     let Some(st) = self.expr(&args[0])? else { return Ok(None) };
                     return Ok(Some(self.int_hash(recv, st, line)?));
                 }
+                if matches!(meth.as_str(), "min" | "max") && args.len() == 1 && matches!(rt, Ty::Agg(_) | Ty::Ref(_, Pointee::Agg(_))) && !self.aggs.borrow().is_vec(rt) && self.str_kind_of_path(s, &segs).is_none() {
+                    if let Ok(sa) = self.src_ty(&f[0]) {
+                        return Ok(self.agg_minmax_call(sa, recv, &args[0], meth == "max", line)?);
+                    }
+                }
+                if meth == "eq" && args.len() == 1 && matches!(rt, Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_) | Ty::Ref(_, Pointee::Agg(_))) && !self.aggs.borrow().is_vec(rt) && self.str_kind_of_path(s, &segs).is_none() {
+                    if let Ok(sa) = self.src_ty(&f[0]) {
+                        return self.agg_eq_call(sa, recv, &args[0], line);
+                    }
+                }
+                if meth == "hash" && args.len() == 1 && matches!(rt, Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_) | Ty::Ref(_, Pointee::Agg(_))) && !self.aggs.borrow().is_vec(rt) && self.str_kind_of_path(s, &segs).is_none() {
+                    if let Ok(sa) = self.src_ty(&f[0]) {
+                        return self.agg_hash_call(sa, recv, &args[0], line);
+                    }
+                }
                 // `&str` の値 (fat、または `&&str` の番地) の `eq` / `hash`: 文字列の下ろし。
                 if matches!(meth.as_str(), "eq" | "hash" | "cmp" | "partial_cmp" | "try_clone" | "as_str") {
                     if let Some(k) = self.str_kind_of_path(s, &segs) {
@@ -1966,7 +2009,7 @@ impl<'a> Lw<'a> {
                 // `Option` / `Result` / 構造体・列挙型の `cmp` / `partial_cmp`。
                 if matches!(meth.as_str(), "cmp" | "partial_cmp") && args.len() == 1 && matches!(rt, Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_) | Ty::Ref(..)) {
                     if let Ok(sa) = self.src_ty(&f[0]) {
-                        return self.agg_cmp_call(e, sa, recv, &args[0], line);
+                        return self.agg_cmp_call(e, sa, recv, &args[0], line, meth == "partial_cmp");
                     }
                 }
                 // `x.f.checked_*(..)` / `x.f.trunc_to_*()`: フィールドの数値の受け手。

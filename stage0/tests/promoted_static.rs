@@ -11,7 +11,7 @@ const SRC: &str = "fn t.clobber(n: u32) -> u32 uses [] panics never\n    let a =
 fn promoted_literal_reference_outlives_the_frame_in_every_engine() {
     let t = Tmp::new("promoted_static", SRC);
     assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
-    for args in [&["run", "--engine=tree"][..], &["run"][..]] {
+    for args in [&["run", "--engine=vm"][..], &["run"][..]] {
         assert_eq!(run(args, &t.0).status.code(), Some(0), "{:?}", args);
     }
     let (_t2, bin, out) = build_native_strict("promoted_static_nat", SRC, true);

@@ -22,7 +22,7 @@ fn run_vm_vs_ref(dir: &std::path::Path) -> std::process::Output {
     let o = run(&["run"], dir);
     let r = run_ref(dir);
     // VM が下ろせない形 (木走査へ退避する入力) は kir_exec も下ろせない。比べる相手が無いので照合しない。
-    if text(&r.stderr).contains("vm engine skipped") {
+    if text(&r.stderr).contains("E9040") {
         return o;
     }
     assert_eq!((r.status.code(), text(&r.stdout)), (o.status.code(), text(&o.stdout)), "kir_exec: {}\nvm: {}", text(&r.stderr), text(&o.stderr));
@@ -40,7 +40,7 @@ fn assert_dead_read(name: &str, src: &str) {
     // 参照実行器 kir_exec は解放済みの領域の読みを「不正なメモリアクセス」の内部エラー (終了コード 3) で止める
     // (VM の panic `use after free` (101) と同じ「死んだ値を読ませない」の別の形)。どちらかで止まれば基準を満たす。
     // kir_exec にも下ろせない形 (b4・for_binding の 2 件) は比べる相手が無いので、下の既定の実行系の確かめだけに任せる。
-    let unlowerable = err.contains("vm engine skipped");
+    let unlowerable = err.contains("E9040");
     let trapped = unlowerable || (code == Some(101) && err.contains("use after free")) || (code == Some(3) && err.contains("不正なメモリアクセス"));
     assert!(trapped, "kir_exec code: {:?} stdout: {} stderr: {}", code, out, err);
     // 同じ試験を既定の実行系でも (参照実行器 kir_exec と同じ安全網)。既定は VM で、VM に下ろせない形は理由を出して木走査へ退避する

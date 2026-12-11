@@ -42,7 +42,7 @@ fn distinct_type_compares_and_converts_through_new_and_get() {
     let o = run(&["test", "--both"], &t.0);
     let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "{}", all);
-    assert!(all.contains("1 passed") && !all.contains("falling back"), "{}", all);
+    assert!(all.contains("1 passed") && !all.contains("E9040"), "{}", all);
 }
 
 #[test]

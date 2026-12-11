@@ -50,7 +50,7 @@ fn run_all(name: &str, src: &str) -> String {
     let t = Tmp::new(name, src);
     let chk = run(&["check"], &t.0);
     assert!(quiet(&text(&chk.stdout)) && chk.status.success(), "{}{}", text(&chk.stdout), text(&chk.stderr));
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(tree.status.code(), Some(0), "{}{}", text(&tree.stdout), text(&tree.stderr));
     let vm = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(vm.status.code(), Some(0), "{}{}", text(&vm.stdout), text(&vm.stderr));
@@ -71,12 +71,12 @@ fn run_native(name: &str, src: &str) -> String {
     let t = Tmp::new(name, src);
     let chk = run(&["check"], &t.0);
     assert!(quiet(&text(&chk.stdout)) && chk.status.success(), "{}{}", text(&chk.stdout), text(&chk.stderr));
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(tree.status.code(), Some(0), "{}{}", text(&tree.stdout), text(&tree.stderr));
     let vm = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(vm.status.code(), Some(0), "{}{}", text(&vm.stdout), text(&vm.stderr));
     assert_eq!(text(&tree.stdout), text(&vm.stdout), "VM の出力が木走査と違う");
-    assert!(!text(&vm.stderr).contains("vm engine skipped"), "VM が KIR に下ろせず木走査へ退避した: {}", text(&vm.stderr));
+    assert!(!text(&vm.stderr).contains("E9040"), "VM が KIR に下ろせず木走査へ退避した: {}", text(&vm.stderr));
     let cache = scratch::Scratch::at(format!("ksn_rawbuf_cache_{}_{}", std::process::id(), name));
     let b = Command::new(exe()).arg("build").current_dir(&t.0).env("KSN_CACHE_DIR", &cache).output().unwrap();
     let _ = fs::remove_dir_all(&cache);
@@ -375,7 +375,7 @@ fn vec_methods_written_in_kasane_match_the_builtin_ones_natively() {
     // KIR は `Vec` の基本メソッドを `alloc/vec.ksn` (Kasane。`Buf` の上) の単相インスタンスで下ろす。
     // 木走査 (組み込み) と、Kasane 版のネイティブの出力が一致する。
     let t = Tmp::new("vec_kasane", VEC_KASANE);
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(tree.status.code(), Some(0), "{}{}", text(&tree.stdout), text(&tree.stderr));
     let cache = scratch::Scratch::at(format!("ksn_rawbuf_cache_{}_vk", std::process::id()));
     let b = Command::new(exe()).arg("build").current_dir(&t.0).env("KSN_CACHE_DIR", &cache).output().unwrap();
@@ -446,7 +446,7 @@ end t.main
 #[test]
 fn vec_tree_walker_runs_the_kasane_body_for_capacity_and_insert() {
     let t = Tmp::new("vec_tree", VEC_TREE);
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(tree.status.code(), Some(0), "{}{}", text(&tree.stdout), text(&tree.stderr));
     // 期待値: 容量 10 → 11 個目で 10 * 2 + 4 = 24 → reserve(50) は必要量 61 (> 52)。
     assert_eq!(text(&tree.stdout), "cap=10\ncap=24\nlen=11\noob\nnone\ncap=61\n");

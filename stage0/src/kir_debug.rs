@@ -713,18 +713,20 @@ pub struct Gen<'a> {
     pub out: Vec<(Func, BTreeSet<String>)>,
     /// `String` へ追記する版を作るか (`String.push_display` / `push_debug` の下ろし)。
     sink: bool,
+    /// 順序の関数を `partial_cmp` / `<` の向き (派生の辞書式。手書きの `cmp` は引かない) で作るか。
+    pmode: bool,
 }
 
 impl<'a> Gen<'a> {
     pub fn new(p: &'a Program, aggs: &'a RefCell<AggTab>) -> Gen<'a> {
         SINK_MODE.with(|c| c.set(false));
-        Gen { p, aggs, done: HashSet::new(), out: vec![], sink: false }
+        Gen { p, aggs, done: HashSet::new(), out: vec![], sink: false, pmode: false }
     }
 
     /// `String` へ追記する版の表示の関数を作る生成 (鍵は `<型>.$debug.s`、最後の引数が `String` の先頭への参照)。
     pub fn new_sink(p: &'a Program, aggs: &'a RefCell<AggTab>) -> Gen<'a> {
         SINK_MODE.with(|c| c.set(true));
-        Gen { p, aggs, done: HashSet::new(), out: vec![], sink: true }
+        Gen { p, aggs, done: HashSet::new(), out: vec![], sink: true, pmode: false }
     }
 
     /// 型 `src` を `Display` で `String` へ書く関数 `(値, String の先頭への参照)` の鍵。
@@ -907,6 +909,21 @@ impl<'a> Gen<'a> {
     /// 元の型 `src` (KIR の型 `ty`) の順序の関数 `(a, b) -> usize` (0 = 小さい、1 = 等しい、2 = 大きい) の鍵。
     /// 整数・bool・char・`&str` / `String`・`Option` / `Result`・派生の `Ord` (または手書きの `cmp`) を持つ構造体・列挙型。
     pub fn need_cmp(&mut self, src: &Src, ty: Ty, file: &str) -> Result<String, String> {
+        self.pmode = false;
+        self.need_cmp_in(src, ty, file)
+    }
+
+    /// `need_cmp` の `partial_cmp` / `<` の向き: 構造体・列挙型は派生の辞書式 (`derive [PartialOrd]` か `[Ord]`) で比べ、手書きの `cmp` は引かない。
+    pub fn need_pcmp(&mut self, src: &Src, ty: Ty, file: &str) -> Result<String, String> {
+        self.pmode = true;
+        self.need_cmp_in(src, ty, file)
+    }
+
+    fn ck(&self, key: &str) -> String {
+        if self.pmode { format!("{}.$pcmp", key) } else { cmp_key(key) }
+    }
+
+    fn need_cmp_in(&mut self, src: &Src, ty: Ty, file: &str) -> Result<String, String> {
         let fat = self.fat()?;
         let (src, ty) = Self::scalar_ref_src(src, ty);
         match (src, ty) {
@@ -929,7 +946,7 @@ impl<'a> Gen<'a> {
                 }
                 self.agg_cmp(name, name, i, file)
             }
-            (Src::Ref(_, inner, _), t) => self.need_cmp(inner, t, file),
+            (Src::Ref(_, inner, _), t) => self.need_cmp_in(inner, t, file),
             (other, t) => Err(format!("型 {} ({}) の順序は未対応", show(other), t.name())),
         }
     }
@@ -986,7 +1003,7 @@ impl<'a> Gen<'a> {
     /// `Option` / `Result` の順序: タグが偽の枝 (`None` / `Ok`) が小さい。同じ枝ならペイロードの順序。
     fn two_cmp(&mut self, src: &Src, ty: Ty, file: &str) -> Result<String, String> {
         let name = kname(&show(src));
-        let k = cmp_key(&name);
+        let k = self.ck(&name);
         if !self.done.insert(k.clone()) {
             return Ok(k);
         }
@@ -1019,7 +1036,7 @@ impl<'a> Gen<'a> {
                 Some((psrc, pty)) if pty != Ty::Unit => {
                     let pa = b.emit(pty, Op::Payload(b.v));
                     let pb = b.emit(pty, Op::Payload(b.w));
-                    let kk = self.need_cmp(&psrc, pty, file)?;
+                    let kk = self.need_cmp_in(&psrc, pty, file)?;
                     let r = b.emit(Ty::Usize, Op::Call { callee: kk.clone(), args: vec![pa, pb] });
                     callees.insert(kk);
                     b.term(Term::Ret(r));
@@ -1050,7 +1067,7 @@ impl<'a> Gen<'a> {
 
     /// 構造体・列挙型の順序。手書きの `cmp` があればそれを呼び、無ければ派生の `Ord` (構造体は欄の順、列挙型は宣言順の変種、次に欄の順)。
     fn agg_cmp(&mut self, name: &str, key: &str, i: u32, file: &str) -> Result<String, String> {
-        let k = cmp_key(key);
+        let k = self.ck(key);
         if !self.done.insert(k.clone()) {
             return Ok(k);
         }
@@ -1058,7 +1075,7 @@ impl<'a> Gen<'a> {
         let mut b = Fb::new(&[Ty::Agg(i), Ty::Agg(i)], fat);
         let mut callees: BTreeSet<String> = BTreeSet::new();
         let fname = format!("{}.cmp", name);
-        if self.p.defs.iter().any(|x| x.kw == "fn" && x.name == fname && x.body.is_some()) {
+        if !self.pmode && self.p.defs.iter().any(|x| x.kw == "fn" && x.name == fname && x.body.is_some()) {
             let ord = self.aggs.borrow_mut().lower_ty(self.p, file, &Src::Named("core.cmp.Ordering".to_string(), vec![], crate::types::Rgs::default()))?;
             let r = self.call_user_ref2(&mut b, &fname, i, ord);
             callees.insert(fname);
@@ -1084,7 +1101,7 @@ impl<'a> Gen<'a> {
             let c2 = b.c(Ty::Usize, 2);
             b.term(Term::Ret(c2));
         } else {
-            let d = self.def_of(name, "Ord")?;
+            let d = self.def_of(name, if self.pmode { "PartialOrd" } else { "Ord" })?;
             let bind = self.generic_bind(d, i);
             let gn: HashSet<String> = bind.keys().cloned().collect();
             let def = self.aggs.borrow().defs[i as usize].clone();
@@ -1155,7 +1172,7 @@ impl<'a> Gen<'a> {
     /// 各欄を順に比べ、等しくなければその結果を返す。全部等しければ現在のブロックのまま続く。
     fn field_cmp(&mut self, b: &mut Fb, fl: &[(Src, Ty, u32)], callees: &mut BTreeSet<String>, file: &str) -> Result<(), String> {
         for (src, ty, off) in fl {
-            let kk = self.need_cmp(src, *ty, file)?;
+            let kk = self.need_cmp_in(src, *ty, file)?;
             let x = b.emit(*ty, Op::Field { a: b.v, off: *off });
             let y = b.emit(*ty, Op::Field { a: b.w, off: *off });
             let r = b.emit(Ty::Usize, Op::Call { callee: kk.clone(), args: vec![x, y] });
@@ -1170,6 +1187,236 @@ impl<'a> Gen<'a> {
             b.at(next);
         }
         Ok(())
+    }
+
+    /// 元の型 `src` (KIR の型 `ty`) の `Hash` の関数 `(値, state) -> ()` の鍵 (`st` は state の参照の型 `&mut core.hash.Fnv64`)。
+    /// 整数・bool・char (値のリトルエンディアンのバイト列を `core.hash.fnv_int` へ)・`&str` / `String` (バイト列を `Fnv64.write_bytes` へ)・
+    /// `Option` / `Result` (タグ 1 バイト、次にペイロード)・派生の `Hash` を持つ構造体・タプル・列挙型 (列挙型はタグ 4 バイト、次に欄の順)。
+    pub fn need_hash(&mut self, src: &Src, ty: Ty, st: Ty, file: &str) -> Result<String, String> {
+        let fat = self.fat()?;
+        let (src, ty) = Self::scalar_ref_src(src, ty);
+        match (src, ty) {
+            (Src::Prim(s), Ty::Bool) if s == "bool" => Ok(self.scalar_hash("bool", ty, 1, st, fat)),
+            (Src::Prim(s), Ty::U32) if s == "char" => Ok(self.scalar_hash("char", ty, 4, st, fat)),
+            (Src::Prim(_), t) if t.is_int() && t.bits() <= 64 => Ok(self.scalar_hash(&t.name(), t, (t.bits() / 8) as i128, st, fat)),
+            (_, t) if is_str(src, t, fat) => Ok(self.str_hash(fat, fat, "str", st)),
+            (Src::Named(name, _, _), t) if name == "alloc.string.String" && matches!(t, Ty::Agg(_)) => Ok(self.str_hash(fat, t, "string", st)),
+            (_, t) if two_arms(src, t).is_some() => self.two_hash(src, t, st, file),
+            (Src::Named(name, args, _), Ty::Agg(i)) => {
+                if !args.is_empty() {
+                    let inst = self.aggs.borrow().generic_args.get(&i).filter(|(fq, _)| fq == name).map(|(fq, as_)| {
+                        format!("{}<{}>", fq, as_.iter().map(show).collect::<Vec<_>>().join(",")).replace(' ', "")
+                    });
+                    let Some(inst) = inst else { return Err(format!("型 {} ({}) の hash は未対応", show(src), ty.name())) };
+                    return self.agg_hash(name, &inst, i, st, file);
+                }
+                self.agg_hash(name, name, i, st, file)
+            }
+            (Src::Tuple(es), Ty::Agg(i)) => self.tuple_hash(es, i, st, file),
+            (Src::Ref(_, inner, _), t) => self.need_hash(inner, t, st, file),
+            (other, t) => Err(format!("型 {} ({}) の hash は未対応", show(other), t.name())),
+        }
+    }
+
+    fn hash_key(name: &str) -> String {
+        format!("{}.$hash", name)
+    }
+
+    /// 現在のブロックで、整数 `x` (U64 に広げた値) の下位 `w` バイトを state へ足す。
+    fn hash_int(b: &mut Fb, x: VId, w: i128, callees: &mut BTreeSet<String>) {
+        let wv = b.c(Ty::Usize, w);
+        let callee = "core.hash.fnv_int".to_string();
+        callees.insert(callee.clone());
+        b.emit(Ty::Unit, Op::Call { callee, args: vec![b.w, x, wv] });
+    }
+
+    /// 真偽値 `x` を 0 / 1 の U64 にする。
+    fn bool_u64(b: &mut Fb, x: VId) -> VId {
+        let (yes, _) = b.block(&[]);
+        let (no, _) = b.block(&[]);
+        let (j, jp) = b.block(&[Ty::U64]);
+        b.br_if(x, yes, no);
+        b.at(yes);
+        let one = b.c(Ty::U64, 1);
+        b.goto(j, vec![one]);
+        b.at(no);
+        let zero = b.c(Ty::U64, 0);
+        b.goto(j, vec![zero]);
+        b.at(j);
+        jp[0]
+    }
+
+    fn scalar_hash(&mut self, name: &str, ty: Ty, w: i128, st: Ty, fat: Ty) -> String {
+        let k = Self::hash_key(name);
+        if self.done.insert(k.clone()) {
+            let mut b = Fb::new(&[ty, st], fat);
+            let x = if ty == Ty::Bool {
+                let v = b.v;
+                Self::bool_u64(&mut b, v)
+            } else if ty == Ty::U64 {
+                b.v
+            } else {
+                b.emit(Ty::U64, Op::Conv { src: ty, a: b.v })
+            };
+            let mut callees = BTreeSet::new();
+            Self::hash_int(&mut b, x, w, &mut callees);
+            let u = b.c(Ty::Unit, 0);
+            b.term(Term::Ret(u));
+            let f = b.build(&k, Ty::Unit, false);
+            self.add(f, callees);
+        }
+        k
+    }
+
+    /// `&str` (`fat`) / `String` (先頭の {ptr, len}) のバイト列を `Fnv64.write_bytes` へ。
+    fn str_hash(&mut self, fat: Ty, ty: Ty, name: &str, st: Ty) -> String {
+        let k = Self::hash_key(name);
+        if self.done.insert(k.clone()) {
+            let mut b = Fb::new(&[ty, st], fat);
+            let (a, state) = (b.v, b.w);
+            let bytes = if ty == fat {
+                a
+            } else {
+                let (p, l) = (b.emit(Ty::Ptr(0), Op::Field { a, off: 0 }), b.emit(Ty::Usize, Op::Field { a, off: 8 }));
+                b.emit(fat, Op::Make { variant: None, fields: vec![p, l] })
+            };
+            let callee = "core.hash.Fnv64.write_bytes".to_string();
+            b.emit(Ty::Unit, Op::Call { callee: callee.clone(), args: vec![state, bytes] });
+            let u = b.c(Ty::Unit, 0);
+            b.term(Term::Ret(u));
+            let f = b.build(&k, Ty::Unit, false);
+            self.add(f, BTreeSet::from([callee]));
+        }
+        k
+    }
+
+    /// 各欄の hash を順に呼ぶ。
+    fn field_hash(&mut self, b: &mut Fb, fl: &[(Src, Ty, u32)], st: Ty, callees: &mut BTreeSet<String>, file: &str) -> Result<(), String> {
+        for (src, ty, off) in fl {
+            let kk = self.need_hash(src, *ty, st, file)?;
+            let x = b.emit(*ty, Op::Field { a: b.v, off: *off });
+            b.emit(Ty::Unit, Op::Call { callee: kk.clone(), args: vec![x, b.w] });
+            callees.insert(kk);
+        }
+        Ok(())
+    }
+
+    fn two_hash(&mut self, src: &Src, ty: Ty, st: Ty, file: &str) -> Result<String, String> {
+        let name = kname(&show(src));
+        let k = Self::hash_key(&name);
+        if !self.done.insert(k.clone()) {
+            return Ok(k);
+        }
+        let (t_arm, f_arm) = two_arms(src, ty).expect("two_arms を確かめてから呼ぶ");
+        let fat = self.fat()?;
+        let mut callees: BTreeSet<String> = BTreeSet::new();
+        let mut b = Fb::new(&[ty, st], fat);
+        let tag = b.emit(Ty::Bool, Op::Tag(b.v));
+        let tu = Self::bool_u64(&mut b, tag);
+        Self::hash_int(&mut b, tu, 1, &mut callees);
+        let (yes, _) = b.block(&[]);
+        let (no, _) = b.block(&[]);
+        b.br_if(tag, yes, no);
+        for (blk, (_, pay)) in [(yes, t_arm), (no, f_arm)] {
+            b.at(blk);
+            if let Some((psrc, pty)) = pay {
+                if pty != Ty::Unit {
+                    let pv = b.emit(pty, Op::Payload(b.v));
+                    let kk = self.need_hash(&psrc, pty, st, file)?;
+                    b.emit(Ty::Unit, Op::Call { callee: kk.clone(), args: vec![pv, b.w] });
+                    callees.insert(kk);
+                }
+            }
+            let u = b.c(Ty::Unit, 0);
+            b.term(Term::Ret(u));
+        }
+        let f = b.build(&k, Ty::Unit, false);
+        self.add(f, callees);
+        Ok(k)
+    }
+
+    fn tuple_hash(&mut self, es: &[Src], i: u32, st: Ty, file: &str) -> Result<String, String> {
+        let name = kname(&show(&Src::Tuple(es.to_vec())));
+        let k = Self::hash_key(&name);
+        if !self.done.insert(k.clone()) {
+            return Ok(k);
+        }
+        let fat = self.fat()?;
+        let def = self.aggs.borrow().defs[i as usize].clone();
+        let AggKind::Tuple(fs) = &def.kind else {
+            return Err(format!("{} は集成体のタプルでない", name));
+        };
+        let mut b = Fb::new(&[Ty::Agg(i), st], fat);
+        let mut callees: BTreeSet<String> = BTreeSet::new();
+        let fl: Vec<(Src, Ty, u32)> = es.iter().zip(fs).map(|(s, f)| (s.clone(), f.ty, f.off)).collect();
+        self.field_hash(&mut b, &fl, st, &mut callees, file)?;
+        let u = b.c(Ty::Unit, 0);
+        b.term(Term::Ret(u));
+        let f = b.build(&k, Ty::Unit, false);
+        self.add(f, callees);
+        Ok(k)
+    }
+
+    /// 構造体・列挙型の `Hash`。手書きの `hash` を持つ型は、入れ子では未対応 (呼ぶ関数の下ろしが要る)。
+    fn agg_hash(&mut self, name: &str, key: &str, i: u32, st: Ty, file: &str) -> Result<String, String> {
+        let k = Self::hash_key(key);
+        if !self.done.insert(k.clone()) {
+            return Ok(k);
+        }
+        let d = self.def_of(name, "Hash")?;
+        let bind = self.generic_bind(d, i);
+        let gn: HashSet<String> = bind.keys().cloned().collect();
+        let fat = self.fat()?;
+        let def = self.aggs.borrow().defs[i as usize].clone();
+        let mut b = Fb::new(&[Ty::Agg(i), st], fat);
+        let mut callees: BTreeSet<String> = BTreeSet::new();
+        match &def.kind {
+            AggKind::Struct(fs) => {
+                let uf = self.aggs.borrow().unit_fields.clone();
+                let fl: Vec<(Src, Ty, u32)> = d.fields.iter().filter(|(n, _, _)| !uf.contains(&(i, n.clone()))).zip(fs).map(|((_, fv, _), f)| (super::mono::subst_ty(&from_v(fv, &gn), &bind), f.ty, f.off)).collect();
+                self.field_hash(&mut b, &fl, st, &mut callees, file)?;
+                let u = b.c(Ty::Unit, 0);
+                b.term(Term::Ret(u));
+            }
+            AggKind::Enum(vs) => {
+                let ta = b.emit(Ty::I32, Op::Tag(b.v));
+                let tu = b.emit(Ty::U64, Op::Conv { src: Ty::I32, a: ta });
+                Self::hash_int(&mut b, tu, 4, &mut callees);
+                let (done, _) = b.block(&[]);
+                for (kk, (v, (_, tys))) in vs.iter().zip(&d.variants).enumerate() {
+                    let last = kk + 1 == vs.len();
+                    let (yes, no) = if last {
+                        (None, None)
+                    } else {
+                        let c = b.c(Ty::I32, kk as i128);
+                        let hit = b.cmp(Cc::Eq, Ty::I32, ta, c);
+                        let (y, _) = b.block(&[]);
+                        let (n, _) = b.block(&[]);
+                        b.br_if(hit, y, n);
+                        (Some(y), Some(n))
+                    };
+                    if let Some(y) = yes {
+                        b.at(y);
+                    }
+                    let fl: Vec<(Src, Ty, u32)> = tys.iter().zip(&v.fields).map(|(fv, f)| (super::mono::subst_ty(&from_v(fv, &gn), &bind), f.ty, f.off)).collect();
+                    self.field_hash(&mut b, &fl, st, &mut callees, file)?;
+                    b.goto(done, vec![]);
+                    if let Some(n) = no {
+                        b.at(n);
+                    }
+                }
+                if vs.is_empty() {
+                    b.goto(done, vec![]);
+                }
+                b.at(done);
+                let u = b.c(Ty::Unit, 0);
+                b.term(Term::Ret(u));
+            }
+            AggKind::Tuple(_) | AggKind::Array(..) => return Err("タプル・配列の hash は未対応".to_string()),
+        }
+        let func = b.build(&k, Ty::Unit, false);
+        self.add(func, callees);
+        Ok(k)
     }
 
     /// `&T` のソース型で、KIR の型が T のスカラーなら、T として扱う。
@@ -1721,6 +1968,15 @@ impl<'a> Gen<'a> {
         }
         if derive == "Ord" && !d.derive.iter().any(|x| x == "Ord") {
             return Err(format!("型 {} は derive [Ord] も手書きの cmp も持たない", name));
+        }
+        if derive == "PartialOrd" && !d.derive.iter().any(|x| x == "PartialOrd" || x == "Ord") {
+            return Err(format!("型 {} は derive [PartialOrd] も derive [Ord] も持たない", name));
+        }
+        if derive == "Hash" && !d.derive.iter().any(|x| x == "Hash") {
+            return Err(format!("型 {} は derive [Hash] を持たない", name));
+        }
+        if derive == "Hash" && p.defs.iter().any(|x| x.kw == "fn" && x.name == format!("{}.hash", name)) {
+            return Err(format!("型 {} は利用者の hash を持つ (入れ子では未対応。呼ぶ関数の下ろしが要る)", name));
         }
         if derive == "PartialEq" && p.defs.iter().any(|x| x.kw == "fn" && x.name == format!("{}.eq", name)) {
             return Err(format!("型 {} は利用者の eq を持つ (未対応。呼ぶ関数の下ろしが要る)", name));

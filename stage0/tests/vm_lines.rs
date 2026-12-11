@@ -37,7 +37,7 @@ fn tree_location(d: &PathBuf) -> String {
 fn vm_location(d: &PathBuf) -> String {
     let o = Command::new(exe()).args(["run", "--engine=vm"]).current_dir(d).env("KSN_CACHE_DIR", d.join(".cache")).env("KSN_PANIC_LOC", "1").stdin(Stdio::null()).output().unwrap();
     let err = String::from_utf8_lossy(&o.stderr).to_string();
-    assert!(!err.contains("vm engine skipped"), "{}", err);
+    assert!(!err.contains("E9040"), "{}", err);
     assert_eq!(o.status.code(), Some(101), "{}", err);
     err.lines().find(|l| l.starts_with("  in ")).unwrap_or_else(|| panic!("位置が出ない: {}", err)).trim().to_string()
 }

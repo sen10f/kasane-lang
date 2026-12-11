@@ -237,7 +237,7 @@ fn kasane_hashmap_and_btreemap_match_a_model_in_tree_walker() {
     let t = Tmp::new("model", &scratch_source());
     let chk = run(&["check"], &t.0);
     assert!(chk.status.success() && quiet(&text(&chk.stdout)), "{}{}", text(&chk.stdout), text(&chk.stderr));
-    let r = run(&["run", "--engine=tree"], &t.0);
+    let r = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(r.status.code(), Some(0), "{}{}", text(&r.stdout), text(&r.stderr));
     assert_eq!(text(&r.stdout), "ok\n");
 }

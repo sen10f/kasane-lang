@@ -14,10 +14,10 @@ use std::process::Command;
 
 fn three_way(name: &str, src: &str, want: &str) {
     let t = Tmp::new(name, src);
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(!vm_err.contains("vm engine skipped"), "{}: VM が木走査へ退避した: {}", name, vm_err);
+    assert!(!vm_err.contains("E9040"), "{}: VM が木走査へ退避した: {}", name, vm_err);
     assert_eq!(vm.status.code(), tree.status.code(), "{}: 終了コード", name);
     assert_eq!(text(&vm.stdout), want, "{}: VM の標準出力", name);
     assert_eq!(text(&tree.stdout), want, "{}: 木走査の標準出力", name);

@@ -246,6 +246,9 @@ impl<'a> Lw<'a> {
     /// 関数値でない・同じ署名・含まれないときは `v` のまま (型の照合は署名の添字を見ないので通り、`calli` は値の型の署名で照らす)。
     /// 組 (`(fn#a, i64)`) は欄の署名ごとに別の集成体なので、所有物を持たない組なら欄ごとに広げて `want` の組に組み直す。
     pub(super) fn coerce_fn(&mut self, v: VId, want: Ty) -> VId {
+        if let Some(g) = super::coll::guard_wrap(self, v, want) {
+            return g;
+        }
         // 型を消した関数値の組 (`clo#<署名>`): 署名の違いは番地を変換して組み直す。
         let (ca, cb) = (self.aggs.borrow().clo_of(self.vty(v)), self.aggs.borrow().clo_of(want));
         if let (Some(a), Some(b)) = (ca, cb) {

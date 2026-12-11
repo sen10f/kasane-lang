@@ -303,7 +303,8 @@ fn d3_fix_rewrites_fix_rows_so_they_lower_natively() {
         let t = Tmp::new_raw(name, src);
         let before = run(&["run"], &t.0);
         let want = outs.iter().find(|o| o.0 == name).unwrap().1;
-        assert_eq!((before.status.code(), text(&before.stdout).as_str()), (Some(0), want), "{}: {}", name, text(&before.stderr));
+        // 下ろせない形 (一時の値のフィールドからの所有物の移動) は VM も E9040 で止まる (木走査の退避先は廃止した)。
+        assert!(before.status.code() == Some(1) && text(&before.stderr).contains("E9040") && text(&before.stdout) == want, "{}: {}", name, text(&before.stderr));
         let (_, out) = d3_run(&["fix"], &t, &[]);
         let now = std::fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
         assert_eq!(now != src, fixed, "{}: {}\n{}", name, out, now);

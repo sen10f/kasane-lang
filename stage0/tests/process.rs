@@ -72,8 +72,7 @@ fn both_env_toml(name: &str, src: &str, mid: &str, want: &str, envs: &[(&str, &s
         // L5: 根の `[scope]` の写しの広がりは lock の承認が要る (人の代わりに今の差分のトークンで承認する)。
         common::accept_root_scope(&t.0);
     }
-    // VM と木走査。範囲のあるパッケージの木走査は R1〜R4 で止まる (scope_env.rs・scope_fs.rs が確かめる) ので VM だけ。
-    let engines: &[&[&str]] = if mid.is_empty() { &[&["run"], &["run", "--engine=tree"]] } else { &[&["run"]] };
+    let engines: &[&[&str]] = &[&["run"]];
     for args in engines.iter().copied() {
         let o = Command::new(exe()).args(args).envs(envs.iter().copied()).current_dir(&t.0).output().expect("spawn ksn");
         assert_eq!(o.status.code(), Some(0), "{name} {args:?}: {}\n{}", text(&o.stdout), text(&o.stderr));
@@ -555,11 +554,6 @@ fn spawn_scope_matches_absolute_paths_and_ignores_a_shadowing_path() {
     let n = Command::new(&native).env("PATH", &shadow).current_dir(&t.0).output().unwrap();
     assert_ne!(n.status.code(), Some(0), "output の echo も拒まれて Err で終わるはず: {}\n{}", text(&n.stdout), text(&n.stderr));
     assert!(text(&n.stdout).starts_with("echo : denied\n/usr/bin/echo : ok\n"), "PATH の先頭の別の echo が通った: {}", text(&n.stdout));
-    // 範囲を書いたパッケージは、照合しない木走査では走らない。
-    let o = Command::new(exe()).args(["run", "--engine=tree"]).env("PATH", path).current_dir(&t.0).output().unwrap();
-    let log = text(&o.stdout) + &text(&o.stderr);
-    assert_ne!(o.status.code(), Some(0), "{log}");
-    assert!(log.contains("do not enforce the [scope]"), "{log}");
 }
 
 /// bench/tasks/process_status の参照解は、範囲に使う道具を書けば `ksn test` が通り、空の範囲なら通らない。

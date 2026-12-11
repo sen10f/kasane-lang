@@ -934,7 +934,7 @@ pub fn spawn_allowed(table: &str, abs: &str) -> bool {
 }
 
 /// 範囲の表があるのに照合しない実行の道 (木走査・`ksn kir --run/--native`) が止まるときの文言。
-pub const NO_SCOPE_ENGINE: &str = "the tree-walking interpreter and `ksn kir --run/--native` do not enforce the [scope] of io.fs.* / io.net.* / env.vars / process.spawn (Unsupported); use the VM (ksn run / ksn test) or a native build";
+pub const NO_SCOPE_ENGINE: &str = "`ksn kir --run/--native` do not enforce the [scope] of io.fs.* / io.net.* / env.vars / process.spawn (Unsupported); use the VM (ksn run / ksn test) or a native build";
 
 static FS_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());
 static NET_TABLE: std::sync::RwLock<String> = std::sync::RwLock::new(String::new());

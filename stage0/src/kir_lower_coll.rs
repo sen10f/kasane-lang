@@ -34,12 +34,12 @@ const BUF: &str = "alloc.raw.Buf";
 
 /// いま下ろしている関数が、`alloc/vec.ksn` の `Vec` の基本メソッド (中身は `Buf` = 組み込みのヘッダ操作) か。
 pub(crate) fn in_vec_base(lw: &Lw) -> bool {
-    lw.def.name.strip_prefix("alloc.vec.Vec.").is_some_and(|m| crate::interp::KASANE_VEC_BASE.contains(&m))
+    lw.def.name.strip_prefix("alloc.vec.Vec.").is_some_and(|m| crate::natives::KASANE_VEC_BASE.contains(&m))
 }
 
 /// いま下ろしている関数が、`alloc/string.ksn` の `String` の基本メソッドか (中身は `Buf<u8>` = `String` と同じヘッダ)。
 pub(crate) fn in_string_base(lw: &Lw) -> bool {
-    lw.def.name.strip_prefix("alloc.string.String.").is_some_and(|m| crate::interp::KASANE_STRING_BASE.contains(&m))
+    lw.def.name.strip_prefix("alloc.string.String.").is_some_and(|m| crate::natives::KASANE_STRING_BASE.contains(&m))
 }
 
 /// ヘッダを持つ「Vec の仲間」(`Vec` と `Buf`) の名前か。
@@ -106,6 +106,12 @@ pub(crate) struct CollCx {
     pub(crate) kinds: BTreeMap<usize, Kind>,
     /// スロット番号 → 関数値 (`fn(..)` 型、実行時は `ptr`) の型。`let f = b.on_click` の `f` を `f(x)` と呼ぶ間接呼び出しに使う。
     pub(crate) fnptr_tys: BTreeMap<usize, Src>,
+    /// `capture [move x]` の状態の置き場への参照 (`CapHow::State`)。取り込み側の枠を指すので、`alloc.closure.pack` で環境 (ヒープ) へ移せない。
+    pub(crate) state_refs: std::collections::BTreeSet<VId>,
+    /// クロージャの本体で、`&mut` の取り込みの参照を持つスロット。`x = v` の名前での代入は参照の先へ書く。
+    pub(crate) cap_mut_refs: std::collections::BTreeSet<usize>,
+    /// クロージャの本体の戻り値の型 (`?` の誤りの型の変換の相手。外側の関数の戻り値ではない)。
+    pub(crate) closure_ret_src: Option<Src>,
     /// 値の位置 (ブロックの最後・`match` の腕) に置かれたクロージャ式の節の番号。関数の番地の値にする (`closure_value`)。
     pub(crate) closure_val: std::collections::BTreeSet<u32>,
     /// 固定長配列への参照のスロット → 要素数 N (`&[T; N]` / `&mut [T; N]` のパラメータと、
@@ -142,6 +148,10 @@ pub(crate) struct CollCx {
     pub(crate) cap_owned_hdr: std::collections::BTreeSet<VId>,
     /// 関数の入口で確保する `alloca` (ブロック 0 の先頭に置く)。
     pub(crate) allocas: Vec<Inst>,
+    /// `array_field_place` / `index_field_array_place` が番地から辿った配列の欄への参照 (値の欄の写しのときは `None`)。`place` が受け手の写しを作るのに使う。
+    pub(crate) arr_ref: Option<VId>,
+    /// 配列の欄を受け手とするメソッドの写し (参照の先の欄, 写しの領域, 配列の集成体)。呼び出しのあと、欄が `&mut` なら写しを書き戻す。
+    pub(crate) arr_wb: Option<(Option<VId>, VId, u32)>,
     /// 借用の (`&Vec` などの) 変数のスロット。所有しないので、移動の検査と解放の対象にしない。
     pub(crate) borrowed: BTreeSet<usize>,
     /// この関数から下ろしたクロージャの関数 (本体の関数とは別に出す)。
@@ -854,14 +864,21 @@ pub(crate) fn drop_value(lw: &mut Lw, v: VId, t: Ty) {
                     lw.cur = Some(yes);
                     ud_join = Some(join);
                 }
-                let slot = emit_alloca(lw, d.size.max(8));
-                let pt = Pointee::of(t).expect("集成体は参照できる");
-                let r = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: slot });
-                lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
-                let fname = if fname == super::agg::GENERIC_DROP { generic_drop_fn(lw, i) } else { fname };
-                lw.callees.insert(fname.clone());
-                lw.emit(Ty::Unit, Op::Call { callee: fname, args: vec![r] });
-                v = lw.emit(t, Op::Load(r));
+                if let (true, AggKind::Struct(fs)) = (d.name.starts_with(super::agg::MUTEX_GUARD) && d.name.contains('<'), &d.kind) {
+                    // ロックのガード: mutex を外す (本体を持たない宣言の `drop` は呼ばず、`release_guard` と同じ `munlock`)。
+                    let mf = fs.iter().find(|f| f.name == "m").unwrap_or_else(|| panic!("MutexGuard は m を持つ: {} {:?}", d.name, fs.iter().map(|f| f.name.clone()).collect::<Vec<_>>()));
+                    let m = lw.emit(Ty::Ptr(0), Op::Field { a: v, off: mf.off });
+                    super::thread_lower::rt_call(lw, super::thread_lower::MUNLOCK, vec![m], Ty::Unit);
+                } else {
+                    let slot = emit_alloca(lw, d.size.max(8));
+                    let pt = Pointee::of(t).expect("集成体は参照できる");
+                    let r = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: slot });
+                    lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
+                    let fname = if fname == super::agg::GENERIC_DROP { generic_drop_fn(lw, i) } else { fname };
+                    lw.callees.insert(fname.clone());
+                    lw.emit(Ty::Unit, Op::Call { callee: fname, args: vec![r] });
+                    v = lw.emit(t, Op::Load(r));
+                }
             }
             match d.kind {
                 AggKind::Struct(fs) | AggKind::Tuple(fs) => {
@@ -1071,6 +1088,39 @@ pub(crate) fn end_guards(lw: &mut Lw, mark: usize) {
     }
 }
 
+/// `lock()` の結果 (`&mut T`。未束縛の一時か、束縛したガードの変数) `v` を、ガードの構造体 `want` (`Option<MutexGuard>` のペイロードなど) にする。
+/// ガードの持ち主が移るので、元の印を落として (文の終わり・スコープの終わりで外さない)、構造体の値が外す責めを持つ。
+pub(crate) fn guard_wrap(lw: &mut Lw, v: VId, want: Ty) -> Option<VId> {
+    let Ty::Agg(ai) = want else { return None };
+    let d = lw.agg_def(ai);
+    if !d.name.starts_with(super::agg::MUTEX_GUARD) || !d.name.contains('<') {
+        return None;
+    }
+    let Ty::Ref(true, _) = lw.vty(v) else { return None };
+    let AggKind::Struct(fs) = d.kind else { return None };
+    let (m, flag) = match lw.coll.stmt_guards.iter().position(|(x, _, _)| *x == v) {
+        Some(pos) => {
+            let (_, m, flag) = lw.coll.stmt_guards.remove(pos);
+            (m, flag)
+        }
+        // 束縛したガードの変数 (`Some(g)`): 束縛の時の (mutex, 印)。
+        None => *lw.coll.guard_slots.iter().find(|(sl, _)| lw.slots[**sl].0 == v)?.1,
+    };
+    set_flag(lw, flag, false);
+    let k = fs.iter().position(|f| f.name == "r")?;
+    let Ty::Ptr(rk) = fs[k].ty else { return None };
+    let r = lw.emit(Ty::Ptr(rk), Op::Bitcast { src: lw.vty(v), a: v });
+    let fields: Vec<VId> = fs
+        .iter()
+        .map(|f| match f.name.as_str() {
+            "r" => r,
+            "m" => m,
+            _ => lw.emit(Ty::Bool, Op::Const(1)),
+        })
+        .collect();
+    Some(lw.emit(want, Op::Make { variant: None, fields }))
+}
+
 /// `let g = M.lock()` の束縛: 値 `v` が未束縛のガードなら、その変数のスロットに結び付けて文の終わりで外さないようにする。
 pub(crate) fn bind_guard(lw: &mut Lw, name: &str, v: VId) {
     let Some(pos) = lw.coll.stmt_guards.iter().position(|(x, _, _)| *x == v) else { return };
@@ -1253,6 +1303,14 @@ pub(crate) fn assign_checked(lw: &mut Lw, s: usize, v: VId, line: usize) -> LR<(
         drop_hdr(lw, h);
         store_vec(lw, h, v);
         return Ok(());
+    }
+    // `capture [&mut x]` の本体の `x = v`: 取り込んだ参照の先へ書く (`*x = v` と同じ)。
+    if let (true, Ty::Ref(true, p)) = (lw.coll.cap_mut_refs.contains(&s), lw.slots[s].1) {
+        if lw.vty(v) == p.ty() {
+            let r = lw.read_slot(s);
+            lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
+            return Ok(());
+        }
     }
     let v = lw.coerce_fn(v, lw.slots[s].1);
     if lw.vty(v) != lw.slots[s].1 {
@@ -2003,6 +2061,26 @@ pub(crate) fn try_call(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
                 return Some(r);
             }
         }
+    }    // `NAME.m(..)` (NAME は `String` / `Vec` の static): ヘッダの番地 (`&NAME` と同じ) を借用の局所に束縛して、局所の `x.m(..)` と同じに下ろす。
+    if segs.len() >= 2 {
+        if let Some((di, rest)) = lw.path_res(&f[0]).and_then(|r| if let Target::Const(di) = r.target { Some((di, r.rest.clone())) } else { None }) {
+            if rest.len() == 1 && super::static_lower::is_place_static(lw, di) {
+                let src = from_v(&lw.p.defs[di].ret, &HashSet::new());
+                let rsrc = Src::Ref(false, Box::new(src), crate::types::Region::Unk);
+                if let Some(k @ (Kind::String | Kind::Vec(_))) = kind_of(lw, &rsrc) {
+                    let line = nline(e);
+                    let base = match super::static_lower::static_ptr(lw, di, line) {
+                        Ok(b) => b,
+                        Err(x) => return Some(Err(x)),
+                    };
+                    let hidden = format!("#static.{}", lw.p.defs[di].name);
+                    let t = lw.vty(base);
+                    bind_param(lw, &hidden, base, t, &rsrc);
+                    let sl = lw.lookup(&hidden).expect("直前に束縛した名前");
+                    return Some(try_local_method(lw, e, sl, k, &rest[0]));
+                }
+            }
+        }
     }
     // `import alloc.vec` の別名の形 (`vec.Vec.new`) も、解決した FQN で照合する。
     let segs: Vec<String> = match lw.path_res(&f[0]) {
@@ -2534,19 +2612,58 @@ fn call_closure(lw: &mut Lw, e: &V, s: usize, tupled: bool) -> LR<Option<VId>> {
 
 /// 受け手の値 (ヘッダのアドレス)。局所変数は移さずにそのまま借りる。
 fn place(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
+    lw.coll.arr_wb = None;
     if let Some(s) = local_slot(lw, e) {
         return Ok(Some(lw.slots[s].0));
     }
     // 配列の欄 (`self.buf.sub_mut(..)`): 欄の先頭の番地と長さ N のスライスの値 (`fat`) を受け手にする。
     if matches!(nname(e), "Path" | "Field") {
         let line = nline(e);
-        if let Some((Seq::Ptr(pp, n), et)) = array_field_place(lw, e, line)? {
+        lw.coll.arr_ref = None;
+        let mut found = array_field_place(lw, e, line)?;
+        // 添字の要素の配列の欄 (`ss[i].arr.reverse()`)。根が局所の Vec・スライスのときだけ (それ以外は従来の式の下ろしへ)。
+        if found.is_none() && nname(e) == "Field" && root_index_local(lw, e) {
+            found = index_field_array_place(lw, e, line)?;
+        }
+        if let Some((Seq::Ptr(mut pp, n), et)) = found {
+            // 参照の先の欄: 番地のまま要素の列にすると型つきの Ptr の検算を通らない (参照から要素の列は作れない)。欄を枠の領域へ写して受け手にし、
+            // 呼び出しのあとに書き戻す (`&mut` の受け手は排他なので、呼び出しの間に誰も欄を見ない)。
+            // 標準ライブラリ・補助の関数は型なしの Ptr の命令を置いてよいので、従来の番地のままの `fat` (写しを指さない結果も返せる)。
+            if let Some(c) = lw.coll.arr_ref.take().filter(|_| super::origin_of(&lw.def.file) == crate::kir::Origin::User) {
+                if let (Ty::Ref(m, Pointee::Agg(ai)), true) = (lw.vty(c), lw.aggs.borrow().typable_elem(et)) {
+                    let buf = lw.emit(Ty::Ptr(0), Op::FrameBytes { size: lw.agg_def(ai).size.max(1) });
+                    let r = lw.emit(Ty::Ref(true, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: buf });
+                    let v = lw.emit(Ty::Agg(ai), Op::Load(c));
+                    lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
+                    lw.coll.arr_wb = Some((m.then_some(c), buf, ai));
+                    pp = buf;
+                }
+            }
             let len = lw.emit(Ty::Usize, Op::Const(n as i128));
             let fat = lw.fat_of_elem(et);
             return Ok(Some(lw.emit(fat, Op::Make { variant: None, fields: vec![pp, len] })));
         }
     }
     lw.expr(e)
+}
+
+/// `c[i].a.b` の根 `c[i]` の `c` が局所の変数か。
+fn root_index_local(lw: &Lw, e: &V) -> bool {
+    let mut cur = e;
+    while nname(cur) == "Field" {
+        cur = &nf(cur)[0];
+    }
+    nname(cur) == "Index" && local_slot(lw, &nf(cur)[0]).is_some()
+}
+
+/// 借用を持たない結果 (欄の写しを指さない)。
+fn pay_plain(p: Pay) -> bool {
+    match p {
+        Pay::Ptr | Pay::Agg(_) => false,
+        Pay::Opt(x) => pay_plain(*x),
+        Pay::Res(a, b) => pay_plain(*a) && pay_plain(*b),
+        _ => true,
+    }
 }
 
 /// `e.m(args)` の形 (`MCall`)。受け手がコレクション系のときだけ扱い、それ以外は `None` (既定の経路へ)。
@@ -2581,7 +2698,28 @@ pub(crate) fn try_mcall(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
             lw.coll.temps.push(hdr);
             method_on(lw, e, line, None, kind, hdr, &m, items(&f[2]))
         }
-        Ok(Some(h)) => method_on(lw, e, line, slot, kind, h, &m, items(&f[2])),
+        Ok(Some(h)) => {
+            let r = method_on(lw, e, line, slot, kind, h, &m, items(&f[2]));
+            match (lw.coll.arr_wb.take(), r) {
+                (Some((dst, buf, ai)), Ok(Some(v))) => {
+                    let plain = match lw.vty(v) {
+                        Ty::Opt(p) => pay_plain(p),
+                        Ty::Res(a, b) => pay_plain(a) && pay_plain(b),
+                        t => !matches!(t, Ty::Ptr(_) | Ty::Ref(..) | Ty::Agg(_) | Ty::FnPtr(_)),
+                    };
+                    if !plain {
+                        return Some(lw.err(line, "配列の欄を受け手とするメソッドの結果が、受け手の写しを指しうる形は下ろせない"));
+                    }
+                    if let Some(c) = dst {
+                        let r = lw.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: buf });
+                        let nv = lw.emit(Ty::Agg(ai), Op::Load(r));
+                        lw.emit(Ty::Unit, Op::Store { ptr: c, val: nv });
+                    }
+                    Ok(Some(v))
+                }
+                (_, r) => r,
+            }
+        }
         Ok(None) => Ok(None),
         Err(e) => Err(e),
     })
@@ -2652,7 +2790,7 @@ pub(super) fn method_on(lw: &mut Lw, e: &V, line: usize, slot: Option<usize>, ki
             return r;
         }
     }
-    if matches!(kind, Kind::Vec(Some(_))) && !in_vec_base(lw) && !in_string_base(lw) && crate::interp::KASANE_VEC_BASE.contains(&m) {
+    if matches!(kind, Kind::Vec(Some(_))) && !in_vec_base(lw) && !in_string_base(lw) && crate::natives::KASANE_VEC_BASE.contains(&m) {
         if let Some(r) = super::ext::ext_call(lw, e, line, &kind, h, m, args, true) {
             return r;
         }
@@ -3266,6 +3404,43 @@ fn elem_addr(lw: &mut Lw, seq: Seq, i: VId, elem: Ty) -> LR<VId> {
     Ok(lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off }))
 }
 
+/// `c[i].a.b` (配列の欄まで `Field` が続き、根が添字): 要素 (所有物を持たない構造体) の番地から欄を辿った配列の置き場。
+fn index_field_array_place(lw: &mut Lw, e: &V, line: usize) -> LR<Option<(Seq, Ty)>> {
+    let mut names = vec![];
+    let mut cur = e;
+    while nname(cur) == "Field" {
+        names.push(st(&nf(cur)[1]));
+        cur = &nf(cur)[0];
+    }
+    if nname(cur) != "Index" {
+        return Ok(None);
+    }
+    names.reverse();
+    let rf = nf(cur);
+    let (seq, elem) = vec_place(lw, &rf[0], line)?;
+    let Ty::Agg(ai) = elem else { return Ok(None) };
+    if owns_heap(lw, elem) || !matches!(lw.agg_def(ai).kind, crate::kir::AggKind::Struct(_)) {
+        return Ok(None);
+    }
+    let Some(i) = lw.expr(&rf[1])? else { return Ok(None) };
+    if lw.vty(i) != Ty::Usize {
+        return lw.err(line, "添字の型が usize ではない");
+    }
+    let addr = elem_addr(lw, seq, i, elem)?;
+    let mut c = lw.emit(Ty::Ref(true, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: addr });
+    for name in &names {
+        if !matches!(lw.vty(c), Ty::Ref(_, Pointee::Agg(_))) {
+            return Ok(None);
+        }
+        c = lw.field_addr(c, name, line)?;
+    }
+    let Ty::Ref(_, Pointee::Agg(k)) = lw.vty(c) else { return Ok(None) };
+    let crate::kir::AggKind::Array(et, n) = lw.agg_def(k).kind else { return Ok(None) };
+    let p = lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(c), a: c });
+    lw.coll.arr_ref = Some(c);
+    Ok(Some((Seq::Ptr(p, n), et)))
+}
+
 /// 添字・反復の対象になる Vec・スライスの変数または `b"..."` リテラル: (置き場, 要素の型)。要素型が分からなければ拒否する。
 fn vec_place(lw: &mut Lw, e: &V, line: usize) -> LR<(Seq, Ty)> {
     if let Some(s) = local_slot(lw, e) {
@@ -3322,6 +3497,12 @@ fn vec_place(lw: &mut Lw, e: &V, line: usize) -> LR<(Seq, Ty)> {
                     }
                 }
             }
+        }
+    }
+    // 添字の要素の配列の欄 (`os[i].inner.arr[j]`): 要素の番地から欄を辿り、配列の先頭を指す `Seq::Ptr` にする (番地へ直接なので、書き込みも元へ届く)。
+    if nname(e) == "Field" {
+        if let Some(r) = index_field_array_place(lw, e, line)? {
+            return Ok(r);
         }
     }
     // `b"..."` リテラルは式そのままなので fat 値を作る。
@@ -4238,6 +4419,7 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     child.mono_done = lw.mono_done.clone();
     child.mono_shared = lw.mono_shared.clone();
     child.coll.prefix = lw.coll.prefix.clone();
+    child.coll.closure_ret_src = Some((*ret).clone());
     child.ret = rt;
     let mut ptys = cap_tys.clone();
     ptys.extend(ats.iter().copied());
@@ -4253,7 +4435,7 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     // `&mut` の借用もしないなら、値は変わらないので写しで足りる (`&id` で番地を読むだけの `spawn` の本体など)。
     let mut mut_borrowed = vec![];
     scan_mut_borrows(&f[3], &mut mut_borrowed);
-    for n in moved.iter().filter(|_| !fn_once) {
+    for n in moved.iter().filter(|n| !fn_once && !lw.coll.spawn_arg && !cap_items.iter().any(|c| &c.name == *n && matches!(c.how, CapHow::State))) {
         let frozen_scalar = !assigned.contains(n) && !mut_borrowed.contains(n) && lw.lookup(n).is_some_and(|s| lw.slots[s].1.is_scalar());
         if !frozen_scalar && (assigned.contains(n) || child.rf.is_addr_name(n)) {
             return lw.err(line, format!("move で取り込んだ {} を本体が変更する形は段階 1 の対象外 (呼び出しをまたぐ状態が要る)", n));
@@ -4273,6 +4455,11 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         match &c.how {
             // spawn のクロージャが取り込んだチャネルの端は、本体が所有して終わりで落とす (使わなかった端も)。
             CapHow::Plain if (lw.coll.spawn_arg || fn_once) && child.aggs.borrow().owns_heap(t) => bind_owned(&mut child, n, vs[0], t),
+            CapHow::Plain if matches!(t, Ty::Ref(true, _)) => {
+                child.bind_let(n, vs[0], t);
+                let sl = child.lookup(n).expect("直前に束縛した名前");
+                child.coll.cap_mut_refs.insert(sl);
+            }
             CapHow::Plain => child.bind_let(n, vs[0], t),
             // Vec / String / `&str` / スライスの借用 (または、呼び出しをまたいで取り込み側が所有する値の借用)。解放しない。
             CapHow::Borrow(k) => {
@@ -4286,6 +4473,11 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
                 bind_owned(&mut child, n, vs[0], t);
                 let sl = child.lookup(n).expect("直前に束縛した名前");
                 child.coll.kinds.insert(sl, k.clone());
+            }
+            CapHow::State => {
+                let Ty::Ref(_, p) = t else { unreachable!("State は参照") };
+                child.mark_mem(vs[0]);
+                child.bind(n, vs[0], p.ty());
             }
             CapHow::SharedScalar => {
                 let Ty::Ref(_, p) = t else { unreachable!("SharedScalar は参照") };
@@ -4437,6 +4629,9 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
     // 環境の先頭の 2 語は解放の橋と複製の橋の番地。
     let mut size = 16u32;
     for (v, t) in caps.iter().zip(&cap_tys) {
+        if lw.coll.state_refs.contains(v) {
+            return lw.err(line, "alloc.closure.pack: move で取り込んで本体が変える値の状態の置き場は取り込み側の枠にあるので、環境へ移せない (段階 1 の対象外)");
+        }
         let (kind, sz) = if lw.coll.cap_owned_hdr.contains(v) {
             let vt = lw.coll.hdr_ty.get(v).copied();
             let elem_owns = vt.and_then(|vt| lw.aggs.borrow().vec_elem(vt)).map_or(false, |e| lw.aggs.borrow().owns_heap(e));
@@ -4722,6 +4917,9 @@ enum CapHow {
     SharedScalar,
     /// `capture [move g]` のロックのガード: 値・mutex・印の 3 つ (印は取り込み側と共有)。
     Guard,
+    /// `capture [move x]` で本体が `x` を書き換える (または `&mut` で渡す) スカラー・Copy の値: 取り込み側の枠に状態の置き場を作り、
+    /// その番地 (`&mut`) を渡す。本体は番地のスロットとして `x` を読み書きし、呼び出しをまたいで状態が残る。外側の `x` は変わらない。
+    State,
 }
 
 /// `capture [...]` の各項目を、クロージャを作る位置で評価する。戻り値: (項目, 値で取り込んだ名前)。
@@ -4854,6 +5052,17 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
             return lw.err(line, format!("capture の {} は参照の変数で、取り込みは段階 1 の対象外", name));
         }
         let v = match kind.as_str() {
+            "move" if !chan_move && !fn_once && !lw.coll.spawn_arg && Pointee::of(t).is_some() && needs_state(lw, body, &name, t) => {
+                // 取り込み側の枠に状態の置き場を作り、いまの値を入れて、その番地を渡す (呼び出しをまたいで状態が残る)。
+                let p = Pointee::of(t).expect("上で確かめた");
+                let ptr = lw.alloca(p);
+                lw.mark_mem(ptr);
+                let v0 = lw.read_slot(s);
+                lw.emit(Ty::Unit, Op::Store { ptr, val: v0 });
+                lw.coll.state_refs.insert(ptr);
+                out.push(CapItem { name, vals: vec![ptr], tys: vec![lw.vty(ptr)], how: CapHow::State });
+                continue;
+            }
             "move" => {
                 if chan_move {
                     path_read(lw, s)
@@ -4878,6 +5087,18 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
         out.push(CapItem { name, vals: vec![v], tys: vec![lw.vty(v)], how });
     }
     Ok((out, moved))
+}
+
+/// `move` で取り込んだ値 `name` (型 `t`) を本体が書き換える (代入・`&mut` の借用・`&mut self` のメソッド) なら true。値を変えない
+/// スカラーは呼び出しごとの写しで足りる (`closure_lit` の `frozen_scalar`)。
+fn needs_state(lw: &Lw, body: &V, name: &str, t: Ty) -> bool {
+    let (mut assigned, mut mut_borrowed) = (vec![], vec![]);
+    super::scan_assigns(body, &mut assigned);
+    scan_mut_borrows(body, &mut mut_borrowed);
+    let mut rf = super::refs::RefCx::default();
+    rf.begin(body, lw.p);
+    let frozen_scalar = !assigned.iter().any(|a| a == name) && !mut_borrowed.iter().any(|a| a == name) && t.is_scalar();
+    !frozen_scalar && (assigned.iter().any(|a| a == name) || rf.is_addr_name(name))
 }
 
 /// 取り込んだ名前 `name` の型: 本体の中の、その名前だけの経路の式の型 (取り込みの項目は式でないので型表に載らない)。
@@ -5055,6 +5276,7 @@ pub(crate) fn array_field_place(lw: &mut Lw, e: &V, line: usize) -> LR<Option<(S
         let Ty::Ref(_, Pointee::Agg(k)) = lw.vty(c) else { return Ok(None) };
         let Some((et, n)) = is_arr(lw, Ty::Agg(k)) else { return Ok(None) };
         let p = lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(c), a: c });
+        lw.coll.arr_ref = Some(c);
         return Ok(Some((Seq::Ptr(p, n), et)));
     }
     let Ty::Agg(_) = lw.vty(base) else { return Ok(None) };

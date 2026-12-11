@@ -57,10 +57,14 @@ fn native_out(t: &Tmp, name: &str, release: bool, asan: bool) -> Option<std::pro
 }
 
 fn all_engines(name: &str) {
+    all_engines_src(name, &source(name));
+}
+
+fn all_engines_src(name: &str, src: &str) {
     if cfg!(windows) {
         return;
     }
-    let t = tmp(&format!("user_drop_{}", name), &source(name));
+    let t = tmp(&format!("user_drop_{}", name), src);
     let vm = run(&["run"], &t.0);
     assert_eq!(vm.status.code(), Some(0), "{}: {}", name, text(&vm.stderr));
     assert_eq!(text(&vm.stdout), "ok\n", "{}: {}", name, text(&vm.stderr));
@@ -174,13 +178,12 @@ end t.main
     assert!(out.contains("test_drop ... ok") || out.contains("1 passed"), "{}", out);
 }
 
-/// 木走査は所有を追跡しないので、KIR に下ろせない手書き Drop のプログラムは、退避して黙って Drop を飛ばさずに理由付きで失敗する。
+/// `Result` の欄を持つ構造体は VM・ネイティブとも下ろせる。足しても手書き `Drop` の履歴は変わらない (VM・ネイティブ debug / release・ASan で `ok`)。
 #[test]
-fn user_drop_program_that_does_not_lower_fails_instead_of_skipping_drops() {
+fn user_drop_program_with_a_result_field_lowers_and_keeps_the_drop_history() {
     if cfg!(windows) {
         return;
     }
-    // `Result` の欄を持つ構造体は (まだ) KIR に下ろせない。
     let src = source("scope").replace(
         "fn t.main()",
         "type t.N
@@ -196,10 +199,7 @@ end t.s_list
 
 fn t.main()",
     ).replace("    t.s_reassign(lg)\n", "    t.s_list()\n    t.s_reassign(lg)\n");
-    let t = tmp("user_drop_no_lower", &src);
-    let o = run(&["run"], &t.0);
-    assert_eq!(o.status.code(), Some(1), "{}", text(&o.stderr));
-    assert!(text(&o.stderr).contains("hand-written `core.ops.Drop`"), "{}", text(&o.stderr));
+    all_engines_src("result_field", &src);
 }
 
 /// 手書きの `Drop` の値を取り込んだクロージャがスコープの外へ出る形 (関数の戻り値・`Vec` への格納・変数への代入・
@@ -216,7 +216,7 @@ fn user_drop_closure_that_escapes_its_scope_is_rejected_not_dropped_early() {
         assert_eq!(o.status.code(), Some(1), "{}: {}", name, text(&o.stderr));
         // 関数の戻り値は、環境を持つ閉包を型を消した関数値にする形なので検査器が E4040 で拒む (`alloc.closure.pack` を通す形は環境を持つ値の
         // 解放を数えられない手書きの `Drop` の値を取り込めない)。ほかは下ろしの理由で拒む。
-        let want = if name == "escape_ret" { "E4040" } else { "hand-written `core.ops.Drop`" };
+        let want = if name == "escape_ret" { "E4040" } else { "E9040" };
         assert!(text(&o.stderr).contains(want) || text(&o.stdout).contains(want), "{}: {}", name, text(&o.stderr));
         if name == "escape_ret" {
             continue;
@@ -243,6 +243,6 @@ fn user_drop_owned_option_map_and_unwrap_or() {
     all_engines("option_map_unwrap_or");
     let t = tmp("user_drop_opt_vm", &source("option_map_unwrap_or"));
     let vm = run(&["run", "--engine=vm"], &t.0);
-    assert!(!text(&vm.stderr).contains("vm engine skipped"), "{}", text(&vm.stderr));
+    assert!(!text(&vm.stderr).contains("E9040"), "{}", text(&vm.stderr));
     assert_eq!(text(&vm.stdout), "ok\n");
 }

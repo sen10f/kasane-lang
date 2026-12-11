@@ -20,7 +20,7 @@ fn three_way(name: &str, src: &str) -> String {
     assert_eq!(tree.status.code(), Some(0), "木走査: {}{}", text(&tree.stdout), text(&tree.stderr));
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(!vm_err.contains("vm engine skipped"), "VM が木走査へ退避した: {}", vm_err);
+    assert!(!vm_err.contains("E9040"), "VM が木走査へ退避した: {}", vm_err);
     assert_eq!(vm.status.code(), Some(0), "VM: {}{}", text(&vm.stdout), vm_err);
     let (bt, exe, out) = build_native_strict(&format!("{}_native", name), src, true);
     let exe = exe.unwrap_or_else(|| panic!("ネイティブの実行ファイルがない: {}", out));

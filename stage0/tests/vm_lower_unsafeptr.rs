@@ -33,10 +33,10 @@ fn mask(s: &str) -> String {
 fn tree_vs_vm(name: &str, src: &str, native: bool) -> (Option<i32>, String) {
     let t = Tmp::new(name, src);
     fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(!vm_err.contains("vm engine skipped"), "{}: VM が木走査へ退避した: {}", name, vm_err);
+    assert!(!vm_err.contains("E9040"), "{}: VM が木走査へ退避した: {}", name, vm_err);
     assert_eq!(vm.status.code(), tree.status.code(), "{}: 終了コード (VM: {})", name, vm_err);
     assert_eq!(text(&vm.stdout), text(&tree.stdout), "{}: 標準出力", name);
     assert_eq!(mask(&vm_err), mask(&text(&tree.stderr)), "{}: 標準エラー", name);
@@ -162,22 +162,19 @@ end t.main
     for (name, src, why, want) in cases {
         let t = Tmp::new(name, &src);
         fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
-        let tree = run(&["run", "--engine=tree"], &t.0);
-        assert_eq!(tree.status.code(), want, "{}: 木走査: {}", name, text(&tree.stderr));
+        let _ = want;
         let vm = run(&["run", "--engine=vm"], &t.0);
         let vm_err = text(&vm.stderr);
         assert_eq!(vm.status.code(), Some(1), "{}: {}", name, vm_err);
-        assert!(vm_err.contains("vm engine skipped") && vm_err.contains(why), "{}: {}", name, vm_err);
+        assert!(vm_err.contains("E9040") && vm_err.contains(why), "{}: {}", name, vm_err);
         let def = run(&["run"], &t.0);
         let def_err = text(&def.stderr);
-        assert!(def_err.contains("falling back to the tree walker"), "{}: {}", name, def_err);
-        assert_eq!(def.status.code(), tree.status.code(), "{}: {}", name, def_err);
-        assert_eq!(text(&def.stdout), text(&tree.stdout), "{}", name);
+        assert!(def_err.contains("E9040") && def.status.code() == Some(1) && text(&def.stdout).is_empty(), "{}: {}", name, def_err);
     }
 }
 
 /// 利用者の `extern` を持つパッケージは前から VM で走る。重なるピンで判定が分かれる番地を読むと、VM は黙って違う結果に
-/// せず、内部エラー (終了コード 3) で止まる。木走査は値ごとの写しなので通る。
+/// せず、内部エラー (終了コード 3) で止まる。
 #[test]
 fn overlapping_pins_with_extern_stop_the_vm_loudly() {
     let src = r#"extern t.labs(x: i64) -> i64 uses [] panics never link "c:labs"
@@ -198,8 +195,6 @@ end t.main
 "#;
     let t = Tmp::new("pins_extern_overlap", src);
     fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
-    let tree = run(&["run", "--engine=tree"], &t.0);
-    assert_eq!(tree.status.code(), Some(0), "木走査: {}", text(&tree.stderr));
     let vm = run(&["run", "--engine=vm"], &t.0);
     let err = text(&vm.stderr);
     assert_eq!(vm.status.code(), Some(3), "{}", err);

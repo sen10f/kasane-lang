@@ -234,9 +234,7 @@ fn build_strict(t: &Tmp) -> PathBuf {
 fn all3(t: &Tmp) -> Vec<(&'static str, Command)> {
     let mut vm = Command::new(exe());
     vm.args(["run", "--engine=vm"]).current_dir(&t.0);
-    let mut tree = Command::new(exe());
-    tree.args(["run", "--engine=tree"]).current_dir(&t.0);
-    let mut out = vec![("vm", vm), ("tree", tree)];
+    let mut out = vec![("vm", vm)];
     if !cfg!(windows) {
         let mut n = Command::new(build_strict(t));
         n.current_dir(&t.0);
@@ -328,7 +326,7 @@ fn all3_does_not_accept_a_fallback() {
         // ネイティブの列 (Linux) はバンドルへの退避で失敗する。
         Err(_) => assert!(!cfg!(windows)),
         Ok(cs) => {
-            for (engine, mut c) in cs.into_iter().filter(|(e, _)| *e != "tree") {
+            for (engine, mut c) in cs.into_iter() {
                 let r = c.output().unwrap();
                 assert_ne!(r.status.code(), Some(0), "{}: 退避した実行を受け入れた: {}", engine, text(&r.stderr));
             }

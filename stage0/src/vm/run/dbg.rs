@@ -146,8 +146,8 @@ impl DV {
         match self {
             DV::Int(x, _) => x.to_string(),
             DV::Bool(b) => b.to_string(),
-            DV::F64(x) => crate::interp::py_float(*x),
-            DV::F32(x) => crate::interp::py_float32(*x),
+            DV::F64(x) => crate::natives::py_float(*x),
+            DV::F32(x) => crate::natives::py_float32(*x),
             DV::Str(s) => format!("{:?}", s),
             DV::Unit => "()".into(),
             DV::Struct(n, fs) => {
@@ -697,11 +697,11 @@ impl Dbg {
                         V::S(s) => ity(s),
                         _ => None,
                     };
-                    Ok(DV::Int(crate::interp::parse_int(&st(&fs[1])), sfx))
+                    Ok(DV::Int(crate::natives::parse_int(&st(&fs[1])), sfx))
                 }
                 "float" => Ok(DV::F64(st(&fs[2]).parse::<f64>().unwrap_or(0.0))),
                 "bool" => Ok(DV::Bool(matches!(fs[1], V::B(true)))),
-                "str" => Ok(DV::Str(crate::interp::unhex(&st(&fs[1])))),
+                "str" => Ok(DV::Str(crate::natives::unhex(&st(&fs[1])))),
                 _ => Err("this literal is not supported in a debugger expression".into()),
             },
             "Path" => {

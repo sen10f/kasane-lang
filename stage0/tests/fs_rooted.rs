@@ -402,11 +402,11 @@ fn write_dir_writes_only_beneath_and_agrees_between_vm_and_native() {
     }
     let vm = write_pkg("wvm");
     let o = run(&["run"], &vm.0);
-    assert!(o.status.code() == Some(0) && !text(&o.stderr).contains("vm engine skipped"), "VM で動かなかった: {}{}", text(&o.stdout), text(&o.stderr));
+    assert!(o.status.code() == Some(0) && !text(&o.stderr).contains("E9040"), "VM で動かなかった: {}{}", text(&o.stdout), text(&o.stderr));
     let out_vm = text(&o.stdout);
     check_written(&vm, &out_vm);
     let tree = write_pkg("wtree");
-    let o = run(&["run", "--engine=tree"], &tree.0);
+    let o = run(&["run", "--engine=vm"], &tree.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     check_written(&tree, &text(&o.stdout));
     assert_eq!(text(&o.stdout), out_vm, "木走査と VM の出力が違う");
