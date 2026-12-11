@@ -299,10 +299,9 @@ fn kir_closure_environment_is_passed_as_leading_arguments() {
 
 #[test]
 fn kir_closure_reports_unsupported_captures_with_a_reason() {
-    // 解放の要る値の取り込み、move で取り込んだ値の変更、反復子の未対応の元は理由付きで拒否する。
-    let mut cases: Vec<(&str, &str, &str)> = vec![
-        ("t.cap_mutate", "    let mut n = 1usize\n    let f = fn(x: usize) -> usize capture [move n] {\n        n = (core.num.Wrapping.new(n) + core.num.Wrapping.new(x)).get()\n        n\n    }\n    f(1usize)\n", "を本体が変更する形"),
-    ];
+    // 反復子の未対応の元は理由付きで拒否する (move で取り込んだ値の変更は枠の状態の置き場で渡すので下ろせる)。
+    #[allow(unused_mut)]
+    let mut cases: Vec<(&str, &str, &str)> = vec![];
     // 反復子の元の拒否は標準ライブラリに残したアダプタ `core.iter.count` を通すので、隠しの切り替えの要る test-hooks の試験でだけ見る。
     #[cfg(feature = "test-hooks")]
     {
