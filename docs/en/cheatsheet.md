@@ -414,7 +414,7 @@ end app.fact
 - A borrow used across a suspension point is E3050 (using `r` after `yield_now()` following `let r = &x`). A borrow passed as an argument is excluded.
 - A `MutexGuard` or an RwLock guard cannot be held across a suspension point either (E3050). Do `core.mem.drop(g)` and then `yield_now()`. A task that holds a linear value or an owned value cannot be `cancel`led (E4022).
 - Multiple threads: `std.task.block_on_threads(std.alloc.SYSTEM, n, f)` + `std.task.spawn(f)` (`f` and its result are `Send` + `'static`. The caller needs `uses [alloc, suspend, thread]`). Locals that live across a suspension point must also be `Send` (E2074. For a type parameter, `T: core.marker.Send`). For work that holds a non-`Send` value, use `block_on` + `spawn_local`. `n` is ignored by the tree walker (it is deterministic).
-- Scheduling is deterministic (round-robin in id order). Native (LLVM) and wasm32 give the same result as the tree walker (a function with `uses [suspend]` is converted into a state machine at each suspension point). A suspending function that returns `Result`, and `?`, are lowered as well (a form that puts `Option<Result<..>>` in the frame is E9040). Cancellation (`Task.cancel`, stage 4 of 5.6) and suspension that waits for a JS Promise on wasm32 (`std.task.await_js`, stage 5) are implemented. `await_js` can be used only in wasm32 builds (the tree walker panics because there is no JS counterpart, and native is E9040).
+- Scheduling is deterministic (round-robin in id order). Native (LLVM) and wasm32 give the same result as the VM (a function with `uses [suspend]` is converted into a state machine at each suspension point). A suspending function that returns `Result`, and `?`, are lowered as well (a form that puts `Option<Result<..>>` in the frame is E9040). Cancellation (`Task.cancel`, stage 4 of 5.6) and suspension that waits for a JS Promise on wasm32 (`std.task.await_js`, stage 5) are implemented. `await_js` can be used only in wasm32 builds (the VM and native are E9040).
 
 ```
 fn t.main() -> () uses [alloc, suspend] panics may
@@ -465,7 +465,7 @@ std.log.info("started", &[("port", "8080")])?        // uses [alloc, io.console.
 | `ksn fix [--weaken]` | Apply suggested fixes and format (`--weaken`: also apply the fixes that widen `uses` / `panics` for E4001 / E4002) |
 | `ksn fmt [--check]` | Format into the canonical form |
 | `ksn build [--release] [--target <T>] [--emit-llvm <file>]` | Native generation (LLVM). `--target` is the triple in the "Targets and wasm32" section. What cannot be lowered gives the reason and E9040 (debug and `--release` alike; there is no fallback to an interpreter bundle). `--emit-llvm <file>` writes LLVM IR (`.ll`) instead of an executable |
-| `ksn run` / `ksn test` | Run / test (the default is the VM. A form that cannot be lowered falls back to the tree walker and the reason is written to stderr. `--engine=tree` or `KSN_ENGINE=tree` selects the tree walker, and `--engine=vm` does not fall back: it prints the reason and fails) |
+| `ksn run` / `ksn test` | Run / test (on the VM. A form that cannot be lowered does not fall back: it stops with E9040 and a reason. `--engine=tree` and `KSN_ENGINE=tree` announce the removal and exit with code 2) |
 | `ksn debug [--json] [-- args]` / `ksn test --debug <test FQN>` | Debugger (on the interpreter). One command per line on standard input. `--json` gives one event per line |
 | `ksn dap` | Debug Adapter Protocol server (from VS Code and others) |
 | `ksn context <FQN>` | Shows only the definition and the signatures it refers to (passes a small context). An LLM finds the FQN with `ksn index` and reads this output or `ksn get <FQN>` |
@@ -692,7 +692,7 @@ std.rand.fill_secure(&mut key)?                   // OS の乱数を直接読む
 - `Command` / `Child` are linear: `spawn` / `wait` / `output` consume them. `output` collects standard output and standard error into a `Vec` and returns an `ExitStatus`. `write_stdin` / `read_stdout` / `read_stderr` can be used only when a pipe was opened, as with `stdout_piped`. To leave a process running, use `spawn()` → `Child` (`id` `kill` `close_stdin` `wait`).
 - A child gets only the base set of the parent's environment (PATH, HOME, LANG, LC_ALL, LC_CTYPE, TZ, TMPDIR, TERM; on Windows also 8 names such as SYSTEMROOT) and the names and prefixes in the root `[scope]` `"env.vars"`. Pass any other variable (an API key, say) explicitly with `cmd.env("KEY", value)`. `env_clear()` removes the base set too.
 - If you just want to stop, use `std.process.exit(code)` / `std.process.abort()` (they return `!`; `abort` exits with 101).
-- `Rng.from_seed(s)` is deterministic (the same sequence on the tree walker and LLVM), and `Rng.from_entropy()` takes one seed from the OS's randomness (64 bits at a time with `next_u64()`; it stops with 101 when the OS source cannot be read, so call it from a `panics may` function). Neither is a CSPRNG, so do not use them for keys, tokens or nonces. For cryptographic uses, use `std.rand.fill_secure(&mut buf)?` (`Err` if the OS randomness source cannot be read).
+- `Rng.from_seed(s)` is deterministic (the same sequence on the VM and LLVM), and `Rng.from_entropy()` takes one seed from the OS's randomness (64 bits at a time with `next_u64()`; it stops with 101 when the OS source cannot be read, so call it from a `panics may` function). Neither is a CSPRNG, so do not use them for keys, tokens or nonces. For cryptographic uses, use `std.rand.fill_secure(&mut buf)?` (`Err` if the OS randomness source cannot be read).
 
 ## Targets and wasm32
 
@@ -900,7 +900,7 @@ Main forms where `ksn build` (debug and `--release` alike) stops with `E9040` (a
 
 | Japanese | English used in this document |
 | --- | --- |
-| 木走査 | tree walker (the interpreter that walks the syntax tree directly) |
+| 木走査 | tree walker (the interpreter that walks the syntax tree directly; removed in M-last) |
 | 効果 | effects (`uses` / `panics`) |
 | 線形型 | linear types |
 | 書き方は 1 通り | one canonical form |

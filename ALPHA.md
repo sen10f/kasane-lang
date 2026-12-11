@@ -81,7 +81,7 @@ end hello.double.test_basic
 ksn fmt        # 正規形へ整える（書き方は 1 通り）
 ksn check      # 診断 0 件なら何も出力しない
 ksn test       # テストを実行
-ksn run        # 実行 (既定は VM。--engine=tree で木走査)
+ksn run        # 実行 (VM)
 ```
 
 `ksn test` の出力: `test hello.double.test_basic ... ok` / `1 passed; 0 failed`。
@@ -110,7 +110,7 @@ ksn build --release
 
 ## 6. 既知の制限（アルファ時点）
 
-- `ksn run` / `ksn test` の既定の実行系は VM（KIR → バイトコード）です。VM に下ろせない形は木走査へ退避し、そのときは stderr に `vm engine skipped: <理由>; falling back to the tree walker` を 1 行出します（`--engine=vm` / `KSN_ENGINE=vm` を指定したときは退避せず、理由を出して失敗します）。出力がおかしいときは `--engine=tree`（または `KSN_ENGINE=tree`）と比べて知らせてください。`--watch` は木走査です。VM は起動時に大きな仮想領域を予約するので、`ulimit -v` を付けるなら 8 GB 以上にしてください（それより小さいと、大きな入出力で `AllocError` の panic や木走査への退避になります）。標準出力は木走査・VM・ネイティブのどれも、1 行ごとに書き出します（大量に出すときは文字列にまとめてから 1 回で出すと速い）。
+- `ksn run` / `ksn test` の実行系は VM（KIR → バイトコード）だけです。木走査インタプリタは削除したので、VM に下ろせない形は退避せず、`ksn: E9040: this program does not lower to the VM engine, so it cannot run: <理由>` を出して終了コード 1 で止まります（`ksn test` は下ろせないテストだけを `FAILED: E9040: ...` にして、残りは走ります）。`--engine=tree` / `KSN_ENGINE=tree` は廃止を告げて終了コード 2、`--engine=vm` は何もしません。出力がおかしいときは `ksn test --both`（VM とネイティブの比較）の結果を添えて知らせてください。`--watch` も VM です。VM は起動時に大きな仮想領域を予約するので、`ulimit -v` を付けるなら 8 GB 以上にしてください（それより小さいと、大きな入出力で `AllocError` の panic になります）。標準出力は VM・ネイティブのどちらも、1 行ごとに書き出します（大量に出すときは文字列にまとめてから 1 回で出すと速い）。
 - macOS でのホスト実行・ビルドは未対応。Windows ホストでの開発も未対応（Linux からのクロスビルドは可能）。
 - 配布物は x86_64 Linux（`ksn` 本体は Arch、Debian 12 以降。release の実行体を動かす環境は Linux 6.7 以降）だけです。ライセンスは MIT または Apache-2.0（`LICENSE-MIT` / `LICENSE-APACHE`、同梱の LLVM などは `THIRD_PARTY_LICENSES`）。
 - 検査器（`ksn check`）は、通ってはいけないコードを拒むことを目指していますが、穴探しでまだ穴が見つかり続けています（直したものは `stage0/tests/data/unsound/` にあります）。安全性が要るコードでは、ネイティブのビルドを ASan などでも確かめてください。おかしな受理を見つけたら、ぜひ知らせてください。
@@ -121,10 +121,10 @@ ksn build --release
 - `std.tls.connect` は系の CA の束を固定パス（`/etc/ssl/certs/ca-certificates.crt`・`/etc/pki/tls/certs/ca-bundle.crt`・`/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`・`/etc/ssl/ca-bundle.pem`・`/etc/ssl/cert.pem`）の最初にあるものから読みます。`SSL_CERT_FILE`・`SSL_CERT_DIR` で CA を差し替える使い方は効きません。別の CA で検証するには `std.tls.connect_with` の `ca_file` に PEM を渡してください。
 - ネイティブ生成に下ろせない形（一部の `std.tls`・FFI など）や必要なコンパイラが無い場合、`ksn build`（デバッグも `--release` も）は理由つきの E9040 で失敗します（インタプリタ同梱バンドルへの退避は廃止しました。`--allow-bundle`・`--native-required` も廃止）。`ksn test --both` は下ろせないテストだけを E9040 で失敗にします。下ろせない形は `ksn check` が先に指し、同じ意味で下ろせる書き方のある形は誤り E9041（書き換え先つき）、それ以外は警告 W9040 です。まだ下ろせない主な形は、スレッドへ渡す局所の `Mutex`、128 ビット整数の `checked_neg`・`checked_abs`・`checked_shl`・`checked_shr`・宛先が 128 ビットの `try_from_*`・`parse`、wasm32 専用の関数を使うパッケージのホスト向けのビルドです（[既知の制限](docs/known-limitations.md)）。
 - 配列は Copy の値で、`let`・代入・`capture [move x]`・`for v in x`・`*r` の写しは元と記憶を共有しません（3 実行系で同じ）。局所の配列の配列の丸ごとの写しは KIR に下ろせず、`ksn build --release` は E9040 で失敗します（`docs/known-limitations.md`）。
-- 手書きの `impl core.ops.Drop` の `drop` は、スコープの終わり（宣言の逆順）・再代入・`core.mem.drop`・文の終わりの一時値で呼ばれます（`ksn run` / `ksn test` / ネイティブで同じ。実行は KIR で、手書きの `Drop` を持つパッケージは木走査へ退避せず、KIR に下ろせなければ理由付きで失敗します）。KIR に下ろせない形が含まれる場合の失敗は `docs/known-limitations.md` を参照してください。`ksn debug` / `ksn dap` も VM で走るので、手書きの `Drop` を持つパッケージもデバッグできます。
+- 手書きの `impl core.ops.Drop` の `drop` は、スコープの終わり（宣言の逆順）・再代入・`core.mem.drop`・文の終わりの一時値で呼ばれます（`ksn run` / `ksn test` / ネイティブで同じ。実行は KIR で、KIR に下ろせなければ理由付きで失敗します）。KIR に下ろせない形が含まれる場合の失敗は `docs/known-limitations.md` を参照してください。`ksn debug` / `ksn dap` も VM で走るので、手書きの `Drop` を持つパッケージもデバッグできます。
 - `ksn fix` が自動修正できるのは一部の診断（E1108 / E1020 / E2041 / E2042）のみです。
 - スレッドを作れずに `std.thread.spawn` が失敗したとき、ネイティブと VM は `spawn failed: ...` の panic でプログラムを止めます (終了コード 101)。`spawn` は `JoinHandle` をそのまま返し、`Err(SpawnError)` を返す形はありません (どの実行系も同じ)。
-- `std.task.block_on_threads` の VM は、本物の並列ではなく 1 本のスレッドの協調で動きます（`sleep`・空の `recv`・満杯の `send`・ロックの待ち・`join` で切り替わります）。タスクの閉包がチャネルの端 (`Sender` / `Receiver`) を取り込む形は、まだ木走査へ退避し、他のタスクを待つと deadlock（101）になることがあります。また、ロックや時刻・`sleep` を呼ばない空回りの `loop` は、他のタスクに切り替わりません。こうした形は `ksn build` のネイティブでは動きます。
+- `std.task.block_on_threads` の VM は、本物の並列ではなく 1 本のスレッドの協調で動きます（`sleep`・空の `recv`・満杯の `send`・ロックの待ち・`join` で切り替わります）。タスクの閉包がチャネルの端 (`Sender` / `Receiver`) を取り込む形も VM とネイティブで下ります。また、ロックや時刻・`sleep` を呼ばない空回りの `loop` は、他のタスクに切り替わりません。こうした形は `ksn build` のネイティブでは動きます。
 - VM の `block_on_threads` で、ロックを持ったまま `std.thread.sleep` するタスクがあると、ほかのタスクがそのロックを待つ間に誤って deadlock（101）と判断されることがあります。ネイティブ（`ksn build`）では正しく動きます。
 - `dyn` 型・クロージャの C 関数ポインタ渡し（`core.ffi.trampoline` が必要）など、一部は未対応または制限あり。
 
@@ -158,7 +158,7 @@ ksn build --release
 - `ksn --version` の出力と、OS（ディストリビューションと版）
 - 再現できる最小のプログラム（`kasane.toml` と `src/` の `.ksn`）と、実行したコマンド
 - 期待した結果と、実際の出力・終了コード（診断は `ksn check --json` の出力があると助かります）
-- 実行系による違いが疑われるときは、`--engine=tree` で走らせた結果も
+- 実行系による違いが疑われるときは、`ksn test --both` の結果も
 
 検査を通ってはいけないコードが通った（健全性の穴）と思われるときは、その旨を題に書いてください。
 

@@ -83,10 +83,10 @@ end hello.double.test_basic
 ksn fmt        # 正規形へ整える（書き方は 1 通り）
 ksn check      # 診断 0 件なら何も出力しない
 ksn test       # テストを実行
-ksn run        # 実行 (既定は VM。--engine=tree で木走査)
+ksn run        # 実行 (VM)
 ```
 
-(The comments above say: `ksn fmt` formats into the canonical form (one canonical form); `ksn check` prints nothing when there are 0 diagnostics; `ksn test` runs the tests; `ksn run` runs the program (the default is the VM; `--engine=tree` selects the tree walker).)
+(The comments above say: `ksn fmt` formats into the canonical form (one canonical form); `ksn check` prints nothing when there are 0 diagnostics; `ksn test` runs the tests; `ksn run` runs the program (on the VM).)
 
 Output of `ksn test`: `test hello.double.test_basic ... ok` / `1 passed; 0 failed`.
 Output of `ksn run`: `double: 4`.
@@ -114,7 +114,7 @@ Output: `double: 4`. At the end of the build, `built: target/release/hello (nati
 
 ## 6. Known limitations (as of the alpha)
 
-- The default execution engine for `ksn run` / `ksn test` is the VM (KIR → bytecode). A form that cannot be lowered to the VM falls back to the tree walker, and then one line `vm engine skipped: <reason>; falling back to the tree walker` is written to stderr (with `--engine=vm` / `KSN_ENGINE=vm` it does not fall back: it prints the reason and fails). If the output looks wrong, compare with `--engine=tree` (or `KSN_ENGINE=tree`) and let us know. `--watch` uses the tree walker. The VM reserves a large virtual region at startup, so if you set `ulimit -v`, use 8 GB or more (with a smaller limit, large I/O causes an `AllocError` panic or a fallback to the tree walker). Standard output is written line by line in the tree walker, the VM and native alike (when printing a lot, it is faster to gather the text into one string and print it once).
+- The only execution engine for `ksn run` / `ksn test` is the VM (KIR → bytecode). The tree-walking interpreter has been removed, so a form that cannot be lowered to the VM does not fall back: it stops with `ksn: E9040: this program does not lower to the VM engine, so it cannot run: <reason>` and exit code 1 (`ksn test` marks only the tests that cannot be lowered as `FAILED: E9040: ...` and runs the rest). `--engine=tree` / `KSN_ENGINE=tree` announce the removal and exit with code 2; `--engine=vm` does nothing. If the output looks wrong, include the result of `ksn test --both` (VM versus native) in your report. `--watch` also uses the VM. The VM reserves a large virtual region at startup, so if you set `ulimit -v`, use 8 GB or more (with a smaller limit, large I/O causes an `AllocError` panic). Standard output is written line by line in the VM and native alike (when printing a lot, it is faster to gather the text into one string and print it once).
 - Running and building on a macOS host is not supported. Development on a Windows host is not supported either (cross-building from Linux is possible).
 - Distributions are for x86_64 Linux only (`ksn` itself on Arch and Debian 12 or later; release executables need Linux 6.7 or later). The license is MIT or Apache-2.0 (`LICENSE-MIT` / `LICENSE-APACHE`; the bundled LLVM and others are in `THIRD_PARTY_LICENSES`).
 - The checker (`ksn check`) aims to reject code that must not pass, but holes are still being found in hole-hunting (fixed ones are in `stage0/tests/data/unsound/`). For code where safety matters, also verify native builds with ASan or similar. If you find a wrong acceptance, please tell us.
@@ -125,10 +125,10 @@ Output: `double: 4`. At the end of the build, `built: target/release/hello (nati
 - `std.tls.connect` reads the system CA bundle from the first of a fixed list of paths (`/etc/ssl/certs/ca-certificates.crt`, `/etc/pki/tls/certs/ca-bundle.crt`, `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`, `/etc/ssl/ca-bundle.pem`, `/etc/ssl/cert.pem`). Swapping the CA with `SSL_CERT_FILE` or `SSL_CERT_DIR` does not work; to verify against another CA, pass a PEM file as the `ca_file` of `std.tls.connect_with`.
 - When a form cannot be lowered to native generation (some of `std.tls`, FFI, and others) or the required compiler is missing, `ksn build` (debug and `--release` alike) fails with E9040 and the reason (the fallback to the interpreter bundle was removed, and so were `--allow-bundle` and `--native-required`). `ksn test --both` fails only the tests that cannot be lowered, with E9040. `ksn check` points out such forms beforehand: a form with a rewrite of the same meaning that can be lowered is the error E9041 (with the rewrite), and the others are the warning W9040. The main forms still not lowered are a local `Mutex` passed to a thread, `checked_neg`, `checked_abs`, `checked_shl`, `checked_shr`, `try_from_*` with a 128-bit destination and `parse` of 128-bit integers, and a host build of a package that uses wasm32-only functions ([Known limitations](docs/en/known-limitations.md)).
 - Arrays are Copy values: a copy made by `let`, assignment, `capture [move x]`, `for v in x` or `*r` does not share memory with the original (the same in all three engines). A whole copy of a local array of arrays cannot be lowered to KIR, and `ksn build --release` fails with E9040 (`docs/en/known-limitations.md`).
-- The `drop` of a hand-written `impl core.ops.Drop` is called at the end of a scope (in reverse order of declaration), on reassignment, on `core.mem.drop`, and for temporaries at the end of a statement (the same in `ksn run` / `ksn test` / native. Execution goes through KIR; a package with a hand-written `Drop` does not fall back to the tree walker, and if it cannot be lowered to KIR it fails with a reason). For failures when a form that cannot be lowered to KIR is included, see `docs/en/known-limitations.md`. `ksn debug` / `ksn dap` also run on the VM, so packages with a hand-written `Drop` can be debugged too.
+- The `drop` of a hand-written `impl core.ops.Drop` is called at the end of a scope (in reverse order of declaration), on reassignment, on `core.mem.drop`, and for temporaries at the end of a statement (the same in `ksn run` / `ksn test` / native. Execution goes through KIR; if it cannot be lowered to KIR it fails with a reason). For failures when a form that cannot be lowered to KIR is included, see `docs/en/known-limitations.md`. `ksn debug` / `ksn dap` also run on the VM, so packages with a hand-written `Drop` can be debugged too.
 - `ksn fix` can automatically fix only some diagnostics (E1108 / E1020 / E2041 / E2042).
 - When `std.thread.spawn` fails because a thread cannot be created, the program stops with a `spawn failed: ...` panic (exit code 101). `spawn` returns the `JoinHandle` directly; there is no `Err(SpawnError)` form (same on every engine).
-- On the VM, `std.task.block_on_threads` runs cooperatively on one thread rather than in parallel (it switches at `sleep`, an empty `recv`, a full `send`, lock waits and `join`). Programs whose task closures capture a channel end (`Sender` / `Receiver`) still fall back to the tree walker and may report a deadlock (101) when one task waits for another, and a busy `loop` that never calls a lock, the clock or `sleep` does not yield to other tasks. Such programs work in native builds (`ksn build`).
+- On the VM, `std.task.block_on_threads` runs cooperatively on one thread rather than in parallel (it switches at `sleep`, an empty `recv`, a full `send`, lock waits and `join`). Task closures that capture a channel end (`Sender` / `Receiver`) are also lowered on the VM and native. A busy `loop` that never calls a lock, the clock or `sleep` does not yield to other tasks. Such programs work in native builds (`ksn build`).
 - On the VM, `block_on_threads` may wrongly report a deadlock (101) when a task sleeps (`std.thread.sleep`) while holding a lock that another task is waiting for. Native builds (`ksn build`) behave correctly.
 - Some features are unsupported or limited, such as `dyn` types and passing closures as C function pointers (which needs `core.ffi.trampoline`).
 
@@ -162,7 +162,7 @@ Please attach the following to your report.
 - The output of `ksn --version`, and your OS (distribution and version)
 - A minimal reproducible program (`kasane.toml` and the `.ksn` files in `src/`), and the commands you ran
 - The expected result, and the actual output and exit code (for diagnostics, the output of `ksn check --json` helps)
-- If you suspect a difference between execution engines, also the result of running with `--engine=tree`
+- If you suspect a difference between execution engines, also the result of `ksn test --both`
 
 If you think code that must not pass the checker did pass (a soundness hole), say so in the title.
 

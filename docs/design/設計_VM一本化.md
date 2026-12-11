@@ -1,6 +1,6 @@
 # 設計: 木走査を捨てて VM に一本化する
 
-決定 (2026-11-26、利用者): 実行系は VM と LLVM の 2 つだけにする。木走査 (`interp.rs` / `natives.rs` / `value.rs`) とインタプリタ同梱のバンドルは最後に消す。この章は計画で、今回の作業では何も消さない。`docs/engine-matrix.md` (ブランチ `docs/engine-matrix`) の表と opus-stab の報告 (`~/kasane-verify/agents/opus-stab/report.md`) を前提にする。
+決定 (2026-11-26、利用者): 実行系は VM と LLVM の 2 つだけにする。木走査 (`interp.rs` / `natives.rs` / `value.rs`) とインタプリタ同梱のバンドルは最後に消す。この章は計画で、2026-12-12 時点で M-last まで済んだ (木走査は削除済み。2 章)。`docs/engine-matrix.md` (ブランチ `docs/engine-matrix`) の表と opus-stab の報告 (`~/kasane-verify/agents/opus-stab/report.md`) を前提にする。
 
 ## 1. 木走査が今も要る箇所の一覧と方針
 
@@ -10,8 +10,8 @@
 |---|---|---|---|---|---|
 | 1 | デバッガ `ksn debug` / `ksn dap` (`debug.rs`、`cli.rs` `load_for_debug`) | 木走査の評価ループに差し込み。手書き Drop は E9031 (`cli.rs:1738`) | 移す。VM の命令ごとに行表 (関数・ファイル・行) を引く。ブレーク・ステップ・局所変数・呼び出しスタックを VM のフレームから出す。Drop は VM が走らせるので E9031 を外す | M1 | 既存のデバッガ試験 (tooling.rs の debug/dap) を `--engine=vm` でも同じ期待で回す。Drop 付きパッケージの新規試験 |
 | 2 | ホットリロード `--watch` (`vm/reload.rs`) | VM 側は実装済み。`--engine=vm` の明示が要る箇所と、木走査側の `spawn_watcher` | 移す (VM 既定で通す) | M2 | `tests/` のホットリロードの実動作テスト (`run_tests.py` の段) を既定の engine で回す |
-| 3 | `--engine=tree` / `KSN_ENGINE=tree` / `--engine=both` | `cli.rs` の選択 | M-last まで残す。その後 `tree` は廃止を告げて終了 2。`both` は VM と LLVM の比較に読み替える | M-last | `engine_compare.py` を VM 対 LLVM にする |
-| 4 | VM の退避 (`cli.rs:1964`、`cli.rs:2232` の `vm engine skipped ... falling back to the tree walker`) | VM に下ろせない形の退避 | 理由ごとに塞ぐ (下の 2 章)。塞ぎ終えたら退避の枝を消し、下ろせない形は診断で止める | M3〜M5 | `engine_compare.py` の skip 0 件を回帰基準にする |
+| 3 | `--engine=tree` / `KSN_ENGINE=tree` / `--engine=both` | `cli.rs` の選択 | 済 (M-last)。`tree` は廃止を告げて終了 2、`vm` は何もしない、`ksn test --engine=both` は `--both` (VM 対 LLVM) と同じ、`ksn run --engine=both` は終了 2 | M-last | `engine_compare.py` を VM 対 LLVM にする |
+| 4 | VM の退避 (`cli.rs:1964`、`cli.rs:2232` の `vm engine skipped ... falling back to the tree walker`) | VM に下ろせない形の退避 | 理由ごとに塞ぐ (下の 2 章)。塞ぎ終えたら退避の枝を消し、下ろせない形は診断で止める。済 (M-last): 退避は無く、下ろせない形は `ksn run` が `E9040` (終了コード 1)、`ksn test` は下ろせないテストだけ `FAILED: E9040` | M3〜M5 | `engine_compare.py` の skip 0 件を回帰基準にする |
 | 5 | `ksn test --both` のバンドル退避 | 下ろせない形は木走査同梱のバンドルで走らせる | 下ろす (理由の解消後は退避なし)。その後 `--both` は VM と LLVM | M5 | `kir_native.rs` の `--both` 系、`tooling.rs` |
 | 6 | `ksn build` の下ろし失敗時のインタプリタ同梱バンドル (`run_in_bundle` 近辺、デバッグのみ) | LLVM に下ろせない形の退避 | 当面は VM を同梱するバンドルに差し替える (木走査は載せない)。LLVM へ下ろせない形を塞ぎ切ったら退避ごと捨て、E9040 で止める | M6 | `bundle_copy.rs`、`build_reasons.rs`、`cache_incremental.rs` |
 | 7 | `interp_parity` 系の試験 (interp == native) | 木走査が基準 | 基準を VM に替える (VM == native)。`run_interp.rs` は `run_vm.rs` 相当に改名 | M3 から段階的 | 置き換え前後で件数が減らないこと (削除行を見る) |
@@ -37,17 +37,19 @@
 - M4 spawn 失敗・`block_on_threads`・`std.tls`・`mem.load` 型。済 (`spawn` は `JoinHandle` をそのまま返し、失敗は全実行系で panic 101。枝 w/s5m4)。
 - M5 extern の値渡し・アドレス、`ksn test --both` の退避なし。済 (extern の値渡しは `vm/cabi.rs`、関数のアドレスは検査器が E5003 で拒むので届かない。`--both` の退避は M6 で無くなった)。
 - M6 ビルドのバンドルを VM 同梱にし、さらに退避ごと捨てる。Windows の扱い。**済 (2026-12-11、枝 w/s5m6・w/m6lower)。** VM を同梱するバンドルへの差し替えはせず、退避ごと捨てた: `ksn build` は下ろせない形を E9040 で止め、`ksn test --both` は下ろせないテストだけを E9040 で失敗にする。`--allow-bundle`・`--native-required`・`.ksn-artifact`・信頼の印の理由 `bundle` / `allow-bundle` は消えた。E9040 になる形を減らすために、`Result` / `Option` で終わるテスト・`cmp`・反復子の値・局所の `Mutex`・`Vec<Box<dyn Trait>>`・128 ビットの `Option` / `Result` のペイロードなどを LLVM に下ろし、`VecDeque` は `alloc.vec.Vec` の上に Kasane で書いた。Windows の VM の `std.process` は実行時の `Unsupported` のままで、診断にはしていない (ホスト開発は対象外)。
-- M-last 木走査 (`interp.rs`・`natives.rs`・`value.rs` の木走査固有部・`ffi_interp.rs`・デバッガの木走査版)・`--engine=tree`・バンドルを削除。`engine_compare.py` を VM 対 LLVM に。
+- M-last 木走査 (`interp.rs`・`natives.rs`・`value.rs` の木走査固有部・`ffi_interp.rs`・デバッガの木走査版)・`--engine=tree`・バンドルを削除。`engine_compare.py` を VM 対 LLVM に。**済 (2026-12-12、枝 w/mlast・w/mlast2)。** コーパス (examples・perf・bench の参照解・engine_compare の全群) の VM の退避が 0 件 (`tests/vm_fallback_floor.json` の `skip` は 0) なので、退避せず E9040 で止める形にして木走査を消した。`interp.rs`・`value.rs`・`task.rs`・`net.rs`・`process.rs`・`ffi_interp.rs` と、`debug.rs` の木走査版 (1643 行のうち入口・`Target`・式の許可リスト・DAP の入出力の 267 行だけ残した)、内部コマンド `_exec`・`dev-run`・`dev-test`、`perf/vm_compare.py`・`perf/vm_readiness.py` を削除。`natives.rs` は検査器・KIR が使う部分 (`NATIVE_NAMES`・`known_num`・`os_random`・`DEADLOCK_*` の文言・`parse_int` ほか) だけを残した。木走査を基準にしていた試験は、VM の結果を期待値とネイティブに照らす形にした (VM と kir_exec の一致は `tests/engine_compare.py` が全群で見る)。
+  - 木走査へ退避していた形のうち、VM へ下ろすようにしたもの: `mem.load` / `mem.store` の集成体 (`LoadAgg` / `StoreAgg`)、`derive [PartialOrd]` だけの構造体・列挙型の比較と `partial_cmp`、派生の Ord の `min` / `max`、構造体・列挙型・Option / Result・タプルの `hash` と `eq` (構造体を HashMap の鍵にできる)、`Box` の利用者メソッド、`Result` を欄に持つ構造体、クロージャ内の `?`、`move` で取り込んだ値を本体が変える閉包 (`CapHow::State`)、u128 / i128 の `checked_shl` / `checked_shr`、添字の要素の配列の欄、参照の先・添字の要素の配列の欄を受け手にするメソッド (`self.arr.sort()` など。受け手の欄を枠の領域へ写して `fat` を作り、`&mut` なら書き戻す。結果が写しを指しうる `first()` などは下ろさない)、`Option<MutexGuard<T>>`・`Result<MutexGuard<T>, E>` を返す呼び出しとガードの値渡し (ガードを構造体 `std.sync.MutexGuard<T>` にする)。`spawn_deep` の深さは VM も守る (スレッドの項目の `+24` に `depth + 1` を置く。ネイティブの `pthread_t` の `+16` と重ならないよう項目の先頭 `HDR` を 24 から 32 バイトにした)。
+  - 下ろさず E9040 のまま残した形 (理由つきで止まる): `from_mut` / `from_ref` のピンが 2 つ以上・型引数のない `core.ptr.cast` (VM のピンは番地でしか引けない。ピンごとに区域を持つ設計の作り直しと `kverify/ptrcheck.rs` の変更が要る。1 週間規模)、ガードを `move` で取り込むクロージャ・RwLock のガード・局所の `Mutex` を返す関数のガード、`std.task.await_js` (wasm 専用。意図した停止)、char の `display_fmt` を `uses alloc` のない関数から呼ぶ形、Drop を持つ値を持つ閉包を Vec へ逃がす形、所有物の `Option<&T>` の unwrap・構造体パターン・入れ子の集成体の clone (設計上の拒否)、連鎖した `std.io.stdout().flush()` (意図して下ろさない)。
 各段は「VM が受け持つ範囲を広げ、木走査との出力が一致」を条件に進め、木走査側は M-last まで消さない。
 
 ## 3. 仕様に反映する変更
 
 - 仕様 8 章: 「インタプリタ (木走査) == ネイティブ」の同一性を「VM == ネイティブ」に替える。
 - 仕様 3.2 (`ksn test` の `?`): VM・ネイティブで同一。
-- `ksn run`/`test` の `--engine`: 値は `vm` / `llvm` / `both` だけにする。`tree` は廃止を告げる (M-last)。
+- `ksn run`/`test` の `--engine`: 実行系は VM だけ (`vm` は何もしない)。`tree` は廃止を告げて終了 2、`ksn test --engine=both` は `--both` と同じ、`ksn run --engine=both` は終了 2 (M-last で反映済み)。
 - spawn の失敗は全実行系で panic (101) にし、`spawn` は `JoinHandle` を返す (`設計_意味の基準.md` の T2、決定 (10) を取り消し)。木走査の `Err(SpawnError<F>)` と旗は M4 で取り除く。
 - 手書き Drop: 実行系は VM と LLVM のどちらでも走る。E9031 は M1 で廃止する (`explain` と `tests/data/diag/E9031.*` も整理)。
-- `docs/engine-matrix.md` から木・バンドル・デバッガの列を消す (M-last)。
+- `docs/engine-matrix.md` から木・バンドル・デバッガの列を消す (M-last)。済 (2026-12-12): 木の列を消した。デバッガの列は VM の上で動くので残した。
 
 ## 4. 危険と対策
 
@@ -57,10 +59,10 @@
 
 ## 5. M1 のデバッガの制限 (M-later)
 
-VM 版デバッガ (M1) の後回しは、2026-12-11 に次のとおり埋めた (枝 w/s5dbg)。木走査版を消す (M-last) 前に残るのは最後の 2 項目だけ。
+VM 版デバッガ (M1) の後回しは、2026-12-11 に次のとおり埋めた (枝 w/s5dbg)。木走査版は M-last (2026-12-12) で消えた。残るのは最後の 2 項目だけ。
 - 式の評価でメソッド呼び出しが使える: 組み込み (`len` など) と、利用者のメソッド (`p.sum()`)。値渡しの `self`・構造体の引数も使え、`&mut self` は写しの上で走る (元の値は変わらない)。プログラムが呼ばないメソッドも、デバッグ時は下ろしの根に足すので使える (総称は不可)。
 - `Vec<スカラー>` は `[7, 8]`、`HashMap` は `{k: v}` (どちらも最大 64 個)。`String` の中身は従来どおり。
-- `unsafe` を含むパッケージもデバッグできる (VM の意味で止める。`ksn run` が木走査へ退避する形では結果が割れうるので、stderr に注記を出す。ピンの判定が割れる形は `Ins::PtrCheck` が内部エラーで止まる)。
+- `unsafe` を含むパッケージもデバッグできる (VM の意味で止める。木走査への退避は M-last で無くなったので、`ksn run` と同じ VM の結果になる。ピンの判定が割れる形は `Ins::PtrCheck` が内部エラーで止まる)。
 - スレッド一覧は `block_on_threads` の協調ワーカーを出し、`stopped` に止まったワーカーの番号を載せる。`std.thread.spawn` は協調実行 (join まで走る) なのでスレッドは増えない。端末版は止まっているワーカー以外のスタックを読めない (未対応)。
 - DAP の `column` は構文木の桁 (記さない行だけ字下げ + 1)。クロージャの本体の関数にも行表を登録するので、`std.thread.spawn` の閉包の中にもブレークが付く。`std.task` の閉包の中にもブレークが付く。
 
@@ -117,4 +119,4 @@ VM 版デバッガ (M1) の後回しは、2026-12-11 に次のとおり埋めた
 ### 7.5 残る差
 
 - 本物の並列はしない (ワーカーの切り替えは上の点だけ)。命令を回し続けるだけの計算とポーリングの間に切り替え点がなければ譲らない (例: 中で `Mutex`・原子操作・時計・`sleep` を一切呼ばない `loop {}` で別のタスクの変更を待つ形は止まる。ネイティブではメモリの可視性が許せば動く)。
-- チャネルの端 (`Sender` / `Receiver`) をタスクの閉包に取り込む形は、VM の下ろし (M3 の閉包の取り込み) が未対応で木走査へ退避する。木走査は 1 本のワーカーなので、あるタスクが `recv` で別のタスクの `send` を待つ形は退避先では全員待ちの 101 になる。チャネルの切り替え点 (`wait` / `waitsend` / `progress`) は VM に入っているが、この形では下ろしの対応が済むまで試験できていない。
+- チャネルの端 (`Sender` / `Receiver`) をタスクの閉包に取り込む形は、VM の下ろし (M3 の閉包の取り込み) が済んだので、VM でも下りる (木走査への退避は M-last で無くなった)。チャネルの切り替え点 (`wait` / `waitsend` / `progress`) は VM に入っている。

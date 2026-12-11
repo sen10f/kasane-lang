@@ -24,7 +24,7 @@
 | 12 | 2 つの作業ツリーで作ったバイナリが一致する (sysroot の hash が同じとき) | 満 | `tests/repro_check.py pkg` (`run_tests.py` の 13。sysroot の hash は中身の SHA-256、F8)。 |
 | 13 | 2 つの環境で作った ksn が一致する | 一部 | `repro_check.py ksn`・CI の repro ジョブ・`build.rs` の remap 除外は入り、2026-12-10 に同じ機械で 2 つの作業ツリー・環境変数違いで一致 (sha256 452ccf4e…。w-s5repro)。残り: 別の機械・別ユーザー・コンテナは未検証、LLVM 自体の再現 (`scripts/build_llvm.sh`) は未、DDC はしていない (台帳に 1 行書く)。CI は手動起動のみ (外部レビューの指摘。backlog 48)。 |
 | 14 | TAST の判定と KIR の区間の食い違いが全試験と fuzz で 0 件 | 一部 | 数える網は入った (w/s5ivl: `KSN_IVL_STATS=1`・`tests/ivl_stats.py`・`run_tests.py` の段)。AR1〜AR4 範囲の証明をアルファでは切った (573e3593。`arith_proof::ENABLED=false`) ので、突き合わせの片側 (TAST の証明) が空になる範囲がある。証明を戻すときに取り直す。 |
-| 15 | 意味の基準の文書 (7 番) と日英の文書が 1 章に合う | 一部 | 意味の基準の表と engine-matrix は更新済 (2fde7a4f・cdaf13f1)。`w-mlast.md` の「残り (この枝で書き換えていない文書)」と w-own・w-g12・w-s5c・w-s5d・w-sec1 の写し (CHANGELOG・設計書・規則の表) が未。w-mlast の先頭に「写し未済」の印がある。 |
+| 15 | 意味の基準の文書 (7 番) と日英の文書が 1 章に合う | 満 (規則の表を除く) | 意味の基準の表と engine-matrix は更新済 (2fde7a4f・cdaf13f1)。w/docsync (2026-12-12) で w-mlast・w-own・w-own-measure・w-s5c・w-s5d・w-g12・w-sec1・w-bench2 の写しを CHANGELOG・設計_VM一本化・設計_意味の基準・設計_所有の注記・設計_信頼の変換・設計_改修計画・engine-matrix (`木` の列と生成部の文)・既知の制限・ALPHA・README・チートシート・spec/language.md (日英) に写した。未: 規則の表 (`spec/rules/*.toml`・`spec/guarantees.toml`。rules_hash が動く別作業)・CLAUDE.md (下の一覧)・`docs/spec-provisional.md` (暫定の仕様。木走査の記述が残る)・ソース注釈の「木走査」約 150 か所。 |
 | 16 | Linux のネイティブで、上界が示せた根の S(r) が実測のスタックの使用以上 (G12) | 満 | 3fbef014・67ea04f6。`kverify_stack.rs` が実測 ≤ S(r) + C を見る。G4 の 102 の除外: examples/features 6→0・tour 6→0・more_coll 1→0・demo 3→3 (再帰)。限界: x86-64 Linux のみ、spawn の閉包・タスクの poll の根は対象外、C ランタイム・赤域・シグナルは申告の前提。`guarantees.toml` の G12 を「済」にはしない (推奨)。 |
 
 検証の欄: 適合試験の全件は満。「木走査を消す前後で試験の件数が減らない」は削除行の確認の記録が見つからない (w-mlast は fast 層の試験を VM の E9040 の試験に直した記録のみ) ので一部。再現の CI は入ったが手動起動。
@@ -39,3 +39,11 @@
 | 4 | 所有の注記の残り | 一部 | E4 の (iii) への frozen の利用・`own buf` の下ろし側の注記・E3002/E3003 の移植・規則の表の行 K16〜K21 が未 (w-own 7)。独立レビュー未。 |
 | 5 | C ランタイムの公開関数の表と build.rs の照合・kir_llvm の関数ごとの照合・stdlib の intrinsic を公理の一覧に | 未 | 完了の記述が枝の記録に見つからない。 |
 | 6 | 証明の段 B (区間解析で TAST の判定を確かめ直す) | 後回し | AR1〜AR4 をアルファで切ったため、組 D の 17・35 の後。 |
+
+## C. CLAUDE.md で直すべき箇所 (w/docsync。リポジトリ直下の CLAUDE.md は利用者が編集中なので触っていない)
+
+- 「アーキテクチャ」の「実行系」の行: 「木走査インタプリタ (`interp.rs` / `natives.rs` / `value.rs`、`--engine=tree`) は廃止予定で、VM へ一本化中 (`docs/design/設計_VM一本化.md`)。下ろせない形は理由を出してバンドルへ退避するか、`--release` では E9040 で止まる。」を、「木走査インタプリタ (`interp.rs`・`value.rs` ほか) は削除済み (VM 一本化 M-last、`docs/design/設計_VM一本化.md`)。`natives.rs` は検査器・KIR が使う名前の表や文言だけが残る。バンドルへの退避も無く、VM に下ろせない形は `ksn run` が理由つきの E9040 (`ksn build` も同じ) で止まり、`--engine=tree` は廃止を告げて終了コード 2。」に。
+- 「ビルドと試験」の `interp_parity`・`kir_check_roots` の行: `interp_parity` は木走査との一致の試験ではなくなっている (名前が残るだけか要確認)。基準は「VM == ネイティブ」と、`tests/engine_compare.py` (VM・LLVM・参照実行器 kir_exec を全群で比べる。木走査ではなく kir_exec が基準) と `tests/conformance.py` (期待値つきの適合試験。VM と LLVM)。「`tests/engine_compare.py` (VM と LLVM の一致)」の行に kir_exec を足す。
+- 「アーキテクチャ」: 検算器は別クレート `ksn-verify` (`stage0/src/kverify/`、依存なし。`borrow.rs`・`ptrcheck.rs`・`depth.rs`・`trust.rs` ほか) になっているので、「処理系は単一の Rust クレート」の記述に 1 行足す。所有の注記 (`kir_borrowck::signature_notes` と `kverify/borrow.rs`、E9072) と証明書 (`cert.rs`) の置き場も書くとよい。
+- 「ビルドと試験」の検証スクリプトの列: `tests/ivl_stats.py`・`tests/repro_check.py`・`bench/e1_ci.py selftest` が `run_tests.py` から呼ばれる (w/s5ivl・w/s5repro・w/bench2)。
+- 「その他のディレクトリ」の `bench/`: 課題に `split` (tune / heldout。判定用 75 題) と `bench/e1_ci.py` (区間・差・検定力の表) が入った。

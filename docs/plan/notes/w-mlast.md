@@ -1,4 +1,4 @@
-写し未済 (w/mlast)
+写し済 (w/docsync、2026-12-12。CLAUDE.md の直しだけ stage5-exit.md の C に列挙)
 
 # w-mlast: M-last 木走査インタプリタの削除
 

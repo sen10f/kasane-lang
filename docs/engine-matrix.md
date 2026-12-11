@@ -2,37 +2,37 @@
 
 どの機能がどの実行系で動くかの一覧です。セルは `ok` / `退避: X` / `E****` / `未対応` のいずれかで、根拠はソースの場所 (または `docs/known-limitations.md`・仕様) を書きます。実機の小さな試験で確かめたものではなく、**ソースと既存文書から起こした表**です (確かめていない所は「要確認」)。食い違いを見つけたら、この表を直します。
 
-実行系の略号: 木 = 木走査 (`interp.rs`、`--engine=tree`)、VM = `ksn run` / `ksn test` の既定 (`vm/`)、KIR = 参照実行器 `kir_exec.rs` (`ksn kir --run` で利用者から届く)、LLVM = `ksn build` の既定 (`kir_llvm.rs`)、wasm = `--target wasm32-unknown-unknown` / `wasm32-wasi`、デバッガ = `ksn debug` / `ksn dap` (`debug.rs`。VM の上で動き、`--engine=tree` の木走査版も残る)。インタプリタ同梱のバンドルへの退避は廃止した (段 5 M6。ネイティブに下ろせない形は `ksn build` も `ksn test --both` も E9040)。
+実行系の略号: VM = `ksn run` / `ksn test` の既定 (`vm/`)、KIR = 参照実行器 `kir_exec.rs` (`ksn kir --run` で利用者から届く)、LLVM = `ksn build` の既定 (`kir_llvm.rs`)、wasm = `--target wasm32-unknown-unknown` / `wasm32-wasi`、デバッガ = `ksn debug` / `ksn dap` (`debug.rs` は入口だけで、本体は VM の上 `vm/run/dbg.rs`)。木走査インタプリタ (`interp.rs`、`--engine=tree`) は段 5 の M-last で削除した (この表の「木」の列も消した)。インタプリタ同梱のバンドルへの退避は廃止した (段 5 M6。ネイティブに下ろせない形は `ksn build` も `ksn test --both` も E9040)。
 
-| 機能 | 木 | VM | KIR | LLVM | wasm | デバッガ |
-|---|---|---|---|---|---|---|
-| 手書きの `Drop` | 非対応 (追跡しない。パッケージは VM へ送る) | ok | ok | ok | 要確認 | ok (VM。E9031 は廃止) |
-| クロージャ (取り込み・返す・欄に持つ) | ok | ok | ok | ok (下ろせない形は E9040) | ok (単一スレッド) | ok |
-| 関数値・関数ポインタ | ok | ok | ok | ok | ok | ok |
-| 総称 (単相化) | ok | ok | ok | ok (`kir_lower_mono.rs`) | ok | ok |
-| トレイトオブジェクト | ok | ok | ok | ok (`kir_lower_dyn.rs`) | ok | ok |
-| `spawn` / `join` | ok (同じプロセスのスレッドを相手に待つ入出力は止まる。`docs/known-limitations.md`) | ok (協調。待つ入出力の中では切り替わらない。同左) | ok | ok | 未対応 (`kir_llvm.rs:566`、E9040) | ok |
-| `spawn` の失敗 | 起きない (`SpawnError` と旗を取り除いた) | panic `spawn failed: ..` (101) | 同左 | 同左 | — | 木と同じ |
-| チャネル・`Mutex` | ok | ok | ok | ok (`kir_lower_chan.rs`・`kir_lower_sync.rs`。局所の `Mutex` は `m.lock()` の受け手だけで、スレッドへ渡す形は E9040。チャネルの端を `block_on*` / `spawn` の閉包へ move で取り込む形は VM・ネイティブで下りる) | 未対応 (スレッドと同じ理由) | ok |
-| `block_on` | ok | ok | ok | ok | ok (単一スレッド) | 要確認 |
-| `block_on_threads` | ok (取り消しは次の中断点) | ok | 要確認 | ok (実スレッドは Linux のターゲットだけ。ほかは呼んだスレッドの上だけで走る、`kir_llvm.rs:304`) | 未対応 | 要確認 |
-| テストの `?` (Err/None で失敗) | ok | ok (理由を自前で出す) | — | ok (`ksn test --both`) | — | — |
-| FFI・`[native]` | ok (`ffi_interp.rs`) | ok | 要確認 | ok | E9040 (`cli.rs:4934`) | 要確認 |
-| `std.display` (窓・GPU・文字、EF16) | 要確認 | ok (Linux。build.rs が作った libksn_display.so を memfd から開く、`ffi.rs` の `display_lib`) | 要確認 | ok (`display_rt.c` のビットコードを IR に `@ksn_rt_display_` があるときだけつなぐ) | 未対応 | 要確認 |
-| `std.tls` | ok (`net.rs`。記述子は実 fd) | ok | 要確認 | ok | 未対応 | 要確認 |
-| std の取っ手の記述子の解放 (G11) | 要確認 | ok (Linux。記述子を持つ取っ手を記述子の上限 40 で繰り返す試験。木走査への退避は失敗。JoinHandle と SSL の記憶は試験なし。G11 の tests) | 要確認 | ok (Linux。同左) | 未対応 | 要確認 |
-| `std.net` の非同期 (`accept_async` ほか) | ok | ok | 要確認 | ok (`kir_lower_net.rs`) | 未対応 (`kir_llvm.rs:569`) | 要確認 |
-| `[scope]` の `io.fs.read`・`io.fs.write` の照合 (R1) | 未対応 (起動時に 101、`interp.rs` の `run_entry`。入口を通らない `ksn test --engine=tree` などは照合の入口 `scope_table_raw` で panic、`natives.rs`) | ok (`fs_beneath.rs`) | 未対応 (`ksn kir --run`・`--native` は範囲を書いたパッケージでは 101、`cli.rs` の `cmd_kir`) | ok (Linux。`sysrt.c` の beneath の操作。Windows は `ksn build` が止める、`kir_llvm.rs`) | 照合の後の取得が `Err` (ENOSYS、`wasi.c`) | 未対応 (木走査。照合の入口で panic) |
-| `[scope]` の `io.net.connect`・`io.net.listen` の照合 (R2) | 未対応 (起動時に 101。入口を通らない道は照合の入口 `std.net.scope_table_raw` で panic、`natives.rs`) | ok (照合は `net.ksn` の Kasane の本体) | 未対応 (`ksn kir --run`・`--native` は範囲を書いたパッケージでは 101) | ok (照合は同じ Kasane の本体) | 未対応 (std.net が wasm32 で未対応) | 未対応 (木走査。照合の入口で panic) |
-| `[scope]` の `env.vars` の照合 (R4) | 未対応 (起動時に 101。入口を通らない道は照合の入口 `std.env.scope_table_raw` で panic、`natives.rs`) | ok (照合は `env.ksn` の Kasane の本体) | 未対応 (`ksn kir --run`・`--native` は範囲を書いたパッケージでは 101) | ok (照合は同じ Kasane の本体) | 要確認 (wasm32-wasi も同じ本体を通るが試験は無い) | 未対応 (木走査。照合の入口で panic) |
-| `[scope]` の `process.spawn` の照合 (R3) | 未対応 (起動時に 101。入口を通らない道は spawn・output で panic、`process.rs`) | ok (`vm/run.rs` の `scope_cmd`。照合した絶対パスで Command を作り直す) | 未対応 (`ksn kir --run`・`--native` は範囲を書いたパッケージでは 101) | ok (Linux。`sysrt.c` の `spawn_resolve` と posix_spawn。Windows は `ksn build` が止める、`kir_llvm.rs`) | 未対応 (std.process が wasm32 で未対応) | 未対応 (木走査) |
-| `ksn test` の自動の範囲 (R5。一時ディレクトリ・`127.0.0.1:0`・自分の口への接続) | 未対応 (範囲を書いたパッケージの木走査は照合の入口で panic) | ok (自分の口は VM のソケットの表、`vm/run/netsys.rs`) | 未対応 (`ksn kir --run` は範囲を書いたパッケージでは 101) | ok (`ksn test --both`。自分の口は記述子を getsockname で見る、`sysrt.c` の `ksn_rt_sys_net_own_port`。Windows は常に無し) | 未対応 (std.net が wasm32 で未対応) | 未対応 (木走査) |
-| G14 の OS の強制 (R6・R7。Landlock・seccomp を `.preinit_array` で起動前に掛ける。env.args・env.vars は実行時の消去) | 未対応 | 未対応 (入口の照合だけで OS は拒まない) | 未対応 | ok (Linux のネイティブだけ。`confine.rs` の表と `kir_rt.c` の `ksn_rt_confine`。保証に数えるのは `--release`。Landlock の ABI 4 に足りないカーネルは 101。`KSN_CLANG_ARGS` の `-fsanitize*` のビルドは対象外で `--untrusted-toolchain` が要る。Windows・macOS は範囲の外) | 未対応 | 未対応 |
-| 大きな配列 | ok | ok (領域の余白あり、`ulimit -v` で縮む) | ok | ok | ok | ok |
-| `char` の Debug | ok | ok | ok | ok | ok | ok |
-| NaN | 木・VM・KIR・LLVM で同じ表現 (メモリの NaN のビットは保証しない。仕様) | 同左 | 同左 | 同左 | 浮動小数の書式化は未対応 (`kir_llvm.rs:582`) | 同左 |
-| 呼び出し深さ 102 | ok (`MAX_DEPTH` = 100000) | ok (`vm/run.rs`) | ok (`kir_exec.rs:145`) | ok (`kir_llvm.rs` の深さと残りのスタックの検査。信頼のビルド (`--release`、wasm でない、`--untrusted-toolchain` なし) は全関数で検査し (輪に入らないことを確かめた Vec/String の基本メソッドは展開して呼び出し側の検査に含める)、純粋域の省略 (`.w`/`.slow` の複製) は debug・wasm・`--untrusted-toolchain` (`ksn test --both`・`ksn kir --native` も debug 相当) だけ (段 3・SOUND-9、試験は `stage0/tests/kir_inline_depth.rs` の `the_trusted_build_has_no_dispatched_region`・`the_untrusted_release_keeps_the_dispatched_region`)。退避を許さない試験は `stage0/tests/depth_limit.rs` の `depth_limit_holds_in_native_code_without_bundle`) | 要確認 | ok |
-| 標準出力のフラッシュ | ok | ok (行ごと。`vm/run.rs:248`) | 要確認 | ok | 標準出力のみ | ok |
+| 機能 | VM | KIR | LLVM | wasm | デバッガ |
+|---|---|---|---|---|---|
+| 手書きの `Drop` | ok | ok | ok | 要確認 | ok (VM。E9031 は廃止) |
+| クロージャ (取り込み・返す・欄に持つ) | ok | ok | ok (下ろせない形は E9040) | ok (単一スレッド) | ok |
+| 関数値・関数ポインタ | ok | ok | ok | ok | ok |
+| 総称 (単相化) | ok | ok | ok (`kir_lower_mono.rs`) | ok | ok |
+| トレイトオブジェクト | ok | ok | ok (`kir_lower_dyn.rs`) | ok | ok |
+| `spawn` / `join` | ok (協調。待つ入出力の中では切り替わらない。同左) | ok | ok | 未対応 (`kir_llvm.rs:566`、E9040) | ok |
+| `spawn` の失敗 | panic `spawn failed: ..` (101) | 同左 | 同左 | — | VM と同じ |
+| チャネル・`Mutex` | ok | ok | ok (`kir_lower_chan.rs`・`kir_lower_sync.rs`。局所の `Mutex` は `m.lock()` の受け手だけで、スレッドへ渡す形は E9040。チャネルの端を `block_on*` / `spawn` の閉包へ move で取り込む形は VM・ネイティブで下りる) | 未対応 (スレッドと同じ理由) | ok |
+| `block_on` | ok | ok | ok | ok (単一スレッド) | 要確認 |
+| `block_on_threads` | ok | 要確認 | ok (実スレッドは Linux のターゲットだけ。ほかは呼んだスレッドの上だけで走る、`kir_llvm.rs:304`) | 未対応 | 要確認 |
+| テストの `?` (Err/None で失敗) | ok (理由を自前で出す) | — | ok (`ksn test --both`) | — | — |
+| FFI・`[native]` | ok | 要確認 | ok | E9040 (`cli.rs:4934`) | 要確認 |
+| `std.display` (窓・GPU・文字、EF16) | ok (Linux。build.rs が作った libksn_display.so を memfd から開く、`ffi.rs` の `display_lib`) | 要確認 | ok (`display_rt.c` のビットコードを IR に `@ksn_rt_display_` があるときだけつなぐ) | 未対応 | 要確認 |
+| `std.tls` | ok | 要確認 | ok | 未対応 | 要確認 |
+| std の取っ手の記述子の解放 (G11) | ok (Linux。記述子を持つ取っ手を記述子の上限 40 で繰り返す試験。JoinHandle と SSL の記憶は試験なし。G11 の tests) | 要確認 | ok (Linux。同左) | 未対応 | 要確認 |
+| `std.net` の非同期 (`accept_async` ほか) | ok | 要確認 | ok (`kir_lower_net.rs`) | 未対応 (`kir_llvm.rs:569`) | 要確認 |
+| `[scope]` の `io.fs.read`・`io.fs.write` の照合 (R1) | ok (`fs_beneath.rs`) | 未対応 (`ksn kir --run`・`--native` は範囲を書いたパッケージでは 101、`cli.rs` の `cmd_kir`) | ok (Linux。`sysrt.c` の beneath の操作。Windows は `ksn build` が止める、`kir_llvm.rs`) | 照合の後の取得が `Err` (ENOSYS、`wasi.c`) | 要確認 (VM の上で動く。VM と同じ照合の道のはずだが試験なし) |
+| `[scope]` の `io.net.connect`・`io.net.listen` の照合 (R2) | ok (照合は `net.ksn` の Kasane の本体) | 未対応 (`ksn kir --run`・`--native` は範囲を書いたパッケージでは 101) | ok (照合は同じ Kasane の本体) | 未対応 (std.net が wasm32 で未対応) | 要確認 (VM の上で動く。VM と同じ照合の道のはずだが試験なし) |
+| `[scope]` の `env.vars` の照合 (R4) | ok (照合は `env.ksn` の Kasane の本体) | 未対応 (`ksn kir --run`・`--native` は範囲を書いたパッケージでは 101) | ok (照合は同じ Kasane の本体) | 要確認 (wasm32-wasi も同じ本体を通るが試験は無い) | 要確認 (VM の上で動く。VM と同じ照合の道のはずだが試験なし) |
+| `[scope]` の `process.spawn` の照合 (R3) | ok (`vm/run.rs` の `scope_cmd`。照合した絶対パスで Command を作り直す) | 未対応 (`ksn kir --run`・`--native` は範囲を書いたパッケージでは 101) | ok (Linux。`sysrt.c` の `spawn_resolve` と posix_spawn。Windows は `ksn build` が止める、`kir_llvm.rs`) | 未対応 (std.process が wasm32 で未対応) | 要確認 (VM の上で動く。試験なし) |
+| `ksn test` の自動の範囲 (R5。一時ディレクトリ・`127.0.0.1:0`・自分の口への接続) | ok (自分の口は VM のソケットの表、`vm/run/netsys.rs`) | 未対応 (`ksn kir --run` は範囲を書いたパッケージでは 101) | ok (`ksn test --both`。自分の口は記述子を getsockname で見る、`sysrt.c` の `ksn_rt_sys_net_own_port`。Windows は常に無し) | 未対応 (std.net が wasm32 で未対応) | 要確認 (VM の上で動く。試験なし) |
+| G14 の OS の強制 (R6・R7。Landlock・seccomp を `.preinit_array` で起動前に掛ける。env.args・env.vars は実行時の消去) | 未対応 (入口の照合だけで OS は拒まない) | 未対応 | ok (Linux のネイティブだけ。`confine.rs` の表と `kir_rt.c` の `ksn_rt_confine`。保証に数えるのは `--release`。Landlock の ABI 4 に足りないカーネルは 101。`KSN_CLANG_ARGS` の `-fsanitize*` のビルドは対象外で `--untrusted-toolchain` が要る。Windows・macOS は範囲の外) | 未対応 | 未対応 |
+| 大きな配列 | ok (領域の余白あり、`ulimit -v` で縮む) | ok | ok | ok | ok |
+| `char` の Debug | ok | ok | ok | ok | ok |
+| NaN | 同左 | 同左 | 同左 | 浮動小数の書式化は未対応 (`kir_llvm.rs:582`) | 同左 |
+| 呼び出し深さ 102 | ok (`vm/run.rs`) | ok (`kir_exec.rs:145`) | ok (`kir_llvm.rs` の深さと残りのスタックの検査。信頼のビルド (`--release`、wasm でない、`--untrusted-toolchain` なし) は全関数で検査し (輪に入らないことを確かめた Vec/String の基本メソッドは展開して呼び出し側の検査に含める)、純粋域の省略 (`.w`/`.slow` の複製) は debug・wasm・`--untrusted-toolchain` (`ksn test --both`・`ksn kir --native` も debug 相当) だけ (段 3・SOUND-9、試験は `stage0/tests/kir_inline_depth.rs` の `the_trusted_build_has_no_dispatched_region`・`the_untrusted_release_keeps_the_dispatched_region`)。退避を許さない試験は `stage0/tests/depth_limit.rs` の `depth_limit_holds_in_native_code_without_bundle`) | 要確認 | ok |
+| 標準出力のフラッシュ | ok (行ごと。`vm/run.rs:248`) | 要確認 | ok | 標準出力のみ | ok |
 | ホットリロード | 要確認 | ok (`vm/reload.rs`、`ksn run --watch` 相当) | 未対応 | 未対応 | 未対応 | 未対応 |
 | デバッガ (`ksn debug` / `dap`) | ok | ok (メソッドは値渡し・`&mut self` の写し・構造体引数も可、`Vec<スカラー>`・`HashMap` の `{k: v}`、unsafe 可、タスクの閉包の中も可。端末版は他のワーカーのスタックを読めない) | 未対応 | 未対応 | 未対応 | — |
 
@@ -40,7 +40,7 @@
 
 <!-- conformance:begin (tests/engine_matrix.py が生成。手で書かない) -->
 
-`spec/conformance/` の適合試験 (期待値つき。`tests/conformance.py`) を VM と LLVM で実際に走らせた結果です。木走査・wasm は対象外 (承認 Q9。木走査は取り除く予定)。「未修正 (期待値のみ)」は設計で決めた期待値 (`xfail`) を置いたが処理系が未対応で、直ると `xfail が通った` で気づきます。
+`spec/conformance/` の適合試験 (期待値つき。`tests/conformance.py`) を VM と LLVM で実際に走らせた結果です。wasm は対象外 (承認 Q9。木走査インタプリタは M-last で削除済み)。「未修正 (期待値のみ)」は設計で決めた期待値 (`xfail`) を置いたが処理系が未対応で、直ると `xfail が通った` で気づきます。
 
 | 規則 | 意味 (要約) | 試験数 | VM | LLVM (`build --release`) |
 |---|---|---|---|---|
@@ -86,7 +86,7 @@
 
 ## 補足
 
-- `ksn run` / `ksn test` の既定は VM (`cli.rs:1817`)。`--engine=tree` か `KSN_ENGINE=tree` で木に戻る。`--engine=both` で比較する。手書きの `Drop` を持つパッケージは `--engine=tree` を明示しても VM で走る。
+- `ksn run` / `ksn test` の実行系は VM だけです。VM に下ろせない形は木走査へ退避せず、理由つきの E9040 (`ksn: E9040: this program does not lower to the VM engine, so it cannot run: <理由>`、終了コード 1) で止まります。`ksn test` は下ろせないテストだけを `FAILED: E9040: ...` にして残りを走らせます。`--engine=tree`・`KSN_ENGINE=tree` は廃止を告げて終了コード 2、`--engine=vm` は何もせず、`ksn test --engine=both` は `--both` (VM 対 LLVM) と同じ、`ksn run --engine=both` は終了コード 2 です。手書きの `Drop` を持つパッケージも同じ VM で走ります。
 - `ksn build` の既定は LLVM。下ろせない・clang が無いときは、デバッグも `--release` も E9040 で失敗し、`target/<kind>` を残さない (バンドルへの退避と `--allow-bundle`・`--native-required` は廃止した)。`ksn test --both` は下ろせないテストだけを E9040 で失敗にする。ライブラリのパッケージ (`entry` なし) は実行ファイルを作らず終了コード 0。`--backend clif` と `--backend c` は廃止 (E9040。`--backend llvm` を案内する。C バックエンドは段 1c で削除)。
 - 下ろせない形は `ksn check` が先に出す (段 1b の D3。`cli.rs::lowering_diags`): 書き換え先のある形は E9041 (致命)、それ以外は W9040 (非致命)。`--native` は同じ動きの別名。
 - 対応する target は `x86_64-linux-gnu`・`aarch64-linux-gnu`・`x86_64-windows-gnu`・`wasm32-unknown-unknown`・`wasm32-wasi` (`cli.rs:1312` 近辺)。wasm の「未対応」は `kir_llvm.rs` の `wasm_unsupported` が理由つきで拒む。
