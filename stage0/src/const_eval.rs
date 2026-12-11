@@ -4,8 +4,8 @@
 //! 的の配置のまま評価する (木走査の評価器は使わない)。依る `const fn` は呼ばれる先だけが下ろされる (閉包)。
 //! 手数 (1 つの初期化式あたり 1,000 万の命令) と確保量 (累計 64 MiB) の上限つきで、超えたら E4024 で止める。
 //! 評価中の panic・中断も E4024。初期化式から extern・利用者の `unsafe`・`std.process.exit` に届くものは評価せずに E4024 で拒む。
-//! スカラー (整数・浮動小数・bool・char) の const の値は `Program::const_vals` に置き、下ろしが `Const` 命令にする
-//! (`ksn.const.*` の実行時の呼び出しは無くなる)。集成体は評価して panic だけを見る (値は使い場所で式を下ろす従来どおり)。
+//! スカラー (整数・浮動小数・bool・char) の const・static の値は `Program::const_vals` に置き、下ろしが `Const` 命令にする
+//! (`ksn.const.*` の実行時の呼び出しは無くなる。static の初期化の関数 `ksn.static.*` の本体は定数を書くだけになり、検算器が panics never を確かめる)。集成体は評価して panic だけを見る (値は使い場所で式を下ろす従来どおり)。
 //! KIR に下ろせない初期化式は評価できず、黙って数える (`LAST_UNCHECKED`。信頼のビルドは証明書の前提に載せる)。
 
 use std::collections::{HashMap, HashSet};
@@ -124,7 +124,7 @@ pub fn eval(p: &Program, user: &[usize], idx: &[usize], step_limit: u64) -> (Vec
         let text = || String::from_utf8_lossy(&crate::kir_exec::PANIC_BUF.lock().unwrap_or_else(|e| e.into_inner()).replace(vec![]).unwrap_or_default()).trim().to_string();
         let msg = match got {
             Ok(Outcome::Value(x)) => {
-                if d.kw == "const" && (ty.is_int() || ty.is_float() || ty == Ty::Bool) {
+                if (ty.is_int() || ty.is_float() || ty == Ty::Bool) {
                     st.scalar += 1;
                     vals.insert(di, x);
                 } else {

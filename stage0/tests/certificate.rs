@@ -81,28 +81,26 @@ fn certificate_never_claims_more_than_the_ledger() {
         assert_eq!(p["id"], g["id"]);
         assert_eq!(p["status"], g["status"], "{}: 状態は台帳のまま", p["id"]);
         // G14 は対象が Linux のネイティブでなければ「強制なし」に下げる。この試験はホスト (Linux) のビルド。
-        // G2・G6 は、帰属が照合済みで STATIC_FN の免除を使わないときだけ段 5 の列 (前提の欄の exemption STATIC_FN の有無と対応する)。
-        let static_exempt = v["assumption"].as_array().unwrap().iter().any(|a| a["kind"].as_str() == Some("exemption") && a["name"].as_str() == Some("STATIC_FN"));
-        let col = if matches!(p["id"].as_str(), Some("G2" | "G6")) && !static_exempt { "stage5" } else { "stage3" };
+        // G2・G6 は、帰属が照合済みなら段 5 の列 (名前による免除は無い。[trusted] の依存が無いこの試験では常に照合済み)。
+        let col = if matches!(p["id"].as_str(), Some("G2" | "G6")) { "stage5" } else { "stage3" };
         assert_eq!(p["strength"], g["strength"][col], "{}: 強さは台帳の {} を超えない", p["id"], col);
     }
     // 未の保証は未と書く (G10 は初版では未)。
     assert!(prop(&v, "G10")["strength"].as_str().unwrap().starts_with('未'));
 }
 
-/// static の場所の初期化 (`ksn.static.*`) は uses の免除を持たず、panic だけ呼び元に伝えない免除が前提 STATIC_FN に載り、G2・G6 は段 3 の列 (w/s5c)。
+/// static の場所の初期化 (`ksn.static.*`) は uses も panic も免除を持たず、前提 STATIC_FN は載らない。G2・G6 は段 5 の列 (w/s5d)。
 #[test]
-fn place_static_lists_only_the_panic_exemption() {
+fn place_static_has_no_exemption() {
     let src = "static t.A: (u64, u64) = t.mk()\n\nfn t.mk() -> (u64, u64) const uses [] panics never\n    (1u64, 2u64)\nend t.mk\n\nfn t.get() -> &'static (u64, u64) uses [] panics never\n    &t.A\nend t.get\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hi\")?\n    core.mem.drop(t.get())\n    Ok(())\nend t.main\n";
     let t = Tmp::new("cert_static", src);
     let o = build(&t.0, &t.0.join("cache"), &["--release"]);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     let v = parsed(&cert(&t.0).unwrap());
-    let a = v["assumption"].as_array().unwrap().iter().find(|a| a["name"].as_str() == Some("STATIC_FN")).expect("STATIC_FN の前提");
-    assert!(a["detail"].as_str().unwrap().contains("panic"));
+    assert!(!v["assumption"].as_array().unwrap().iter().any(|a| a["name"].as_str() == Some("STATIC_FN")));
     let ledger: toml::Value = toml::from_str(&fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../spec/guarantees.toml")).unwrap()).unwrap();
     let g2 = ledger["guarantee"].as_array().unwrap().iter().find(|g| g["id"].as_str() == Some("G2")).unwrap();
-    assert_eq!(prop(&v, "G2")["strength"], g2["strength"]["stage3"]);
+    assert_eq!(prop(&v, "G2")["strength"], g2["strength"]["stage5"]);
 }
 
 #[test]

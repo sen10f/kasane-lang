@@ -267,6 +267,14 @@ pub(super) fn begin(lw: &mut Lw) -> LR<(VId, usize)> {
     Ok((g, done))
 }
 
+/// 検査のとき評価済みのスカラーの static は、その値の定数 (const_eval.rs)。
+pub(super) fn folded(lw: &mut Lw) -> Option<VId> {
+    let di = def_index(lw);
+    let x = *lw.p.const_vals.get(&di)?;
+    let ty = decl_ty(lw, di)?;
+    (ty.is_int() || ty.is_float() || ty == Ty::Bool).then(|| lw.emit(ty, Op::Const(x)))
+}
+
 /// 本体の後半: 初期化式の値 `v` を場所に書いて旗を 2 にし、`done` で値の番地を返す。`v` が `None` (初期化式が戻らない) でも `done` は閉じる。
 pub(super) fn finish(lw: &mut Lw, g: VId, done: usize, v: Option<VId>) -> LR<()> {
     if let Some(v) = v {

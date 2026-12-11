@@ -1044,7 +1044,11 @@ impl<'a> Lw<'a> {
         }
         if static_fn {
             let (g, done) = static_lower::begin(&mut self)?;
-            let v = self.expr(body)?;
+            // 検査のとき評価済みのスカラーは定数に畳む: 初期化の関数に panic しうる呼び先・添字が残らず、検算器が panics never を確かめる。
+            let v = match static_lower::folded(&mut self) {
+                Some(v) => Some(v),
+                None => self.expr(body)?,
+            };
             if v.is_some() {
                 coll::drop_from(&mut self, 0);
             }
@@ -1124,7 +1128,9 @@ impl<'a> Lw<'a> {
             fqn: d.name.clone(),
             key,
             uses,
-            may_panic: d.panics.as_deref() != Some("never"),
+            // `ksn.static.*` は panics never (免除は無い): 本体が定数を書くだけでなければ検算器が落とし、使う側ごと下ろせない形になる。
+            // const の評価 (const_eval.rs) の下ろしだけは値が決まる前なので、宣言のまま (参照実行器が走らせるだけで、信頼の対象ではない)。
+            may_panic: !(static_fn && CONST_SET.with(|c| c.borrow().is_empty())) && d.panics.as_deref() != Some("never"),
             stack: d.stack,
             ret,
             link: None,

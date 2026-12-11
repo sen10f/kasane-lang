@@ -17,14 +17,14 @@ fn check(name: &str, src: &str, env: &[(&str, &str)]) -> (Option<i32>, String) {
 }
 
 /// 整数 (負の i8・u128 の最大・const fn の繰り返し)・浮動小数 (f64・f32)・bool・char の const はスカラーとして評価され、
-/// 集成体 (タプル)・static は評価だけされる (値は使い場所で下ろす)。
+/// スカラーの static も値を持つ (初期化の関数が定数を書くだけになる)。集成体 (タプル) は評価だけされる (値は使い場所で下ろす)。
 #[test]
 fn scalar_initializers_are_evaluated_and_aggregates_are_counted() {
     let t = Tmp::new("consteval_scalars", include_str!("data/check_ok/const_xcheck_scalars_ok.ksn"));
     let o = run_with_env(&["check"], &t.0, &[("KSN_CONST_STATS", "1"), ("KSN_CHECK_CACHE", "0")]);
     let err = text(&o.stderr);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), err);
-    assert!(err.contains("CONSTX scalar=8 agg=2 rejected=0 unlowered=0 failed=0"), "{}", err);
+    assert!(err.contains("CONSTX scalar=9 agg=1 rejected=0 unlowered=0 failed=0"), "{}", err);
 }
 
 /// 評価中の panic (ゼロ除算) は E4024。
