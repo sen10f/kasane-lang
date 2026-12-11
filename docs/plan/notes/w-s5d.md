@@ -11,18 +11,18 @@
 - 検算器が独立に確かめられるのは、初期化の関数の本体に panic しうる呼び先・添字が残らない形だけ。印を足しても、検算器は評価が通ったことを確かめられず名前の免除が表の免除に変わるだけなので、畳み込みを選んだ。
 - `const_eval::eval` (検査の後・下ろしの前に kir_exec で評価) が持つスカラー (整数・浮動小数・bool) の評価値を、const だけでなく static にも `Program::const_vals` へ置く。
 - `kir_lower.rs` の `ksn.static.*` の下ろしは、`const_vals` に値がある static (`kir_lower_static::folded`) なら本体の式を下ろさず `Op::Const` を場所へ書く。`Func.may_panic` は false (宣言の panics に依らない)。検算器は普通の関数として panics never・uses を照らす。`[1, 2][1]`・`t.g(4) * 3` (panics may の const 関数) の static は畳まれる。
-- 畳めない static (集成体・配列・評価できなかったもの) の初期化の関数に panic しうる呼び先・添字・trap つき算術が残れば、検算器が `ksn.static.*: ...` を落とし、`settle_round` で使う側ごと「下ろせない」(E9040) になる。E9072 にはならない。コーパス (engine_compare の全群・fast・slow) に該当は無かった (floor の skip 0 を保った)。
+- 畳めない static (葉がスカラーだけの木にならないもの。後の節) の初期化の関数に panic しうる呼び先・添字・trap つき算術が残れば、検算器が `ksn.static.*: ...` を落とし、`settle_round` で使う側ごと「下ろせない」(E9040) になる。E9072 にはならない。コーパス (engine_compare の全群・fast・slow) に該当は無かった (floor の skip 0 を保った)。
 - const の評価 (`lower_consts_lazy`、`CONST_SET` が空でないとき) の下ろしだけは値が決まる前なので、`ksn.static.*` の `may_panic` は宣言のまま (参照実行器が走らせるだけで信頼の対象ではない)。
 
 ## lock・公開関数の KIR の hash (E9071) への影響
 
 公開関数の KIR (E9071) と標準ライブラリの KIR の hash の固定 (`stdlib_kir_pins`) は変わらない (固定の更新は不要だった)。`ksn.static.*` は公開関数でなく、場所の static (Atomic・Mutex・RwLock 以外) を持つパッケージは examples・apps・ui・selfhost に無い。影響するパッケージは無し。規則の表 (spec/rules/*.toml) は変えていないので ruleset も動かない (build_id は変わる)。
 
-### 残り (1): 集成体の static の初期化に panic しうる呼び先・添字・trap つき算術が残る形
+### 集成体の static の畳み込み (後から足した。E9040 の後退を塞ぐ)
 
-- 前は検算器の名前の免除で通っていたが、今は `ksn.static.<名前>: panics never の関数が panics may の ... を呼ぶ` (または「溢れないことの証拠がない」) で検算器が落とし、使う側ごと E9040 で止まる。例: `static t.P: (u64, u64) = (t.g(4u64), 2u64)` (`t.g` は `panics may` の const fn)。試験 `vm_lower_constinit.rs::aggregate_static_with_a_panicking_call_stops_with_e9040` が今の形を固定する。E9072 にはならない (検算に落ちた関数は下ろしの結果から外れる)。
-- コーパス (examples・apps・ui・selfhost・標準ライブラリ・engine_compare の全群・fast・slow) に該当は無い (場所の static を持つのは試験の入力だけ)。
-- 直し方 (別の仕事): `kir_exec::run_const` が集成体の評価結果の置き場を読めるようにして (今の `Outcome::Value` は集成体では置き場の添字)、スカラーの葉を `const_vals` と同じ形で持ち、`kir_lower_static::folded` が `Make` の定数で組む。配列は `copy_elems` の入力を定数の `array_lit` にする。
+- `kir_exec::run_const` が集成体を返したとき、評価結果の配置のバイト列を `LAST_AGG` に残す (`take_last_agg`)。`const_eval::eval` は static の集成体を `CVal` (スカラーの葉の木: 構造体・タプルは欄の順、配列は要素の順、入れ子も) にして `Program::const_aggs` へ置く。
+- `kir_lower_static::folded` は、構造体・タプルを欄の型どおりの定数の `Make`、配列を要素を枠へ書いた `{ptr, len}` (配列リテラルと同じ形) で組む。panic しうる呼び先・添字・算術は本体に残らない。試験 `aggregate_statics_with_panicking_initializers_are_folded` (タプル・構造体・配列。const fn の panics may と添字つき。VM とネイティブで値が一致)。
+- 畳めない値 (葉にポインタ・参照・`&str`・Option・Result・列挙型・配列の中の配列を含むもの、評価できなかったもの) は `folded` が `None` を返し、従来どおり本体の式を下ろす。名前の免除には戻さない。本体が clean (panic しうる呼び先・添字・trap つき算術が無い。`&str` のリテラルの配列・Mutex・Vec.new など) なら検算器を通って今までどおり動く。panic しうる部分が残る形だけ、検算器が `ksn.static.*` を落とし使う側ごと E9040 で止まる (E9072 にならない)。この残りの形はコーパスに無い。次の仕事は畳める葉を足すこと (`&str`・Option・列挙型を `CVal` に足し、`folded` で `StaticBytes`・タグつきの `Make` を組む)。
 
 ## 2. 段 1 の理由の表 d3_table.rs の 0 化 (28): 表は 0 にならない (178 行のまま。分類だけ付けた)
 

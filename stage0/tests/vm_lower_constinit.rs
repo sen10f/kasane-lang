@@ -45,16 +45,56 @@ fn static_init_chain_agrees() {
     assert_eq!(code, Some(0));
 }
 
-/// 集成体の static の初期化式に panic しうる呼び先が残る形は、検算器が `ksn.static.*` を panics never として落とし、使う側ごと E9040 で止まる
-/// (免除を撤廃した w/s5d の既知の制限。集成体の評価値を KIR に畳めるようになったら下ろせる形へ直す)。
+/// 集成体 (タプル・構造体・配列、入れ子も) の static の初期化式が panic しうる const 関数・添字を含んでも、検査のとき評価した値の定数で
+/// 初期化の関数が組まれ (w/s5d)、panics never の関数から VM・ネイティブで読める。
 #[test]
-fn aggregate_static_with_a_panicking_call_stops_with_e9040() {
-    let src = "static t.P: (u64, u64) = (t.g(4u64), 2u64)\n\nfn t.g(x: u64) -> u64 const uses [] panics may\n    x + 1u64\nend t.g\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")?\n    let (a, b) = t.P\n    core.mem.drop(a)\n    core.mem.drop(b)\n    Ok(())\nend t.main\n";
-    let t = Tmp::new("constinit_agg_panics", src);
-    let o = run(&["run"], &t.0);
-    let err = text(&o.stderr);
-    assert!(err.contains("E9040") && err.contains("ksn.static.t.P"), "{}", err);
+fn aggregate_statics_with_panicking_initializers_are_folded() {
+    let (out, err, code) = three_way("constinit_agg_fold", AGG);
+    assert_eq!((out.as_str(), code), ("vals ok\nok\n", Some(0)), "{}", err);
 }
+
+const AGG: &str = r#"static t.A: [u64; 3] = [t.g(1u64), t.g(2u64) + 1u64, 4u64]
+
+static t.P: (u64, u64) = (t.g(4u64), 2u64)
+
+static t.S: t.Pt = t.mk()
+
+type t.Pt derive [Clone, Copy]
+    x: u64
+    y: u64
+end t.Pt
+
+fn t.g(x: u64) -> u64 const uses [] panics may
+    x + 1u64
+end t.g
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
+    t.show()?
+    std.io.print_line("ok")?
+    Ok(())
+end t.main
+
+fn t.mk() -> t.Pt const uses [] panics may
+    t.Pt {
+        x: t.g(6u64)
+        y: [1u64, 2u64, 3u64][2usize] + 7u64
+    }
+end t.mk
+
+fn t.show() -> Result<(), std.io.Error> uses [io.console.out] panics never
+    let (a, b) = t.P
+    let s = t.S
+    let arr = t.A
+    let c = match arr.get(2usize) {
+        Some(v) => *v == 4u64
+        None => false
+    }
+    if a == 5u64 && b == 2u64 && s.x == 7u64 && s.y == 10u64 && c {
+        std.io.print_line("vals ok")?
+    }
+    Ok(())
+end t.show
+"#;
 
 /// panics may / never の両方から使う定数と、実行時の配列リテラルへの添字 (範囲外の panic まで) をそろえる。
 #[test]

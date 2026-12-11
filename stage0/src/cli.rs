@@ -1384,10 +1384,11 @@ fn eval_const_inits(prog: Program, user: &[usize]) -> (Program, Vec<crate::check
     if out.is_empty() {
         let limit = std::env::var("KSN_CONST_KIR_STEP_LIMIT").ok().and_then(|v| v.parse::<u64>().ok()).map_or(crate::const_eval::STEP_LIMIT, |v| v.min(crate::const_eval::STEP_LIMIT));
         let todo: Vec<usize> = idx.iter().copied().filter(|i| !skip.contains(i)).collect();
-        let (diags, vals) = crate::const_eval::eval(&prog, user, &todo, limit);
+        let (diags, vals, aggs) = crate::const_eval::eval(&prog, user, &todo, limit);
         out.extend(diags);
         if out.is_empty() {
             prog.const_vals = vals;
+            prog.const_aggs = aggs;
         }
     }
     (prog, out)
