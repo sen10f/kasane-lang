@@ -746,7 +746,7 @@ pub(super) fn finish(ok: &mut Vec<(crate::kir::Func, std::collections::BTreeSet<
                 b.term(Term::Ret(u));
                 b.at(pn);
             }
-            b.emit(Ty::Unit, Op::Panic { msg: (if name == CWAITS { crate::interp::DEADLOCK_SEND } else { crate::interp::DEADLOCK_RECV }).to_string(), arg: None });
+            b.emit(Ty::Unit, Op::Panic { msg: (if name == CWAITS { crate::natives::DEADLOCK_SEND } else { crate::natives::DEADLOCK_RECV }).to_string(), arg: None });
             b.term(Term::Unreachable);
             b.at(yes);
         }

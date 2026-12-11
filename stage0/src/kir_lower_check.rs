@@ -266,7 +266,8 @@ impl<'a> Lw<'a> {
 
     /// `a.cmp(&b)` / `a.partial_cmp(&b)` (`Option` / `Result` / 構造体・列挙型。受け手の型 `sa`): `Gen::need_cmp` の順序の関数を呼び、
     /// 結果の 0 / 1 / 2 を `core.cmp.Ordering` (`partial_cmp` はその `Some`) にする。所有物を持つ型は値渡しで所有が移るので対象外。
-    pub(super) fn agg_cmp_call(&mut self, e: &V, sa: Src, recv: VId, arg: &V, line: usize) -> LR<Option<VId>> {
+    /// `partial` は `partial_cmp` / `<` の向き (派生の辞書式。手書きの `cmp` は引かない)。
+    pub(super) fn agg_cmp_call(&mut self, e: &V, sa: Src, recv: VId, arg: &V, line: usize, partial: bool) -> LR<Option<VId>> {
         let operand = if nname(arg) == "Unary" && crate::check::st(&nf(arg)[0]) == "&" { &nf(arg)[1] } else { arg };
         let Some(other) = self.expr_peek(operand)? else { return Ok(None) };
         let load = |lw: &mut Self, v: VId| match lw.vty(v) {
@@ -274,25 +275,9 @@ impl<'a> Lw<'a> {
             _ => v,
         };
         let (a, b) = (load(self, recv), load(self, other));
-        let ta = self.vty(a);
-        if self.vty(b) != ta {
-            return self.err(line, "cmp の受け手と引数の型が違う");
-        }
-        if self.aggs.borrow().owns_real_heap(ta) {
-            return self.err(line, format!("型 {} の cmp は段階 1 の対象外: 所有物を持つ型は値渡しで所有が移るため", ta.name()));
-        }
         let rt = self.ty_of(e)?;
         let file = self.def.file.clone();
-        let mut g = Gen::new(self.p, self.aggs);
-        let k = match g.need_cmp(&sa, ta, &file) {
-            Ok(k) => k,
-            Err(w) => return self.err(line, format!("型 {} の cmp は段階 1 の対象外: {}", ta.name(), w)),
-        };
-        for (f, c) in std::mem::take(&mut g.out) {
-            self.coll.extra.push((f, c));
-        }
-        self.callees.insert(k.clone());
-        let c = self.emit(Ty::Usize, Op::Call { callee: k, args: vec![a, b] });
+        let c = self.agg_cmp_usize(&sa, a, b, line, partial)?;
         let ord = match rt {
             Ty::Opt(_) => self.aggs.borrow_mut().lower_ty(self.p, &file, &Src::Named("core.cmp.Ordering".to_string(), vec![], crate::types::Rgs::default()))?,
             t => t,
@@ -320,6 +305,106 @@ impl<'a> Lw<'a> {
             Ty::Opt(_) => self.emit(rt, Op::Some(o)),
             _ => o,
         }))
+    }
+
+    /// 値 `a` と `b` (同じ型 `sa`) の順序の関数を呼び、0 (小さい) / 1 (等しい) / 2 (大きい) の usize を返す。`<` / `<=` / `>` / `>=` も使う。
+    pub(super) fn agg_cmp_usize(&mut self, sa: &Src, a: VId, b: VId, line: usize, partial: bool) -> LR<VId> {
+        let ta = self.vty(a);
+        if self.vty(b) != ta {
+            return self.err(line, "cmp の受け手と引数の型が違う");
+        }
+        if self.aggs.borrow().owns_real_heap(ta) {
+            return self.err(line, format!("型 {} の cmp は段階 1 の対象外: 所有物を持つ型は値渡しで所有が移るため", ta.name()));
+        }
+        let file = self.def.file.clone();
+        let mut g = Gen::new(self.p, self.aggs);
+        let made = if partial { g.need_pcmp(sa, ta, &file) } else { g.need_cmp(sa, ta, &file) };
+        let k = match made {
+            Ok(k) => k,
+            Err(w) => return self.err(line, format!("型 {} の cmp は段階 1 の対象外: {}", ta.name(), w)),
+        };
+        for (f, c) in std::mem::take(&mut g.out) {
+            self.coll.extra.push((f, c));
+        }
+        self.callees.insert(k.clone());
+        Ok(self.emit(Ty::Usize, Op::Call { callee: k, args: vec![a, b] }))
+    }
+
+    /// `a.min(b)` / `a.max(b)` (派生の `Ord` を持つ構造体・列挙型): `cmp` で選ぶ。等しいとき `min` は `self`、`max` は `other` (仕様 4.3)。
+    pub(super) fn agg_minmax_call(&mut self, sa: Src, recv: VId, arg: &V, max: bool, line: usize) -> LR<Option<VId>> {
+        let Some(other) = self.expr_peek(arg)? else { return Ok(None) };
+        let load = |lw: &mut Self, v: VId| match lw.vty(v) {
+            Ty::Ref(_, p @ Pointee::Agg(_)) => lw.emit(p.ty(), Op::Load(v)),
+            _ => v,
+        };
+        let (a, b) = (load(self, recv), load(self, other));
+        let ta = self.vty(a);
+        let c = self.agg_cmp_usize(&sa, a, b, line, false)?;
+        let two = self.emit(Ty::Usize, Op::Const(2));
+        let gt = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Usize, a: c, b: two });
+        let (yes, _) = self.new_block(&[]);
+        let (no, _) = self.new_block(&[]);
+        let (jb, jp) = self.new_block(&[ta]);
+        self.branch(gt, (yes, vec![]), (no, vec![]));
+        // self が大きい: max は self、min は other。それ以外 (等しいを含む): max は other、min は self。
+        self.cur = Some(yes);
+        self.goto(jb, vec![if max { a } else { b }]);
+        self.cur = Some(no);
+        self.goto(jb, vec![if max { b } else { a }]);
+        self.cur = Some(jb);
+        Ok(Some(jp[0]))
+    }
+
+    /// `a.eq(&b)` (`Option` / `Result` / 構造体・列挙型): `Gen::need_eq` の関数を呼ぶ。
+    pub(super) fn agg_eq_call(&mut self, sa: Src, recv: VId, arg: &V, line: usize) -> LR<Option<VId>> {
+        let operand = if nname(arg) == "Unary" && crate::check::st(&nf(arg)[0]) == "&" { &nf(arg)[1] } else { arg };
+        let Some(other) = self.expr_peek(operand)? else { return Ok(None) };
+        let load = |lw: &mut Self, v: VId| match lw.vty(v) {
+            Ty::Ref(_, p @ Pointee::Agg(_)) => lw.emit(p.ty(), Op::Load(v)),
+            _ => v,
+        };
+        let (a, b) = (load(self, recv), load(self, other));
+        let ta = self.vty(a);
+        if self.vty(b) != ta || self.aggs.borrow().owns_real_heap(ta) {
+            return self.err(line, format!("型 {} の eq は段階 1 の対象外", ta.name()));
+        }
+        let file = self.def.file.clone();
+        let mut g = Gen::new(self.p, self.aggs);
+        let k = match g.need_eq(&sa, ta, &file) {
+            Ok(k) => k,
+            Err(w) => return self.err(line, format!("型 {} の eq は段階 1 の対象外: {}", ta.name(), w)),
+        };
+        for (f, c) in std::mem::take(&mut g.out) {
+            self.coll.extra.push((f, c));
+        }
+        self.callees.insert(k.clone());
+        Ok(Some(self.emit(Ty::Bool, Op::Call { callee: k, args: vec![a, b] })))
+    }
+
+    /// `x.hash(&mut state)` (`Option` / `Result` / 派生の `Hash` を持つ構造体・列挙型。受け手の型 `sa`): `Gen::need_hash` の関数を呼ぶ。
+    /// 所有物を持つ型は値渡しで所有が移るので対象外。
+    pub(super) fn agg_hash_call(&mut self, sa: Src, recv: VId, arg: &V, line: usize) -> LR<Option<VId>> {
+        let a = match self.vty(recv) {
+            Ty::Ref(_, p @ Pointee::Agg(_)) => self.emit(p.ty(), Op::Load(recv)),
+            _ => recv,
+        };
+        let ta = self.vty(a);
+        if self.aggs.borrow().owns_real_heap(ta) {
+            return self.err(line, format!("型 {} の hash は段階 1 の対象外: 所有物を持つ型は値渡しで所有が移るため", ta.name()));
+        }
+        let Some(state) = self.expr(arg)? else { return Ok(None) };
+        let st = self.vty(state);
+        let file = self.def.file.clone();
+        let mut g = Gen::new(self.p, self.aggs);
+        let k = match g.need_hash(&sa, ta, st, &file) {
+            Ok(k) => k,
+            Err(w) => return self.err(line, format!("型 {} の hash は段階 1 の対象外: {}", ta.name(), w)),
+        };
+        for (f, c) in std::mem::take(&mut g.out) {
+            self.coll.extra.push((f, c));
+        }
+        self.callees.insert(k.clone());
+        Ok(Some(self.emit(Ty::Unit, Op::Call { callee: k, args: vec![a, state] })))
     }
 
     /// `x.display_fmt(&mut f)` / `x.debug_fmt(&mut f)` (x はスカラー): 一時の `String` へ `push_display` / `push_debug` と同じ表示の関数で書き、
@@ -408,6 +493,10 @@ impl<'a> Lw<'a> {
         }
         let Ty::Agg(ai) = ta else { return None };
         let ret = super::coll::sig_ty(self, &crate::types::from_v(&cd.ret, &std::collections::HashSet::new()))?;
+        // 型表に `Formatter` を入れておく (補助の中で引く。利用者の関数の第 2 引数の型を先に解くと入る)。
+        if let Some((_, pt)) = cd.params.get(1) {
+            let _ = super::coll::sig_ty(self, &crate::types::from_v(pt, &std::collections::HashSet::new()));
+        }
         // 値と `Formatter` の確保・書き込みは補助の関数 (origin = rt) に出し、利用者の関数に型なしの確保の命令を置かない。
         let key = format!("ksn.fmt.user.{}.{}@{}", fname, super::buf::tag(self.vty(h)), self.def.name);
         let aux = super::buf::aux_call_uses(self, key, &[h, a], Ty::Unit, &["alloc"], move |lw, p| {

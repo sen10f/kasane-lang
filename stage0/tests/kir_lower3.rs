@@ -96,7 +96,7 @@ fn t.pick(i: usize) -> u32 uses [alloc] panics never\n    let v = t.make()\n    
 fn t.main() -> Result<(), std.io.Error> uses [alloc] panics may\n    core.check.eq(t.pick(0usize), 1u32)\n    Ok(())\nend t.main\n";
     let t = Tmp::new("kir_get_owning", src);
     let o = run(&["run"], &t.0);
-    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert!(o.status.code() == Some(1) && text(&o.stderr).contains("E9040") && text(&o.stderr).contains("get の腕の構造体パターン"), "{}", text(&o.stderr));
     let k = run(&["kir", "t.pick", "--run", "0"], &t.0);
     assert_eq!(k.status.code(), Some(1), "{}", text(&k.stdout));
     assert!(text(&k.stderr).contains("構造体パターン"), "{}", text(&k.stderr));
@@ -107,7 +107,7 @@ fn kir_unwrap_on_option_of_borrowed_owning_elem_is_refused_with_a_reason() {
     let src = format!("{}\nfn t.uw(n: u32) -> usize uses [alloc] panics may\n    let v = t.names(n)\n    let g = v.get(0usize)\n    g.unwrap().len()\nend t.uw\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    core.check.eq(t.uw(2u32), 3usize)\n    Ok(())\nend t.main\n", KIR_LETGET_FNS);
     let t = Tmp::new("kir_letget_unwrap", &src);
     let o = run(&["run"], &t.0);
-    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert!(o.status.code() == Some(1) && text(&o.stderr).contains("E9040") && text(&o.stderr).contains("の unwrap"), "{}", text(&o.stderr));
     let k = run(&["kir", "t.uw", "--run", "2"], &t.0);
     assert_eq!(k.status.code(), Some(1), "{}", text(&k.stdout));
     assert!(text(&k.stderr).contains("unwrap は段階 1 の対象外"), "{}", text(&k.stderr));
@@ -299,10 +299,9 @@ fn kir_closure_environment_is_passed_as_leading_arguments() {
 
 #[test]
 fn kir_closure_reports_unsupported_captures_with_a_reason() {
-    // 解放の要る値の取り込み、move で取り込んだ値の変更、反復子の未対応の元は理由付きで拒否する。
-    let mut cases: Vec<(&str, &str, &str)> = vec![
-        ("t.cap_mutate", "    let mut n = 1usize\n    let f = fn(x: usize) -> usize capture [move n] {\n        n = (core.num.Wrapping.new(n) + core.num.Wrapping.new(x)).get()\n        n\n    }\n    f(1usize)\n", "を本体が変更する形"),
-    ];
+    // 反復子の未対応の元は理由付きで拒否する (move で取り込んだ値の変更は枠の状態の置き場で渡すので下ろせる)。
+    #[allow(unused_mut)]
+    let mut cases: Vec<(&str, &str, &str)> = vec![];
     // 反復子の元の拒否は標準ライブラリに残したアダプタ `core.iter.count` を通すので、隠しの切り替えの要る test-hooks の試験でだけ見る。
     #[cfg(feature = "test-hooks")]
     {
@@ -810,7 +809,7 @@ fn kir_map_get_mut_in_a_match_lowers_and_writes_through() {
     // 旧: `HashMap::get_mut は段階 1 の対象外` (型ごとの下ろし)。段 2 (Kasane 版の `HashMap`) で `get_mut` は下りる。
     // `match m.get_mut(k)` の `Some(v)` が指す番地に書いた値が、マップに残ること (木走査と同じ) を確かめる。
     let t = Tmp::new("kir_map_get_mut", "fn t.bump(n: u32) -> u32 uses [alloc] panics may\n    let mut m = std.collections.HashMap.new()\n    core.mem.drop(match m.insert(1u32, n) {\n        Ok(_) => 0u8\n        Err(_) => core.panic.panic(\"oom\")\n    })\n    match m.get_mut(&1u32) {\n        Some(v) => {\n            *v = (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()\n        }\n        None => core.panic.panic(\"none\")\n    }\n    match m.get(&1u32) {\n        Some(v) => *v\n        None => 0u32\n    }\nend t.bump\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc] panics may\n    core.check.eq(t.bump(3u32), 4u32)\n    Ok(())\nend t.main\n");
-    let o = run(&["run", "--engine=tree"], &t.0);
+    let o = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let k = run(&["kir", "t.bump", "--run", "3"], &t.0);
     assert_eq!(k.status.code(), Some(0), "{}", text(&k.stderr));

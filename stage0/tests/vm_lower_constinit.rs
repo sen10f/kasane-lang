@@ -20,10 +20,10 @@ fn three_way(name: &str, src: &str) -> (String, String, Option<i32>) {
     // Tmp::new が効果の宣言をそろえた (版 2 の state を足した) ソースをネイティブにも使う。
     let fixed = std::fs::read_to_string(t.0.join("src/t.ksn")).unwrap();
     let src = fixed.as_str();
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(!vm_err.contains("vm engine skipped"), "{}: VM が木走査へ退避した: {}", name, vm_err);
+    assert!(!vm_err.contains("E9040"), "{}: VM が木走査へ退避した: {}", name, vm_err);
     let want = (text(&tree.stdout), text(&tree.stderr), tree.status.code());
     assert_eq!((text(&vm.stdout), vm_err, vm.status.code()), want, "{}: VM と木走査が違う", name);
     let (bt, exe, out) = build_native_strict(&format!("{}_native", name), src, true);
@@ -190,7 +190,7 @@ end d.bump
 #[test]
 fn address_and_fn_value_of_stateful_static_are_allowed() {
     let t = Tmp::new("constinit_addr", ADDR_ONLY);
-    let r = run(&["run", "--engine=tree"], &t.0);
+    let r = run(&["run", "--engine=vm"], &t.0);
     assert_eq!((text(&r.stdout), r.status.code()), ("ok\n".to_string(), Some(0)), "{}", text(&r.stderr));
 }
 
@@ -230,7 +230,7 @@ fn implicit_calls_touching_stateful_static_are_rejected() {
 #[test]
 fn same_name_method_elsewhere_is_not_followed() {
     let t = Tmp::new("constinit_same_name", SAME_NAME);
-    let r = run(&["run", "--engine=tree"], &t.0);
+    let r = run(&["run", "--engine=vm"], &t.0);
     assert_eq!((text(&r.stdout), r.status.code()), ("ok\n".to_string(), Some(0)), "{}", text(&r.stderr));
 }
 

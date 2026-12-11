@@ -1,4 +1,4 @@
-//! `ksn test --both`: ネイティブに下ろせないテストは、バンドルへ退避せず E9040 で失敗にする (旧 `--native-required` と同じ厳しさ)。
+//! `ksn test --both`: 下ろせない (VM でもネイティブでも下ろせない形の) テストは、退避せず E9040 で失敗にする (旧 `--native-required` と同じ厳しさ)。VM の段で先に止まる。
 //! あわせて、E9040 の本文が内部の言い方 (段階 1・型表) でなく利用者の言葉で、構文名と回避策を出すことを確かめる。
 
 #![allow(dead_code, unused_imports)]
@@ -29,7 +29,7 @@ fn a_test_whose_native_build_cannot_be_made_fails_with_e9040() {
     let o = run(&["test", "--both", "t.nap"], &t.0);
     let out = text(&o.stdout);
     assert_eq!(o.status.code(), Some(1), "下ろせないテストは失敗: {}", out);
-    assert!(out.contains("test t.nap.test_nap ... FAILED: E9040: cannot make a native executable for this test:"), "{}", out);
+    assert!(out.contains("test t.nap.test_nap ... FAILED: E9040: this program does not lower to the VM engine, so it cannot run:"), "{}", out);
     assert!(out.contains("t.nap.test_nap") && out.contains("flush"), "理由に関数と構文が出る: {}", out);
     assert!(out.contains("bind the stdout handle first"), "回避策が出る: {}", out);
     assert!(out.contains("1 failed"), "{}", out);

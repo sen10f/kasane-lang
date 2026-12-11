@@ -170,9 +170,10 @@ fn t.main() -> () uses [alloc, suspend] panics may
 end t.main
 ";
     let t = Tmp::new("await_js_tree", src);
+    // 木走査は廃止した。VM は `await_js` を (wasm32 だけで使えるので) E9040 で止める。
     let o = run(&["run"], &t.0);
-    assert_eq!(o.status.code(), Some(101), "stdout: {}\nstderr: {}", text(&o.stdout), text(&o.stderr));
-    assert!(text(&o.stderr).contains("needs a JavaScript host"), "{}", text(&o.stderr));
+    assert_eq!(o.status.code(), Some(1), "stdout: {}\nstderr: {}", text(&o.stdout), text(&o.stderr));
+    assert!(text(&o.stderr).contains("E9040") && text(&o.stderr).contains("await_js"), "{}", text(&o.stderr));
 }
 
 /// x86_64 のネイティブの `--release` は、`await_js` を理由つきの E9040 で止める (wasm32 だけで使える)。

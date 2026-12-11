@@ -41,7 +41,7 @@ fn per_test_bytecode_keeps_its_literals_after_a_shared_compile_failure() {
     let _ = fs::remove_dir_all(&t.0);
     assert_eq!(o.status.code(), Some(0), "out: {}\nerr: {}", out, err);
     // 共有の失敗で全試験が木走査へ回る (`--engine=vm` なら失敗する) のではなく、試験ごとに VM で走る。
-    assert!(!out.contains("vm engine skipped") && !err.contains("vm engine skipped"), "out: {}\nerr: {}", out, err);
+    assert!(!out.contains("E9040") && !err.contains("E9040"), "out: {}\nerr: {}", out, err);
     assert!(out.contains("3 passed; 0 failed"), "{}", out);
     assert!(out.contains("literal-survives-the-arena-restore\n"), "{}", out);
 }

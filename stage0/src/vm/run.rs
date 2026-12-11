@@ -15,7 +15,7 @@ mod rtsys;
 mod cosched;
 
 use super::bc::*;
-use crate::interp::{py_float, py_float32};
+use crate::natives::{py_float, py_float32};
 use crate::kir::{payload_of, Aop, Mode, Ty, TAG_BIT};
 use crate::kir_exec::{self, Outcome};
 use crate::kir_scalar;
@@ -156,6 +156,12 @@ pub struct Vm<'a> {
     /// 番地でしか引けないので、ピンが 2 つ以上できうるパッケージは、利用者の `extern` を持たなければ VM で走らせない (`vm::unsafe_reason`)。
     /// shortcut: 消さない (フレームが返って番地が使い回されても残り、判定が分かれれば `PtrCheck` が内部エラーで止まる)。誤って止まるなら寿命を付ける。
     pins: Vec<(u64, u64)>,
+    /// 走らせているスレッドの `spawn_deep` の深さ (0 は入口の既定)。
+    depth_cap: usize,
+    /// 同じ VM の中で走るスレッドの入口 (`ksn.thr.exec`) ごとの (入口を積んだ後の枠の数, 深さの上限)。入口が戻ると外す。
+    dstack: Vec<(usize, usize)>,
+    /// `ksn.thr.exec` の関数の番号 (無ければ `u32::MAX`)。
+    exec_fi: u32,
 }
 
 enum NetSock {
@@ -275,7 +281,7 @@ impl<'a> Vm<'a> {
         // C の関数を呼ぶプログラムは、C が返す番地も読むので、領域の外も通す (FFI は `[unsafe]` の許可の内側)。
         // 標準ライブラリ (`std.` / `core.`) の extern は数えない (安全なプログラムで網を切らない)。
         super::arena::set_permissive(prog.ext.iter().any(|f| !(f.fqn.starts_with("std.") || f.fqn.starts_with("core."))));
-        Vm { prog, regs: vec![0; 1 << 14], frames: vec![], result: vec![], allocs: vec![], out: Vec::new(), capture: None, panic_buf: None, args: vec![], socks: Default::default(), files: Default::default(), cmds: Default::default(), bad_cmds: Default::default(), scoped_cmds: Default::default(), children: Default::default(), next_fd: 3, mt: Default::default(), io: Default::default(), cos: vec![], cur_co: 0, progress: 0, giveup: false, pre: 0, nested: 0, sw: None, top: 0, panic_at: None, cbs: vec![], vers: vec![prog as *const Prog], owned: vec![], hook: None, dbg: None, out_hook: None, panic_base: 0, deadlines: Default::default(), pins: vec![] }
+        Vm { prog, regs: vec![0; 1 << 14], frames: vec![], result: vec![], allocs: vec![], out: Vec::new(), capture: None, panic_buf: None, args: vec![], socks: Default::default(), files: Default::default(), cmds: Default::default(), bad_cmds: Default::default(), scoped_cmds: Default::default(), children: Default::default(), next_fd: 3, mt: Default::default(), io: Default::default(), cos: vec![], cur_co: 0, progress: 0, giveup: false, pre: 0, nested: 0, sw: None, top: 0, panic_at: None, cbs: vec![], vers: vec![prog as *const Prog], owned: vec![], hook: None, dbg: None, out_hook: None, panic_base: 0, deadlines: Default::default(), pins: vec![], depth_cap: 0, dstack: vec![], exec_fi: prog.by_key.get("ksn.thr.exec").copied().unwrap_or(u32::MAX) }
     }
 
     /// 最後の panic の位置 (`in <関数> at <ファイル>:<行>`。デバッガと同じ形)。行表がない関数では `None`。
@@ -845,7 +851,12 @@ impl<'a> Vm<'a> {
                 }
                 Ins::FnAddr { d, f: ci } => w!(*d, *ci as u64 + 1),
                 Ins::Call { f: ci, d, argp, argn } | Ins::CallInd { f: ci, d, argp, argn } => {
-                    if self.frames.len() + 1 >= crate::kir_exec::depth_limit(self.prog.depth) {
+                    let lim = match self.dstack.last() {
+                        Some(&(b, c)) => b + c,
+                        None if self.depth_cap != 0 => self.depth_cap,
+                        None => crate::kir_exec::depth_limit(self.prog.depth),
+                    };
+                    if self.frames.len() + 1 >= lim {
                         self.flush();
                         return Ok(Outcome::StackOverflow);
                     }
@@ -881,6 +892,16 @@ impl<'a> Vm<'a> {
                         at += n;
                     }
                     self.frames.push(Frame { v: vi, f: fi, pc: pc as u32, base: base as u32, dst: *d, abase: self.allocs.len() });
+                    // スレッドの入口: `spawn_deep` の深さ (無ければ既定) を、入口の枠から数える上限にする。
+                    if ci == self.exec_fi {
+                        let e = unsafe { *f.pool.get_unchecked(*argp as usize) };
+                        let idx = unsafe { *rp.add((e & 0xffff) as usize) } as usize;
+                        let cap = match self.ent_depth(idx) {
+                            0 => crate::kir_exec::depth_limit(self.prog.depth),
+                            d => d,
+                        };
+                        self.dstack.push((self.frames.len(), cap));
+                    }
                     fi = ci;
                     vi = cvi;
                     prog = cprog;
@@ -982,6 +1003,9 @@ impl<'a> Vm<'a> {
                             return Ok(Outcome::Value(0));
                         }
                         Some(fr) => {
+                            while self.dstack.last().is_some_and(|&(b, _)| self.frames.len() < b) {
+                                self.dstack.pop();
+                            }
                             fi = fr.f;
                             if fr.v != vi {
                                 vi = fr.v;

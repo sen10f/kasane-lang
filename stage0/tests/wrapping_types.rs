@@ -18,7 +18,7 @@ fn wrapping_and_saturating_agree_in_vm_and_native() {
     let o = run(&["test", "--both"], &t.0);
     let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "{}", all);
-    assert!(all.contains("1 passed") && all.contains("both: llvm") && !all.contains("falling back"), "{}", all);
+    assert!(all.contains("1 passed") && all.contains("both: llvm") && !all.contains("E9040"), "{}", all);
 }
 
 fn code_of(name: &str, body: &str) -> Vec<String> {

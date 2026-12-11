@@ -44,35 +44,28 @@ fn s08_many_callbacks_in_vm() {
 #[test]
 fn s09_char_debug_same_in_all_engines() {
     let d = pkg("S-09", false);
-    let (c1, o1, e1) = run_engine(&d, "tree", &[]);
-    let (c2, o2, e2) = run_engine(&d, "vm", &[]);
-    assert_eq!((c1, c2), (Some(0), Some(0)), "{}{}{}{}", o1, e1, o2, e2);
-    assert_eq!(o1, o2);
+    let (c1, o1, e1) = run_engine(&d, "vm", &[]);
+    assert_eq!(c1, Some(0), "{}{}", o1, e1);
     assert!(o1.contains("U+0080 '\\u{80}'") && o1.contains("U+200B '\\u{200b}'"), "{}", o1);
 }
 
 #[test]
 fn s01_huge_array_is_a_panic_not_an_abort() {
     let d = pkg("S-01", false);
-    let (c, _o, err) = run_engine(&d, "tree", &[]);
-    assert_eq!(c, Some(101), "tree: {}", err);
-    assert!(err.contains("memory allocation failed"), "tree: {}", err);
-    // 大きすぎる配列は VM に下ろせない。既定の `ksn run` は理由を出して木走査で走らせ、同じく panic (101) になる。
+    // 大きすぎる配列は VM に下ろせない。`ksn run` は退避せず E9040 で止まる (abort ではなく、理由を出して終了コード 1)。
     let o = common::run_with_env(&["run"], &d, &[("KSN_CACHE_DIR", d.join("cache").to_str().unwrap())]);
     let err = common::text(&o.stderr);
-    assert_eq!(o.status.code(), Some(101), "default: {}", err);
-    assert!(err.contains("memory allocation failed"), "default: {}", err);
-    assert!(err.contains("vm engine skipped") && err.contains("配列が大きすぎる"), "default: {}", err);
-    // `--engine=vm` は退避しない (abort ではなく、理由を出して終了コード 1)。
+    assert_eq!(o.status.code(), Some(1), "default: {}", err);
+    assert!(err.contains("E9040") && err.contains("配列が大きすぎる"), "default: {}", err);
     let (c, _o, err) = run_engine(&d, "vm", &[]);
     assert_eq!(c, Some(1), "vm: {}", err);
-    assert!(err.contains("not falling back"), "vm: {}", err);
+    assert!(err.contains("E9040"), "vm: {}", err);
 }
 
 #[test]
-fn s07_vm_big_allocation_matches_tree() {
+fn s07_vm_big_allocation() {
     let d = pkg("S-07", false);
-    for e in ["tree", "vm"] {
+    for e in ["vm"] {
         let (c, o, err) = run_engine(&d, e, &["9000000000"]);
         assert_eq!(c, Some(0), "{}: {}{}", e, o, err);
         assert!(o.contains("ok cap>=9000000000"), "{}: {}", e, o);

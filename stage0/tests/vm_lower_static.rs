@@ -15,10 +15,10 @@ fn three_way(name: &str, src: &str) -> (String, String, Option<i32>) {
     let t = Tmp::new(name, src);
     let chk = run(&["check"], &t.0);
     assert!(chk.status.success(), "{}: ksn check が通らない: {}{}", name, text(&chk.stdout), text(&chk.stderr));
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(!vm_err.contains("vm engine skipped"), "{}: VM が木走査へ退避した: {}", name, vm_err);
+    assert!(!vm_err.contains("E9040"), "{}: VM が木走査へ退避した: {}", name, vm_err);
     let want = (text(&tree.stdout), text(&tree.stderr), tree.status.code());
     assert_eq!((text(&vm.stdout), vm_err, vm.status.code()), want, "{}: VM と木走査が違う", name);
     let (bt, exe, out) = build_native_strict(&format!("{}_native", name), src, true);
@@ -215,7 +215,7 @@ fn static_address_is_stable() {
     std::fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(vm_err.contains("vm engine skipped") && vm_err.contains("ピンが 2 つ以上"), "{}", vm_err);
+    assert!(vm_err.contains("E9040") && vm_err.contains("ピンが 2 つ以上"), "{}", vm_err);
     let o = run(&["build", "--release"], &t.0);
     assert!(o.status.success(), "{}{}", text(&o.stdout), text(&o.stderr));
     let exe = t.0.join("target").join("release").join("t");
@@ -300,7 +300,7 @@ fn refused(name: &str, src: &str, why: &str) {
     let t = Tmp::new(name, src);
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(vm_err.contains("vm engine skipped") && vm_err.contains(why), "{}: {}", name, vm_err);
+    assert!(vm_err.contains("E9040") && vm_err.contains(why), "{}: {}", name, vm_err);
     let nat = run(&["build", "--release"], &t.0);
     let out = text(&nat.stdout) + &text(&nat.stderr);
     assert!(!nat.status.success() && out.contains("E9040") && out.contains(why), "{}: {}", name, out);

@@ -114,7 +114,7 @@ fn same(name: &str, src: &str) -> String {
     let t = Tmp::new(name, src);
     let chk = run(&["check"], &t.0);
     assert!(text(&chk.stdout).trim().is_empty() && chk.status.success(), "check: {}{}", text(&chk.stdout), text(&chk.stderr));
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(tree.status.code(), Some(0), "tree: {}{}", text(&tree.stdout), text(&tree.stderr));
     let (code, out) = native(&t, name);
     assert_eq!(code, Some(0), "native: {}", out);
@@ -318,7 +318,7 @@ end t.run
 /// `selfhost/probes/<name>` の複製を、木走査とネイティブ (退避なし) で走らせて出力を比べる。
 fn probe_same(name: &str) -> String {
     let t = Tmp::probe(name);
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(tree.status.code(), Some(0), "tree: {}{}", text(&tree.stdout), text(&tree.stderr));
     let (code, out) = native(&t, name);
     assert_eq!(code, Some(0), "native: {}", out);

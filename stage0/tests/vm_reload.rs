@@ -130,7 +130,7 @@ fn vm_hot_reload_applies_a_body_change_while_running() {
     let r = run_watch(&d, &HR.replace("v1", "v2"));
     let _ = fs::remove_dir_all(&d);
     assert_eq!(r.code, Some(0), "{}{}", r.out, r.err);
-    assert!(!r.err.contains("vm engine skipped"), "VM で走るはず: {}", r.err);
+    assert!(!r.err.contains("E9040"), "VM で走るはず: {}", r.err);
     assert!(r.err.contains("hot reload: function bodies updated"), "{}", r.err);
     // 書き換えの前は v1、後は v2。固定回数ではなく、両版が少なくとも 1 回出れば十分。
     let (v1, v2) = (count(&r.out, "v1"), count(&r.out, "v2"));
@@ -151,7 +151,7 @@ fn vm_hot_reload_applies_an_added_function() {
     let r = run_watch(&d, &edited);
     let _ = fs::remove_dir_all(&d);
     assert_eq!(r.code, Some(0), "{}{}", r.out, r.err);
-    assert!(!r.err.contains("vm engine skipped"), "{}", r.err);
+    assert!(!r.err.contains("E9040"), "{}", r.err);
     assert!(!r.err.contains("restart required"), "{}", r.err);
     assert!(r.err.contains("hot reload: function bodies updated"), "{}", r.err);
     let (v1, v2) = (count(&r.out, "v1"), count(&r.out, "v2"));
@@ -169,7 +169,7 @@ fn vm_hot_reload_asks_for_restart_on_a_header_change() {
     let r = run_watch(&d, &edited);
     let _ = fs::remove_dir_all(&d);
     assert_eq!(r.code, Some(0), "{}{}", r.out, r.err);
-    assert!(!r.err.contains("vm engine skipped"), "VM で走るはず: {}", r.err);
+    assert!(!r.err.contains("E9040"), "VM で走るはず: {}", r.err);
     assert!(r.err.contains("hot reload: header/type change, restart required"), "{}", r.err);
     // 旧版のまま続行するので v2 は出ず、v1 が少なくとも 1 回出る。
     assert_eq!(count(&r.out, "v2"), 0, "{}", r.out);

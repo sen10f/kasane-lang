@@ -174,7 +174,7 @@ end t.main
 fn string_kasane_tree_walk_buf_shares_the_string_storage() {
     const EXPECT_T: &str = "ab\nxyz\n";
     let t = Tmp::new("tree_buf", "t.main", TREE_BUF);
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(text(&tree.stdout), EXPECT_T, "木走査: {}", text(&tree.stderr));
     let vm = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(text(&vm.stdout), EXPECT_T, "VM: {}", text(&vm.stderr));

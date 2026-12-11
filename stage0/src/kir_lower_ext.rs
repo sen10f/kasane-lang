@@ -161,7 +161,7 @@ pub(super) fn ext_call(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, m: 
     let m = sort_name;
     let (di, on_vec) = if is_vec {
         // 基本メソッドの Kasane 版は、切り替え (`force`) のときだけ使う。
-        let base = crate::interp::KASANE_VEC_BASE.contains(&m);
+        let base = crate::natives::KASANE_VEC_BASE.contains(&m);
         match find_def(lw, &format!("alloc.vec.Vec.{}", m)).filter(|_| force || !base) {
             Some(d) => (d, true),
             None => (find_def(lw, &format!("core.slice.{}", m))?, false),
@@ -175,7 +175,7 @@ pub(super) fn ext_call(lw: &mut Lw, e: &V, line: usize, kind: &Kind, h: VId, m: 
 /// `s.m(args)` (`s` は `String` のヘッダのアドレス) の基本メソッドを、`alloc/string.ksn` の Kasane 版の単相インスタンスで下ろす。
 /// 名前が `KASANE_STRING_BASE` に無い、または Kasane 版の定義が無ければ `None` (組み込みの経路へ)。
 pub(super) fn string_call(lw: &mut Lw, e: &V, line: usize, h: VId, m: &str, args: &[V]) -> Option<LR<Option<VId>>> {
-    if !crate::interp::KASANE_STRING_BASE.contains(&m) {
+    if !crate::natives::KASANE_STRING_BASE.contains(&m) {
         return None;
     }
     let di = find_def(lw, &format!("alloc.string.String.{}", m))?;

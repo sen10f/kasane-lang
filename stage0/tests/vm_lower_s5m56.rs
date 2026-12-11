@@ -31,7 +31,7 @@ fn const_param_mono_and_array_return() {
     let t = Tmp::new("s5m56_const_param", SRC);
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(!vm_err.contains("vm engine skipped"), "VM が退避した: {}", vm_err);
+    assert!(!vm_err.contains("E9040"), "VM が退避した: {}", vm_err);
     assert_eq!(text(&vm.stdout), "ok\n");
     let (bt, exe, out) = build_native_strict("s5m56_const_param_native", SRC, true);
     let exe = exe.unwrap_or_else(|| panic!("ネイティブの実行ファイルがない: {}", out));

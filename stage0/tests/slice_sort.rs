@@ -53,7 +53,7 @@ fn run_all(name: &str, src: &str) -> String {
     let t = Tmp::new(name, src);
     let chk = run(&["check"], &t.0);
     assert!(text(&chk.stdout).trim().is_empty() && chk.status.success(), "{}{}", text(&chk.stdout), text(&chk.stderr));
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(tree.status.code(), Some(0), "{}{}", text(&tree.stdout), text(&tree.stderr));
     let vm = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(vm.status.code(), Some(0), "{}{}", text(&vm.stdout), text(&vm.stderr));
@@ -602,7 +602,7 @@ end t.u32_case
 /// (要素型 `T` と `F: Fn` を取る総称関数の単相化)。
 fn build_native_and_compare(name: &str, src: &str) {
     let t = Tmp::new(name, src);
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(tree.status.code(), Some(0), "{}{}", text(&tree.stdout), text(&tree.stderr));
     let cache = scratch::Scratch::at(format!("ksn_slsort_ncache_{}_{}", std::process::id(), name));
     let b = Command::new(exe()).arg("build").current_dir(&t.0).env("KSN_CACHE_DIR", &cache).output().unwrap();

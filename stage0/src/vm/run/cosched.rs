@@ -33,6 +33,8 @@ pub(in crate::vm) struct Co {
     pub(in crate::vm) idx: usize,
     /// `MtSleep` で数え済みの世代。
     pub(in crate::vm) idle_seen: u64,
+    /// `spawn_deep` の深さ (0 は入口の既定)。
+    depth: usize,
 }
 
 /// 切り替えのあとの再開位置 (切り替え点の命令を `Sched` とする)。
@@ -62,7 +64,7 @@ fn worker_tag() -> u64 {
 }
 
 /// スレッド表 `ksn.thr` の 1 項目の大きさ (`kir_lower_thread.rs` の `ESZ`)。
-const ESZ: usize = 24 + 64 + 64;
+const ESZ: usize = 32 + 64 + 64;
 
 impl<'a> Vm<'a> {
     /// 協調ワーカーが 2 本以上いて、切り替えてよい (C のコールバックの中ではない) か。
@@ -78,6 +80,16 @@ impl<'a> Vm<'a> {
     fn co_done(&self, idx: usize) -> Option<bool> {
         // 項目の番号は join・release の後に使い回すので、同じ番号の一番新しいワーカーを見る。
         self.cos.iter().rfind(|c| c.idx == idx && c.idx != usize::MAX).map(|c| matches!(c.st, CoSt::Done))
+    }
+
+    /// 項目の `spawn_deep` の深さ (`depth + 1` の形で置かれる。0 は既定)。ネイティブの `ksn.rt.tdepth` と同じく 1 以上 `MAX_DEPTH_LIMIT` 以下にする。
+    pub(in crate::vm) fn ent_depth(&self, idx: usize) -> usize {
+        let Some(g) = self.prog.globals.get("ksn.thr") else { return 0 };
+        let Ok(p) = addr((g + 8 + idx * ESZ + 24) as u64, 8) else { return 0 };
+        match unsafe { *(p as *const u64) } {
+            0 => 0,
+            v => ((v - 1) as usize).clamp(1, crate::kir_exec::MAX_DEPTH_LIMIT),
+        }
     }
 
     fn ent_tag(&self, idx: usize) -> Option<u64> {
@@ -113,7 +125,7 @@ impl<'a> Vm<'a> {
                         let mut regs = vec![0u64; 1 << 14];
                         regs[0] = idx as u64;
                         let tls = self.prog.tls.iter().map(|(_, n)| vec![0u8; *n]).collect();
-                        self.cos.push(Co { regs, frames: vec![], allocs: vec![], top: 0, cur: (vi, ex, 0, 0), tls, st: CoSt::Run, idx, idle_seen: 0 });
+                        self.cos.push(Co { regs, frames: vec![], allocs: vec![], top: 0, cur: (vi, ex, 0, 0), tls, st: CoSt::Run, idx, idle_seen: 0, depth: self.ent_depth(idx) });
                         return Ok(SchedOut::Skip);
                     }
                 }
@@ -253,6 +265,7 @@ impl<'a> Vm<'a> {
             std::mem::swap(&mut c.frames, &mut self.frames);
             std::mem::swap(&mut c.allocs, &mut self.allocs);
             std::mem::swap(&mut c.top, &mut self.top);
+            std::mem::swap(&mut c.depth, &mut self.depth_cap);
             for (k, (ad, sz)) in self.prog.tls.iter().enumerate() {
                 c.tls[k].clear();
                 c.tls[k].extend_from_slice(unsafe { std::slice::from_raw_parts(*ad as *const u8, *sz) });
@@ -264,6 +277,7 @@ impl<'a> Vm<'a> {
             std::mem::swap(&mut c.frames, &mut self.frames);
             std::mem::swap(&mut c.allocs, &mut self.allocs);
             std::mem::swap(&mut c.top, &mut self.top);
+            std::mem::swap(&mut c.depth, &mut self.depth_cap);
             for (k, (ad, sz)) in self.prog.tls.iter().enumerate() {
                 if c.tls[k].len() == *sz {
                     unsafe { std::ptr::copy_nonoverlapping(c.tls[k].as_ptr(), *ad as *mut u8, *sz) };
@@ -283,7 +297,7 @@ impl<'a> Vm<'a> {
 
     pub(super) fn co_init(&mut self) {
         if self.cos.is_empty() {
-            self.cos.push(Co { regs: vec![], frames: vec![], allocs: vec![], top: 0, cur: (0, 0, 0, 0), tls: self.prog.tls.iter().map(|(_, n)| vec![0u8; *n]).collect(), st: CoSt::Run, idx: usize::MAX, idle_seen: 0 });
+            self.cos.push(Co { regs: vec![], frames: vec![], allocs: vec![], top: 0, cur: (0, 0, 0, 0), tls: self.prog.tls.iter().map(|(_, n)| vec![0u8; *n]).collect(), st: CoSt::Run, idx: usize::MAX, idle_seen: 0, depth: 0 });
         }
     }
 

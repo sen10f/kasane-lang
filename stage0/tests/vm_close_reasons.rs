@@ -8,7 +8,7 @@ fn vm_runs(name: &str, src: &str, want: &str) {
     let t = Tmp::new(name, src);
     let o = run(&["run", "--engine=vm"], &t.0);
     let (out, err) = (text(&o.stdout), text(&o.stderr));
-    assert!(!err.contains("vm engine skipped"), "VM で走るはず: {}", err);
+    assert!(!err.contains("E9040"), "VM で走るはず: {}", err);
     assert_eq!(o.status.code(), Some(0), "{}\n{}", out, err);
     assert_eq!(out, want, "{}", err);
 }

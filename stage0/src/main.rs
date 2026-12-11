@@ -80,13 +80,8 @@ mod policy;
 mod approvals;
 mod project;
 mod refactor;
-mod interp;
-mod task;
 mod natives;
-mod net;
-mod process;
 mod unsafe_report;
-mod value;
 mod parser;
 mod program;
 mod resolve;
@@ -112,11 +107,10 @@ const MAIN_STACK: usize = 4 << 30;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let dev = ["lex", "defs", "bodies", "headers", "resolve", "dev-check", "dev-run", "dev-test"];
+    let dev = ["lex", "defs", "bodies", "headers", "resolve", "dev-check"];
     if args.len() >= 2 && !dev.contains(&args[1].as_str()) {
         let rest: Vec<String> = args[1..].to_vec();
         let child = std::thread::Builder::new().stack_size(MAIN_STACK).spawn(move || {
-            interp::set_stack_floor(MAIN_STACK);
             cli::main_cli(rest)
         });
         let child = match child {
@@ -232,19 +226,8 @@ fn dev_main(_args: Vec<String>) {
                 std::process::exit(1);
             }
         }
-    } else if args.len() >= 4 && (args[1] == "dev-run" || args[1] == "dev-test") {
-        let rest: Vec<String> = args[1..].to_vec();
-        let child = std::thread::Builder::new()
-            .stack_size(MAIN_STACK)
-            .spawn(move || {
-                interp::set_stack_floor(MAIN_STACK);
-                run_or_test(&rest)
-            })
-            .unwrap();
-        let code = child.join().unwrap_or(2);
-        std::process::exit(code);
     } else {
-        eprintln!("usage: ksn-stage0 lex|defs|bodies|headers|resolve|check|run|test <args>");
+        eprintln!("usage: ksn-stage0 lex|defs|bodies|headers|resolve|check <args>");
         std::process::exit(2);
     }
 }
@@ -280,76 +263,3 @@ fn run_check(args: &[String]) -> Result<Vec<String>, String> {
     Ok(ck.diags.iter().map(check::format_diag).collect())
 }
 
-fn load_program(nlib: usize, files: &[String]) -> Result<program::Program, String> {
-    let mut prog = program::Program::default();
-    for n in natives::NATIVE_NAMES {
-        prog.natives.insert(n.to_string());
-    }
-    for (i, spec) in files.iter().enumerate() {
-        let (path, module) = match spec.split_once("::") {
-            Some((p, m)) => (p.to_string(), m.to_string()),
-            None => (spec.clone(), String::new()),
-        };
-        let src = std::fs::read_to_string(&path).map_err(|e| format!("{}: {}", path, e))?;
-        let _ = i < nlib;
-        for d in program::load_file(&path, &module, &src)? {
-            prog.add_def(d);
-        }
-    }
-    Ok(prog)
-}
-
-/// `run <entry> <nlib> files...` / `test <nlib> files...`
-fn run_or_test(args: &[String]) -> i32 {
-    use std::io::Write;
-    use std::rc::Rc;
-    let is_run = args[0] == "dev-run";
-    let (entry, nlib_idx) = if is_run { (args[1].clone(), 2) } else { (String::new(), 1) };
-    let nlib: usize = args[nlib_idx].parse().unwrap_or(0);
-    let files = &args[nlib_idx + 1..];
-    let prog = match load_program(nlib, files) {
-        Ok(p) => Rc::new(p),
-        Err(e) => {
-            eprintln!("ksn: {}", e);
-            return 2;
-        }
-    };
-    if is_run {
-        let Some(&di) = prog.funcs.get(&entry) else {
-            eprintln!("ksn: E9030: entry function {} not found", entry);
-            return 1;
-        };
-        let mut it = interp::Interp::new(prog.clone());
-        return it.run_entry(di);
-    }
-    // test: 検査対象 (nlib 以降のファイル) の test 定義を名前順に実行
-    let user_files: std::collections::HashSet<&str> = files[nlib..]
-        .iter()
-        .map(|s| s.split_once("::").map_or(s.as_str(), |x| x.0))
-        .collect();
-    let mut tests: Vec<usize> = (0..prog.defs.len())
-        .filter(|&i| prog.defs[i].kw == "test" && user_files.contains(prog.defs[i].file.as_str()))
-        .collect();
-    tests.sort_by(|&a, &b| prog.defs[a].name.cmp(&prog.defs[b].name));
-    let mut failed = 0;
-    for &ti in &tests {
-        let mut it = interp::Interp::new(prog.clone());
-        let r = it.call_body(ti);
-        let _ = it.out.flush();
-        match r {
-            Ok(_) | Err(value::Ctl::Return(_)) => println!("test {} ... ok", prog.defs[ti].name),
-            Err(value::Ctl::Panic(m)) => {
-                failed += 1;
-                println!("test {} ... FAILED: {}", prog.defs[ti].name, m);
-            }
-            Err(value::Ctl::Exit(c)) => {
-                failed += 1;
-                println!("test {} ... FAILED: exit({})", prog.defs[ti].name, c);
-            }
-            Err(_) => println!("test {} ... ok", prog.defs[ti].name),
-        }
-    }
-    println!("
-{} passed; {} failed", tests.len() - failed, failed);
-    if failed > 0 { 1 } else { 0 }
-}

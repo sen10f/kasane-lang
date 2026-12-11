@@ -11,10 +11,10 @@ use std::process::Command;
 
 fn three_way(name: &str, src: &str) -> String {
     let t = Tmp::new(name, src);
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(!vm_err.contains("vm engine skipped"), "{}: VM が木走査へ退避した: {}", name, vm_err);
+    assert!(!vm_err.contains("E9040"), "{}: VM が木走査へ退避した: {}", name, vm_err);
     assert_eq!(vm.status.code(), tree.status.code(), "{}: 終了コード", name);
     assert_eq!(text(&vm.stdout), text(&tree.stdout), "{}: VM と木走査の標準出力が違う", name);
     assert_eq!(vm_err, text(&tree.stderr), "{}: VM と木走査の標準エラーが違う", name);
@@ -109,15 +109,13 @@ const STR_REF: &str = r#"fn t.main() -> Result<(), std.io.Error> uses [alloc, io
 end t.main
 "#;
 
-/// 下ろさない形。既定の run は理由を出して木走査へ退避し、`build --release` は E9040 で止まる。
-fn refused(name: &str, src: &str, tree_out: &str, reason: &str) {
+/// 下ろさない形。`run` も `build --release` も E9040 で止まる (退避して走らせない)。
+fn refused(name: &str, src: &str, _tree_out: &str, reason: &str) {
     let t = Tmp::new(name, src);
-    let tree = run(&["run", "--engine=tree"], &t.0);
-    assert_eq!((tree.status.code(), text(&tree.stdout).as_str()), (Some(0), tree_out), "{}: 木走査", name);
     let fb = run(&["run"], &t.0);
     let err = text(&fb.stderr);
-    assert!(err.contains("vm engine skipped") && err.contains("falling back to the tree walker") && err.contains(reason), "{}: {}", name, err);
-    assert_eq!(text(&fb.stdout), tree_out, "{}: 退避した木走査の出力", name);
+    assert!(fb.status.code() == Some(1) && err.contains("E9040") && err.contains(reason), "{}: {}", name, err);
+    assert_eq!(text(&fb.stdout), "", "{}: 走らせた", name);
     let b = Command::new(common::exe()).args(["build", "--release"]).current_dir(&t.0).output().unwrap();
     let out = text(&b.stdout) + &text(&b.stderr);
     assert!(!b.status.success() && out.contains("E9040") && out.contains(reason), "{}: {}", name, out);

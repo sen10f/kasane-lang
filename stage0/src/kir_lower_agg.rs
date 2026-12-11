@@ -83,6 +83,8 @@ pub fn is_vec_name(n: &str) -> bool {
 pub const GENERIC_DROP: &str = "<generic>";
 
 pub const LIVE: &str = "$live";
+/// 標準ライブラリのロックのガード (`lock()` は値の場所への `&mut T` で、集成体の欄・Option のペイロードに置くときだけこの構造体にする)。
+pub const MUTEX_GUARD: &str = "std.sync.MutexGuard";
 
 /// 集成体の型表。`lower_user` が 1 つ作り、全関数で共有する。
 #[derive(Default)]
@@ -974,7 +976,9 @@ impl AggTab {
             // 値はペイロードの枠とタグの整数で、バイト列の枠の後ろにタグのバイトを置く (設計_KIR.md 26 章)。
             Ty::Opt(q) if !matches!(q.ty(), Ty::Opt(_) | Ty::Res(..)) => Ok(Ty::Opt(q)),
             Ty::Opt(_) => Err("入れ子の Option のフィールドは段階 1 の対象外".to_string()),
-            Ty::Res(..) => Err("Result のフィールドは段階 1 の対象外".to_string()),
+            // `Result<T, E>` のフィールドも `Option` と同じ置き方 (枠の後ろにタグのバイト。`size_of` が `Result` の幅を持つ)。
+            Ty::Res(a, e) if !matches!(a.ty(), Ty::Opt(_) | Ty::Res(..)) && !matches!(e.ty(), Ty::Opt(_) | Ty::Res(..)) => Ok(Ty::Res(a, e)),
+            Ty::Res(..) => Err("入れ子の Result のフィールドは段階 1 の対象外".to_string()),
             x => Ok(x),
         }
     }
@@ -1086,6 +1090,19 @@ impl AggTab {
                 }
                 let t = self.field_ty(p, &d.file, &sv)?;
                 fs.push((fname.clone(), t));
+            }
+            // `std.sync.MutexGuard<T>`: 値の場所の型つきの番地 `r` と、mutex の番地 `m` (外すとき `munlock` する) を持つ。`lock()` の結果 (`&mut T`) からは `guard_wrap` が作る。
+            if d.name == MUTEX_GUARD {
+                fs.clear();
+                let Some(t) = bind.get("T").map(|x| self.field_ty(p, &d.file, x)).transpose()? else {
+                    return Err("MutexGuard の値の型が分からない".to_string());
+                };
+                if !matches!(t, Ty::Agg(_)) && !(t.is_scalar() && t != Ty::Unit && !matches!(t, Ty::I128 | Ty::U128)) {
+                    return Err(format!("MutexGuard の値の型 {} は 64 ビット以下のスカラーか構造体だけ対象", t.name()));
+                }
+                let k = self.area(crate::kir::Area::One(t));
+                fs.push(("r".to_string(), Ty::Ptr(k)));
+                fs.push(("m".to_string(), Ty::Ptr(0)));
             }
             if p.impls.contains(&("core.ops.Drop".to_string(), d.name.clone())) && !d.derive.iter().any(|x| x == "Drop") {
                 fs.push((LIVE.to_string(), Ty::Bool));
@@ -1527,6 +1544,18 @@ impl<'a> Lw<'a> {
 
     /// `let` の束縛 (名前だけでない形: タプル・構造体・列挙型の反駁できない形)。
     pub(super) fn let_pat(&mut self, pat: &V, init: &V) -> LR<St> {
+        // 構造体の static の分解 (`let T { n: x, names: _ } = t.S`): 検査器は Copy の欄だけを束縛する形を通す。値を取り出さず、static の場所への参照で分解する。
+        if nname(pat) == "PStruct" && nname(init) == "Path" {
+            if let Some((di, rest)) = super::static_lower::static_root(self, init) {
+                if rest.is_empty() && super::static_lower::is_place_static(self, di) {
+                    let line = nline(init);
+                    if let Some(r) = super::static_lower::addr(self, init, None, true, line)? {
+                        super::own::bind_struct_pat(self, line, pat, r, None)?;
+                        return Ok(St::Unit);
+                    }
+                }
+            }
+        }
         // 名前の局所を分解するとき、束縛が所有物を移さないなら (`match` と同じく) 局所は読むだけで、移さない。
         // 判定できない形 (エラーになる形) は従来どおり移す。
         let local = super::path1(init).and_then(|n| self.lookup(&n).map(|s| (n, s)));

@@ -17,7 +17,7 @@ fn vm_run(name: &str, src: &str) -> (String, Option<i32>) {
     let t = Tmp::new(name, src);
     let o = run(&["run", "--engine=vm"], &t.0);
     let err = text(&o.stderr);
-    assert!(!err.contains("vm engine skipped"), "{}: VM が退避した: {}", name, err);
+    assert!(!err.contains("E9040"), "{}: VM が退避した: {}", name, err);
     (text(&o.stdout), o.status.code())
 }
 
@@ -77,7 +77,7 @@ fn vm_blocking(name: &str, file: &str, want: &str) {
     let t = Tmp::new(&format!("vmmt_{}_vm", name), &src);
     let o = Command::new("timeout").arg("30").arg(exe()).args(["run", "--engine=vm"]).current_dir(&t.0).output().unwrap();
     let err = text(&o.stderr);
-    assert!(!err.contains("vm engine skipped"), "VM が退避した: {}", err);
+    assert!(!err.contains("E9040"), "VM が退避した: {}", err);
     assert_eq!((text(&o.stdout).trim().to_string(), o.status.code()), (want.to_string(), Some(0)), "VM: {}", err);
 }
 

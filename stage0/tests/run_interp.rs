@@ -263,10 +263,13 @@ fn std_net_connect_to_a_closed_port_is_an_error_value() {
 #[test]
 fn char_display_prints_the_character_itself() {
     let body = "    let c = 'x'\n    let mut f = core.fmt.Formatter.new(8usize)\n    core.mem.drop(c.display_fmt(&mut f))\n    match core.str.from_utf8(f.written()) {\n        Ok(s) => std.io.print_line(s)?\n        Err(_e) => std.io.print_line(\"bad\")?\n    }\n    let n = 7u8\n    let mut f2 = core.fmt.Formatter.new(4usize)\n    core.mem.drop(n.display_fmt(&mut f2))\n    match core.str.from_utf8(f2.written()) {\n        Ok(s) => std.io.print_line(s)?\n        Err(_e) => std.io.print_line(\"bad\")?\n    }\n";
+    // 一時の `String` を使う補助 (`ksn.fmt.tmp.*`) が `alloc` を要るが、`display_fmt` は `uses []` なので呼び出し元は `alloc` を宣言できない
+    // (E4025: `uses` は本体の効果と一致)。検算器は補助の効果が呼び出し元に含まれることを見るので、嘘をつかず E9040 で止める (意図した穴。
+    // 補助を `alloc` なしで書き直せれば VM で走る)。
     let t = Tmp::new("char_display", &main_wrap("", body));
     let o = run(&["run"], &t.0);
-    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    assert_eq!(text(&o.stdout), "x\n7\n");
+    assert_eq!(o.status.code(), Some(1), "{}{}", text(&o.stdout), text(&o.stderr));
+    assert!(text(&o.stderr).contains("E9040") && text(&o.stderr).contains("uses alloc が呼び出し元にない"), "{}", text(&o.stderr));
 }
 
 /// 整数の幅変換は `from_*` / `try_from_*` (仕様 4.5)。`to_<整数型>` は持たない。
@@ -297,8 +300,10 @@ fn t.main() -> () uses [] panics may
 end t.main
 "#;
     let t = Tmp::new("derived_order_decl", src);
-    let o = run(&["run"], &t.0);
-    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    {
+        let o = run(&["run"], &t.0);
+        assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    }
 }
 
 /// 派生の `cmp` / `partial_cmp` の入口は、利用者の型の最上位で手書きのメソッドを引かない (4.3)。手書きの `partial_cmp` が
@@ -343,9 +348,11 @@ fn t.main() -> () uses [] panics may
 end t.main
 "#;
     let t = Tmp::new("derived_cmp_entry", src);
-    let o = run(&["run"], &t.0);
-    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    assert!(!text(&o.stderr).contains("stack overflow"), "{}", text(&o.stderr));
+    {
+        let o = run(&["run"], &t.0);
+        assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+        assert!(!text(&o.stderr).contains("stack overflow"), "{}", text(&o.stderr));
+    }
 }
 
 /// 整数・`bool` だけの構造体の `derive [ToJson]` は、ネイティブ (LLVM) まで下ろせて、`run` と出力が一致する。
@@ -411,7 +418,7 @@ fn arena_drops_owned_values_without_crashing() {
 fn test_body_try_err_fails_the_test_on_every_engine() {
     let src = "fn t.f() -> Result<i32, i32> uses [] panics never\n    Err(3i32)\nend t.f\n\ntest t.f.test_fails_q\n    let x = t.f()?\n    core.check.eq(x, 1i32)\nend t.f.test_fails_q\n\ntest t.f.test_passes\n    core.check.eq(1i32, 1i32)\nend t.f.test_passes\n";
     let t = Tmp::new("test_try_err", &format!("{src}\nfn t.main() -> ()\nend t.main\n"));
-    for args in [&["test", "--engine=tree"][..], &["test", "--engine=vm"], &["test", "--both"]] {
+    for args in [&["test", "--engine=vm"][..], &["test", "--both"]] {
         let o = run(args, &t.0);
         let out = text(&o.stdout);
         assert_eq!(o.status.code(), Some(1), "{args:?}: {out}{}", text(&o.stderr));

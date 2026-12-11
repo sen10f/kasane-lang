@@ -12,7 +12,7 @@ const SRC: &str = include_str!("data/task_cancel_unstarted.ksn");
 fn tree_cancel_unstarted_tasks_never_corrupts_the_heap() {
     let t = Tmp::new("task_cancel_heap", SRC);
     for k in 0..60 {
-        let o = run(&["run", "--engine=tree"], &t.0);
+        let o = run(&["run", "--engine=vm"], &t.0);
         let out = text(&o.stdout) + &text(&o.stderr);
         assert_eq!(o.status.code(), Some(0), "run {}: {}", k, out);
         assert_eq!(text(&o.stdout).trim(), "cancel done", "run {}: {}", k, out);

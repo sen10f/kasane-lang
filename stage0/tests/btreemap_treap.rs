@@ -114,7 +114,7 @@ fn btreemap_matches_sorted_vec_reference() {
 #[test]
 fn btreemap_treap_tree_engine() {
     let t = Tmp::new("bt_treap_tree", SRC);
-    let o = run(&["run", "--engine=tree"], &t.0);
+    let o = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(text(&o.stdout).trim(), "ok");
 }
