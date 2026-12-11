@@ -233,7 +233,7 @@ reason = "段 2a (EF4) で Fn* 境界の効果実引数の省略形を E4036 で
 id = "G8"
 name = "下ろしきり"
 scope = "プログラム全体 (このプログラムが使う全部の関数の全インスタンス)"
-not_guaranteed = "デバッグのビルドと ksn run の退避。--allow-bundle を付けたリリース"
+not_guaranteed = "ksn run・ksn test の木走査インタプリタへの退避 (ksn build はデバッグ・リリースとも E9040 で止まり、バンドルへの退避は廃止した)"
 strength = { now = "前段 (--release の E9040)", stage3 = "検算", stage5 = "検算", stage6 = "検算" }
 tests = [
   "cache_incremental.rs::build_stops_with_e9040_instead_of_bundling_in_debug_and_release",
