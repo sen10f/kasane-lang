@@ -1539,9 +1539,10 @@ pub fn lock_notes(pkg: &Package, deps: &[Package]) -> Vec<String> {
 
 /// `file` が標準ライブラリのファイルか。ディスクの `spec/stdlib` だけでなく、実行体に埋め込んだ標準ライブラリを
 /// 展開した場所 (`stdlib-<識別子>/`) も含める (2026-11-20: 道に `/stdlib/` を含むかで見ていたため、展開した場所の
-/// 標準ライブラリを利用者のコードと取り違えていた)。
+/// 標準ライブラリを利用者のコードと取り違えていた)。道の名前の部分一致 (`/stdlib/`) では判定しない
+/// (sec1: 道に `stdlib` を含む利用者・依存のファイルが Origin::Stdlib になり、全権の印・lock の KIR hash・const の unsafe 拒否を外れた)。
 pub fn is_stdlib_file(file: &str) -> bool {
-    in_stdlib_dir(file) || file.contains("/stdlib/")
+    in_stdlib_dir(file)
 }
 
 /// `file` が標準ライブラリの置き場 (stdlib_dir) の下か。道の名前 (`/stdlib/`) では判定しない (利用者のパッケージが
