@@ -1199,13 +1199,13 @@ pub fn clif_closure_program(tail: &str) -> String {
         "    core.check.eq(total, 6i32)",
         "    let mut seen = 0usize",
         "    let mut sum = 0i32",
-        "    for (i, x) in core.iter.enumerate(core.iter.take(v.iter(), 2usize)) {",
+        "    for (i, x) in core.iter.enumerate(v.iter()) {",
         "        core.check.eq(i, seen)",
         "        sum = (core.num.Wrapping.new(sum) + core.num.Wrapping.new(*x)).get()",
         "        seen = (core.num.Wrapping.new(seen) + core.num.Wrapping.new(1usize)).get()",
         "    }",
-        "    core.check.eq(seen, 2usize)",
-        "    core.check.eq(sum, 3i32)",
+        "    core.check.eq(seen, 5usize)",
+        "    core.check.eq(sum, 15i32)",
         tail,
         "    core.mem.drop(std.io.print_line(\"closure ok\"))",
         "    Ok(())",
@@ -2578,7 +2578,8 @@ fn t.cap_move(n: u64) -> u64 uses [] panics may
     }
     let a1 = f(1u64)
     let a2 = f(2u64)
-    (core.num.Wrapping.new(a1) + core.num.Wrapping.new(a2) + core.num.Wrapping.new(t.apply(f, 4u64))).get()
+    let a3 = t.apply(f, 4u64)
+    (core.num.Wrapping.new(a1) + core.num.Wrapping.new(a2) + core.num.Wrapping.new(a3)).get()
 end t.cap_move
 
 fn t.cap_mut(n: u64) -> u64 uses [] panics never

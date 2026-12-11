@@ -372,8 +372,11 @@ fn inline_small(m: &Module) -> Result<Module, String> {
             'outer: for fi in 0..m.funcs.len() {
                 for bi in 0..m.funcs[fi].blocks.len() {
                     let b = &m.funcs[fi].blocks[bi];
+                    // 型なしの Ptr の命令を持つ呼び先 (公理・全権の印の関数) は、全権でない利用者の関数へ展開しない (検算器の K14 が落ちる)。
+                    let caller_raw = crate::kverify::ptrcheck::raw_allowed(&m.funcs[fi]);
                     let Some(pos) = b.insts.iter().position(|i| {
-                        matches!(i.op, Op::Call { ref callee, .. } if candidates.contains(callee.as_str()))
+                        matches!(i.op, Op::Call { ref callee, .. } if candidates.contains(callee.as_str())
+                            && (caller_raw || m.funcs.iter().find(|f| &f.key == callee).is_some_and(|f| crate::kverify::ptrcheck::untyped_ops(&m, f) == 0)))
                     }) else {
                         continue;
                     };

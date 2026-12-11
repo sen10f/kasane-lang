@@ -603,8 +603,8 @@ end t.main
 #[test]
 fn kir_lower_dump_on_check_is_hidden_behind_the_env_var() {
     // `KSN_DUMP_KIR=1 ksn check` だけ KIR を stderr に出す。通常の check の出力は変えない。
-    // `i128.successor` は Option<i128> の戻り値のため段階 1 では未対応 (理由付きで出る)。64 ビット以下の `successor` は下りる (kir/s6-2)。
-    let t = kir_pkg("kir_dump", "    core.check.eq(i128.successor(&1i128), Some(2i128))\n");
+    // `i128.successor` は今は下りる (段 5)。未対応の理由が出ることは、標準の型 `std.thread.JoinHandle` への参照の引数を持つ関数で確かめる。
+    let t = Tmp::new("kir_dump", &format!("{}\nfn t.len_of(_s: &std.thread.JoinHandle<u8>) -> usize uses [] panics never\n    5usize\nend t.len_of\n{}", KIR_FNS, main_wrap("", "    core.check.eq(t.gcd(4u64, 2u64), 2u64)\n")));
     let plain = run(&["check"], &t.0);
     let dumped = Command::new(exe())
         .args(["check"])
@@ -616,7 +616,7 @@ fn kir_lower_dump_on_check_is_hidden_behind_the_env_var() {
     assert_eq!(dumped.stdout, plain.stdout);
     let err = text(&dumped.stderr);
     assert!(err.contains("kir 2\n") && err.contains("fn t.gcd key=t.gcd"), "{}", err);
-    assert!(err.contains("kir: 未対応 t.main"), "{}", err);
+    assert!(err.contains("kir: 未対応 t.len_of"), "{}", err);
     assert!(!text(&plain.stderr).contains("kir 2"));
 }
 

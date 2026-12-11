@@ -1102,7 +1102,8 @@ fn kir_agg_module_text_declares_the_layout() {
     let o = run(&["kir", "t.walk"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let out = text(&o.stdout);
-    assert!(out.contains("agg#0 struct t.Pt size=8 align=4 {x:i32@0 y:i32@4}"), "{}", out);
+    // 番号は先頭の `fat` (型つき Ptr の導入後は常に agg#0) の次になるので、番号は問わない
+    assert!(out.contains(" struct t.Pt size=8 align=4 {x:i32@0 y:i32@4}"), "{}", out);
     assert!(out.contains("= setfield %"), "{}", out);
 }
 
