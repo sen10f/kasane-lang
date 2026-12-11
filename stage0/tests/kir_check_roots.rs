@@ -32,3 +32,23 @@ fn unreachable_function_in_a_library_is_kir_checked() {
     let out = kir_codes(&t);
     assert!(out.contains("E3010") && out.contains("[kir]"), "{}", out);
 }
+
+/// `for` の本体が `break` で終わると、続きのブロック (入口なし) の引数を bitcast した値が合流に入る。
+/// 局所 (`root`) を持ち回すループの合流がその値で「場所不明」にならず、`Ok((root, true))` で move した値を誤って止めない。
+const LOOP_BREAK_OK: &str = "fn t.own(s: &str) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never\n    let mut o = std.string.String.new()\n    o.push_str(s)?\n    Ok(o)\nend t.own\n\nfn t.f(src: &str) -> Result<(std.string.String, bool), alloc.alloc.AllocError> uses [alloc] panics never\n    let mut root = std.string.String.new()\n    for w in src.split(\".\") {\n        root = t.own(w)?\n        break\n    }\n    Ok((root, true))\nend t.f\n";
+
+#[test]
+fn loop_with_break_moving_a_local_out_is_not_a_kir_dangling() {
+    let t = Tmp::new_strict("kirroots_loopbreak_ok", &format!("{}{}", LOOP_BREAK_OK, MAIN));
+    let out = kir_codes(&t);
+    assert!(!out.contains("E3010") && !out.contains("E3030"), "{}", out);
+}
+
+/// 同じループの形で、局所の借用 (`root.as_str()`) を返す本物のダングリングは止まる。
+#[test]
+fn loop_with_break_returning_a_borrow_of_the_local_is_still_a_kir_dangling() {
+    let bad = "fn t.f(src: &str) -> &str uses [] panics never\n    let mut root = std.string.String.new()\n    for _ in src.split(\".\") {\n        root = std.string.String.new()\n        break\n    }\n    root.as_str()\nend t.f\n";
+    let t = Tmp::new_strict("kirroots_loopbreak_bad", &format!("{}{}", bad, MAIN));
+    let out = kir_codes(&t);
+    assert!((out.contains("E3010") || out.contains("E3030")) && out.contains("[kir]"), "{}", out);
+}

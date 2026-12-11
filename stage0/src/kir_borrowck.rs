@@ -1002,6 +1002,15 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
                     place[i.dst as usize] = np;
                     ch = true;
                 }
+                // まだ決まっていない値の写し (bitcast など) も決まっていない値として扱う。
+                // 入口のない (到達しない) ブロックの引数を bitcast した値が、合流を「不明」にして根を失わせないため。
+                if let Op::Bitcast { a, .. } | Op::Reborrow(a) | Op::AsShared(a) | Op::Borrow { a, .. } | Op::FieldAddr { a, .. } | Op::PtrAdd { p: a, .. } = &i.op {
+                    let pd = pending[*a as usize] && np.is_none();
+                    if pd != pending[i.dst as usize] {
+                        pending[i.dst as usize] = pd;
+                        ch = true;
+                    }
+                }
             }
         }
         // ブロック引数 (ループで持ち回す局所へのポインタなど): 合流する値の場所がすべて同じ根なら、その場所を引き継ぐ
