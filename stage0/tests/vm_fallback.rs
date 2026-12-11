@@ -1,9 +1,8 @@
-//! VM から木走査への退避を黙って行わないこと (意味の一本化)。
+//! VM が下ろせない形は、木走査へ退避せず E9040 で止まること (M-last: 木走査は廃止した)。
 //!
-//! - 既定の `ksn run` / `ksn test` は、VM に下ろせない入口・テストを木走査で走らせるが、そのことを必ず stderr に 1 行出す。
-//! - `--engine=vm` / `KSN_ENGINE=vm` は退避しない。理由を出して失敗し、プログラムは走らせない。
-//! - `--engine=tree` は VM を試さないので、退避の行を出さない。
-//! - `--engine=both` は比べるための形なので、VM が下ろせないテストは木走査だけで走らせて `vm skipped` と数える (従来どおり)。
+//! - `ksn run` は理由を出して失敗し (終了 1)、プログラムは走らせない。`--engine=vm` / `KSN_ENGINE=vm` も同じ。
+//! - `ksn test` は下ろせないテストだけを E9040 で失敗にし、ほかのテストは走る。
+//! - `--engine=tree` / `KSN_ENGINE=tree` は廃止を告げて誤りにする (終了 2)。`--engine=both` は VM とネイティブの比較 (`--both`) と同じ。
 mod common;
 use common::*;
 use std::fs;
@@ -33,9 +32,7 @@ end t.main
     )
 }
 
-const SKIPPED: &str = "vm engine skipped";
-const FALLING_BACK: &str = "falling back to the tree walker";
-const NOT_FALLING_BACK: &str = "not falling back";
+const STOPPED: &str = "E9040: this program does not lower to the VM engine";
 
 fn go(name: &str, src: &str, args: &[&str], env: &[(&str, &str)]) -> (Option<i32>, String, String) {
     let t = Tmp::new(name, src);
@@ -46,36 +43,24 @@ fn go(name: &str, src: &str, args: &[&str], env: &[(&str, &str)]) -> (Option<i32
 }
 
 #[test]
-fn run_default_falls_back_and_says_so() {
-    let (code, out, err) = go("vmfb_run_def", &main_calls_spin(), &["run"], &[]);
-    assert_eq!(code, Some(0), "out: {}\nerr: {}", out, err);
-    assert_eq!(out, "ran\n", "木走査で走るはず: {}", err);
-    assert!(err.contains(SKIPPED) && err.contains(FALLING_BACK), "退避を黙って行った: {:?}", err);
-    assert!(err.contains("&mut &mut u32"), "理由が出ていない: {:?}", err);
+fn run_stops_with_e9040_instead_of_falling_back() {
+    for (name, args, env) in [("vmfb_run_def", vec!["run"], vec![]), ("vmfb_run_vm", vec!["run", "--engine=vm"], vec![]), ("vmfb_run_env", vec!["run"], vec![("KSN_ENGINE", "vm")])] {
+        let (code, out, err) = go(name, &main_calls_spin(), &args, &env);
+        assert_eq!(code, Some(1), "out: {}\nerr: {}", out, err);
+        assert_eq!(out, "", "退避して走った");
+        assert!(err.contains(STOPPED) && err.contains("&mut &mut u32"), "{:?}", err);
+        assert!(!err.contains("E9040"), "{:?}", err);
+    }
 }
 
 #[test]
-fn run_engine_vm_does_not_fall_back() {
-    let (code, out, err) = go("vmfb_run_vm", &main_calls_spin(), &["run", "--engine=vm"], &[]);
-    assert_eq!(code, Some(1), "out: {}\nerr: {}", out, err);
-    assert_eq!(out, "", "--engine=vm なのに木走査で走った");
-    assert!(err.contains(SKIPPED) && err.contains(NOT_FALLING_BACK), "{:?}", err);
-}
-
-#[test]
-fn run_ksn_engine_env_vm_does_not_fall_back() {
-    let (code, out, err) = go("vmfb_run_env", &main_calls_spin(), &["run"], &[("KSN_ENGINE", "vm")]);
-    assert_eq!(code, Some(1), "out: {}\nerr: {}", out, err);
-    assert_eq!(out, "");
-    assert!(err.contains(NOT_FALLING_BACK), "{:?}", err);
-}
-
-#[test]
-fn run_engine_tree_has_no_fallback_line() {
-    let (code, out, err) = go("vmfb_run_tree", &main_calls_spin(), &["run", "--engine=tree"], &[]);
-    assert_eq!(code, Some(0), "{}", err);
-    assert_eq!(out, "ran\n");
-    assert!(!err.contains(SKIPPED), "{:?}", err);
+fn engine_tree_is_removed() {
+    for (args, env) in [(vec!["run", "--engine=tree"], vec![]), (vec!["test", "--engine=tree"], vec![]), (vec!["run"], vec![("KSN_ENGINE", "tree")])] {
+        let (code, out, err) = go("vmfb_tree", &main_calls_spin(), &args, &env);
+        assert_eq!(code, Some(2), "out: {}\nerr: {}", out, err);
+        assert_eq!(out, "");
+        assert!(err.contains("木走査") && err.contains("廃止"), "{:?}", err);
+    }
 }
 
 fn two_tests() -> String {
@@ -102,35 +87,21 @@ end t.spin.test_generic
 }
 
 #[test]
-fn test_default_falls_back_per_test_and_says_so() {
-    let (code, out, err) = go("vmfb_test_def", &two_tests(), &["test"], &[]);
-    assert_eq!(code, Some(0), "out: {}\nerr: {}", out, err);
-    assert!(out.contains("test t.plain.test_ok ... ok") && out.contains("test t.spin.test_generic ... ok"), "{}", out);
-    assert!(err.contains("test t.spin.test_generic: vm engine skipped") && err.contains(FALLING_BACK), "{:?}", err);
-    assert!(!err.contains("t.plain.test_ok: vm engine skipped"), "下ろせるテストまで退避した: {:?}", err);
+fn test_fails_the_unlowerable_test_only() {
+    for args in [vec!["test"], vec!["test", "--engine=vm"]] {
+        let (code, out, err) = go("vmfb_test", &two_tests(), &args, &[]);
+        assert_eq!(code, Some(1), "out: {}\nerr: {}", out, err);
+        assert!(out.contains("test t.plain.test_ok ... ok"), "{}", out);
+        assert!(out.contains("test t.spin.test_generic ... FAILED: E9040"), "{}", out);
+        assert!(out.contains("1 passed; 1 failed"), "{}", out);
+        assert!(!err.contains("E9040"), "{:?}", err);
+    }
 }
 
-#[test]
-fn test_engine_vm_fails_the_unlowerable_test_only() {
-    let (code, out, err) = go("vmfb_test_vm", &two_tests(), &["test", "--engine=vm"], &[]);
-    assert_eq!(code, Some(1), "out: {}\nerr: {}", out, err);
-    assert!(out.contains("test t.plain.test_ok ... ok"), "{}", out);
-    assert!(out.contains("test t.spin.test_generic ... FAILED: vm engine skipped") && out.contains(NOT_FALLING_BACK), "{}", out);
-    assert!(out.contains("1 passed; 1 failed"), "{}", out);
-}
-
-#[test]
-fn test_engine_both_still_counts_vm_skips() {
-    let (code, out, err) = go("vmfb_test_both", &two_tests(), &["test", "--engine=both"], &[]);
-    assert_eq!(code, Some(0), "out: {}\nerr: {}", out, err);
-    assert!(out.contains("compared tree walker with vm: 1 (vm skipped 1)"), "{}", out);
-}
-
-/// G11 の記述子の試験の VM の側 (common の vm_without_descriptor_leak) は、木走査への退避を受け入れない (段 1c の検証の直し)。
-/// 受け入れると、VM に下ろせなくなる退行で、試験が木走査の記述子の扱いだけを見て通ってしまう。
+/// G11 の記述子の試験の VM の側 (common の vm_without_descriptor_leak) は、下ろせない入口を受け入れない。
 #[cfg(unix)]
 #[test]
 #[should_panic(expected = "VM")]
-fn descriptor_leak_helper_does_not_accept_a_tree_walker_fallback() {
+fn descriptor_leak_helper_does_not_accept_an_unlowerable_entry() {
     vm_without_descriptor_leak("vmfb_fd", &main_calls_spin(), &[], "ran\n");
 }

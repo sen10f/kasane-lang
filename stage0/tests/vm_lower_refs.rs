@@ -12,10 +12,10 @@ use std::process::Command;
 
 fn three_way(name: &str, src: &str) -> String {
     let t = Tmp::new(name, src);
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(!vm_err.contains("vm engine skipped"), "{}: VM が木走査へ退避した: {}", name, vm_err);
+    assert!(!vm_err.contains("E9040"), "{}: VM が木走査へ退避した: {}", name, vm_err);
     assert_eq!(tree.status.code(), Some(0), "{}: 木走査: {}{}", name, text(&tree.stdout), text(&tree.stderr));
     assert_eq!((vm.status.code(), text(&vm.stdout), vm_err), (tree.status.code(), text(&tree.stdout), text(&tree.stderr)), "{}: VM と木走査", name);
     let (bt, exe, out) = build_native_strict(&format!("{}_native", name), src, true);
@@ -74,13 +74,10 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
 end t.main
 ";
     let t = Tmp::new("vlr_move_recv", src);
-    let tree = run(&["run", "--engine=tree"], &t.0);
-    assert_eq!((tree.status.code(), text(&tree.stdout)), (Some(0), "ok
-".to_string()), "木走査: {}", text(&tree.stderr));
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
     assert_eq!(vm.status.code(), Some(1), "{}{}", text(&vm.stdout), vm_err);
-    assert!(vm_err.contains("vm engine skipped") && vm_err.contains("move で取り込んだ c"), "{}", vm_err);
+    assert!(vm_err.contains("E9040") && vm_err.contains("move で取り込んだ c"), "{}", vm_err);
     let nat = Command::new(exe()).args(["build", "--release"]).current_dir(&t.0).env("KSN_CACHE_DIR", t.0.join("ksn_cache")).output().unwrap();
     let err = text(&nat.stderr);
     assert_eq!(nat.status.code(), Some(1), "{}{}", text(&nat.stdout), err);

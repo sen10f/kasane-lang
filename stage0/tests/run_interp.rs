@@ -411,7 +411,7 @@ fn arena_drops_owned_values_without_crashing() {
 fn test_body_try_err_fails_the_test_on_every_engine() {
     let src = "fn t.f() -> Result<i32, i32> uses [] panics never\n    Err(3i32)\nend t.f\n\ntest t.f.test_fails_q\n    let x = t.f()?\n    core.check.eq(x, 1i32)\nend t.f.test_fails_q\n\ntest t.f.test_passes\n    core.check.eq(1i32, 1i32)\nend t.f.test_passes\n";
     let t = Tmp::new("test_try_err", &format!("{src}\nfn t.main() -> ()\nend t.main\n"));
-    for args in [&["test", "--engine=tree"][..], &["test", "--engine=vm"], &["test", "--both"]] {
+    for args in [&["test", "--engine=vm"][..], &["test", "--both"]] {
         let o = run(args, &t.0);
         let out = text(&o.stdout);
         assert_eq!(o.status.code(), Some(1), "{args:?}: {out}{}", text(&o.stderr));

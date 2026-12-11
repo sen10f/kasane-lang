@@ -15,7 +15,7 @@ mod rtsys;
 mod cosched;
 
 use super::bc::*;
-use crate::interp::{py_float, py_float32};
+use crate::natives::{py_float, py_float32};
 use crate::kir::{payload_of, Aop, Mode, Ty, TAG_BIT};
 use crate::kir_exec::{self, Outcome};
 use crate::kir_scalar;

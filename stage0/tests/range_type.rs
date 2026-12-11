@@ -48,7 +48,7 @@ fn range_type_makes_literals_and_try_from() {
     let o = run(&["test", "--both"], &t.0);
     let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "{}", all);
-    assert!(all.contains("1 passed") && !all.contains("falling back"), "{}", all);
+    assert!(all.contains("1 passed") && !all.contains("E9040"), "{}", all);
 }
 
 const MATCH_OK: &str = "\
@@ -104,7 +104,7 @@ fn range_pattern_counts_exhaustiveness_by_range_and_runs_on_vm_and_native() {
     let o = run(&["test", "--both"], &t.0);
     let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "{}", all);
-    assert!(all.contains("1 passed") && !all.contains("falling back"), "{}", all);
+    assert!(all.contains("1 passed") && !all.contains("E9040"), "{}", all);
 }
 
 #[test]
@@ -203,7 +203,7 @@ end t.div.test_nonzero
     let o = run(&["test", "--both"], &t.0);
     let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "{}", all);
-    assert!(all.contains("1 passed") && !all.contains("falling back"), "{}", all);
+    assert!(all.contains("1 passed") && !all.contains("E9040"), "{}", all);
     // 最適化したネイティブの組み立てでも検算器 (K12) が通る (処理系の不具合 E9072 が出ない)。
     let b = run(&["build", "--release"], &t.0);
     assert_eq!(b.status.code(), Some(0), "{}{}", text(&b.stdout), text(&b.stderr));
@@ -260,7 +260,7 @@ end t.at.test_below
     let o = run(&["test", "--both"], &t.0);
     let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "{}", all);
-    assert!(all.contains("1 passed") && !all.contains("falling back"), "{}", all);
+    assert!(all.contains("1 passed") && !all.contains("E9040"), "{}", all);
     let b = run(&["build", "--release"], &t.0);
     assert_eq!(b.status.code(), Some(0), "{}{}", text(&b.stdout), text(&b.stderr));
 }
@@ -322,7 +322,7 @@ end t.inc.test_range_arith
     let o = run(&["test", "--both"], &t.0);
     let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "{}", all);
-    assert!(all.contains("1 passed") && !all.contains("falling back"), "{}", all);
+    assert!(all.contains("1 passed") && !all.contains("E9040"), "{}", all);
     let b = run(&["build", "--release"], &t.0);
     assert_eq!(b.status.code(), Some(0), "{}{}", text(&b.stdout), text(&b.stderr));
 }

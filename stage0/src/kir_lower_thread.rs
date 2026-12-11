@@ -419,7 +419,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
         b.at(again);
         b.goto(lp, vec![]);
         b.at(dead);
-        b.emit(Ty::Unit, Op::Panic { msg: crate::interp::DEADLOCK_JOIN.to_string(), arg: None });
+        b.emit(Ty::Unit, Op::Panic { msg: crate::natives::DEADLOCK_JOIN.to_string(), arg: None });
         b.term(Term::Unreachable);
         ok.push((mk(b.build(JOIN, &[], Ty::Unit)), BTreeSet::from([RUN_ONE.to_string(), TENT.to_string()])));
     }
@@ -547,7 +547,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
             b.term(Term::Ret(u));
         } else {
             b.at(bad_blk);
-            b.emit(Ty::Unit, Op::Panic { msg: crate::interp::DEADLOCK_LOCK.to_string(), arg: None });
+            b.emit(Ty::Unit, Op::Panic { msg: crate::natives::DEADLOCK_LOCK.to_string(), arg: None });
             b.term(Term::Unreachable);
             b.at(ok_blk);
             let nw = if name == RWRD { b.emit(Ty::U32, Op::Arith { op: Aop::Add, mode: Mode::Wrap, a: w, b: one }) } else { wr };
@@ -568,7 +568,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
         let (no, _) = b.block(&[]);
         b.br_if(free, yes, no);
         b.at(no);
-        b.emit(Ty::Unit, Op::Panic { msg: crate::interp::DEADLOCK_LOCK.to_string(), arg: None });
+        b.emit(Ty::Unit, Op::Panic { msg: crate::natives::DEADLOCK_LOCK.to_string(), arg: None });
         b.term(Term::Unreachable);
         b.at(yes);
         let one = b.c(Ty::U32, 1);
@@ -594,7 +594,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
         let u = b.emit(Ty::Unit, Op::Const(0));
         b.term(Term::Ret(u));
         b.at(dead);
-        b.emit(Ty::Unit, Op::Panic { msg: crate::interp::DEADLOCK_RECV.to_string(), arg: None });
+        b.emit(Ty::Unit, Op::Panic { msg: crate::natives::DEADLOCK_RECV.to_string(), arg: None });
         b.term(Term::Unreachable);
         ok.push((mk(b.build(WAIT, &[], Ty::Unit)), BTreeSet::from([RUN_ONE.to_string()])));
     }

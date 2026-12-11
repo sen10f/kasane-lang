@@ -157,7 +157,7 @@ fn fname(key: &str) -> String {
 const THREAD_ENTRY_SIZE: usize = 256;
 
 /// 全員待ちの検出 (設計_KIR.md 22.7)。Mutex の lock の待ちの文言 (木走査は Mutex の待ちを持たないので、ネイティブだけの文言)。
-use crate::interp::DEADLOCK_LOCK;
+use crate::natives::DEADLOCK_LOCK;
 
 /// 待ちの本体 (`mu` を持って呼ぶ)。待っている数 `blocked` を 1 増やし、生きている数 `live` 以上なら全員が待っているので
 /// `msg` (`@ksn.rt.deadlock*`) を出して終了コード 101 で終わる。そうでなければ状態が変わる (`gen` が進む) まで条件変数で待つ。
@@ -976,9 +976,9 @@ fn emit_with_attrs(m: &Module, entry: &str, program: bool, target: Option<Target
             } else if !pthread_used {
                 pthread_used = true;
                 cx.globals.push_str("@ksn.rt.mu = internal global [64 x i8] zeroinitializer, align 16\n@ksn.rt.cv = internal global [64 x i8] zeroinitializer, align 16\n@ksn.rt.live = internal global i64 1\n@ksn.rt.blocked = internal global i64 0\n@ksn.rt.gen = internal global i64 0\n@ksn.rt.mwait = internal global i64 0, align 8\n@ksn.rw.held = internal thread_local global [16 x i64] zeroinitializer, align 8\n@ksn.rt.cblk = internal global i64 0\n");
-                cx.globals.push_str(&str_const("ksn.rt.deadlock", &format!("panic: {}\n\0", crate::interp::DEADLOCK_RECV)));
-                cx.globals.push_str(&str_const("ksn.rt.deadlock_send", &format!("panic: {}\n\0", crate::interp::DEADLOCK_SEND)));
-                cx.globals.push_str(&str_const("ksn.rt.deadlock_join", &format!("panic: {}\n\0", crate::interp::DEADLOCK_JOIN)));
+                cx.globals.push_str(&str_const("ksn.rt.deadlock", &format!("panic: {}\n\0", crate::natives::DEADLOCK_RECV)));
+                cx.globals.push_str(&str_const("ksn.rt.deadlock_send", &format!("panic: {}\n\0", crate::natives::DEADLOCK_SEND)));
+                cx.globals.push_str(&str_const("ksn.rt.deadlock_join", &format!("panic: {}\n\0", crate::natives::DEADLOCK_JOIN)));
                 cx.globals.push_str(&str_const("ksn.rt.spawn_fail", "panic: spawn failed: \0"));
                 cx.decl("declare ptr @strerror(i32)");
                 cx.globals.push_str(&str_const("ksn.rt.deadlock_lock", &format!("panic: {}\n\0", DEADLOCK_LOCK)));

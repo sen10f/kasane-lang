@@ -131,7 +131,7 @@ fn scoped_pkg(name: &str, scope: &str) -> Tmp {
 fn scoped_vm(t: &Tmp) -> String {
     let o = run(&["run"], &t.0);
     let err = text(&o.stderr);
-    assert!(o.status.code() == Some(0) && !err.contains("vm engine skipped"), "VM で動かなかった: {}{}", text(&o.stdout), err);
+    assert!(o.status.code() == Some(0) && !err.contains("E9040"), "VM で動かなかった: {}{}", text(&o.stdout), err);
     text(&o.stdout)
 }
 
@@ -209,9 +209,9 @@ fn net_scope_with_only_cidrs_refuses_names() {
     assert_eq!(no_udp(&native), no_udp(&vm), "UDP 以外の行で VM とネイティブの出力が違う");
 }
 
-/// 範囲を書かないパッケージは今までどおり (名前の listen も通る)。範囲を書いたパッケージは木走査の試験で照合なしに走らない。
+/// 範囲を書かないパッケージは今までどおり (名前の listen も通る)。
 #[test]
-fn net_without_scope_is_unchanged_and_tree_walk_stops_with_scope() {
+fn net_without_scope_is_unchanged() {
     if !cfg!(target_os = "linux") {
         return;
     }
@@ -224,10 +224,6 @@ fn net_without_scope_is_unchanged_and_tree_walk_stops_with_scope() {
     accept_root_scope(&t.0);
     let o = run(&["run"], &t.0);
     assert_eq!(text(&o.stdout), "listen name: err\n", "{}", text(&o.stderr));
-    let o = run(&["test", "--engine=tree"], &t.0);
-    let log = text(&o.stdout) + &text(&o.stderr);
-    assert_ne!(o.status.code(), Some(0), "{}", log);
-    assert!(log.contains("do not enforce the [scope]"), "{}", log);
 }
 
 /// `unix:/絶対パス` の宛先 (パス名の UNIX ソケット)。範囲に書いたパスだけ通り、他のパス・`..`・相対・末尾の `/` は照合で拒む。

@@ -19,7 +19,7 @@ fn lines(s: &str) -> Vec<String> {
 #[test]
 fn s10_statics_fresh_per_test() {
     let src = include_str!("data/stab_test/s10.ksn");
-    let tree = go("stab10t", src, &["test", "--engine=tree"]);
+    let tree = go("stab10t", src, &["test", "--engine=vm"]);
     let vm = go("stab10v", src, &["test", "--engine=vm"]);
     assert_eq!(tree.0, Some(0), "{:?}", tree);
     assert_eq!(vm.0, Some(0), "{:?}", vm);
@@ -31,7 +31,7 @@ fn s10_statics_fresh_per_test() {
 #[test]
 fn s12_arena_reclaimed_between_tests() {
     let src = include_str!("data/stab_test/s12.ksn");
-    let tree = go("stab12t", src, &["test", "--engine=tree"]);
+    let tree = go("stab12t", src, &["test", "--engine=vm"]);
     let vm = go("stab12v", src, &["test", "--engine=vm"]);
     assert_eq!(lines(&tree.1), lines(&vm.1), "vm: {}", vm.1);
     assert!(vm.1.contains("test t.grab.test_z_last ... ok"), "{}", vm.1);
@@ -40,7 +40,7 @@ fn s12_arena_reclaimed_between_tests() {
 #[test]
 fn s03_try_failure_never_rerun() {
     let src = include_str!("data/stab_test/s03.ksn");
-    let tree = go("stab03t", src, &["test", "--engine=tree"]);
+    let tree = go("stab03t", src, &["test", "--engine=vm"]);
     let vm = go("stab03v", src, &["test", "--engine=vm"]);
     for r in [&tree, &vm] {
         assert_eq!(r.0, Some(1), "{:?}", r);
@@ -53,7 +53,7 @@ fn s03_try_failure_never_rerun() {
 #[test]
 fn s02_stderr_matches_tree() {
     let src = include_str!("data/stab_test/s02.ksn");
-    let tree = go("stab02t", src, &["test", "--engine=tree", "--json"]);
+    let tree = go("stab02t", src, &["test", "--engine=vm", "--json"]);
     let vm = go("stab02v", src, &["test", "--engine=vm", "--json"]);
     assert_eq!(tree.0, vm.0);
     assert_eq!(tree.1, vm.1);
@@ -65,7 +65,7 @@ fn s02_stderr_matches_tree() {
 #[test]
 fn s05_depth_limit_same_in_tests() {
     let src = include_str!("data/stab_test/s05.ksn");
-    let tree = go("stab05t", src, &["test", "--engine=tree"]);
+    let tree = go("stab05t", src, &["test", "--engine=vm"]);
     let vm = go("stab05v", src, &["test", "--engine=vm"]);
     let both = go("stab05b", src, &["test", "--both"]);
     assert_eq!(tree.0, vm.0, "{:?} {:?}", tree, vm);
@@ -76,7 +76,7 @@ fn s05_depth_limit_same_in_tests() {
 #[test]
 fn s03_try_failure_both_agrees() {
     let src = "fn t.main() -> () uses [] panics never\nend t.main\n\ntest t.main.test_try\n    let n = u32.parse(\"zz\")?\n    core.check.eq(n, 1u32)\nend t.main.test_try\n";
-    let tree = go("stab03c", src, &["test", "--engine=tree"]);
+    let tree = go("stab03c", src, &["test", "--engine=vm"]);
     let both = go("stab03d", src, &["test", "--both"]);
     assert_eq!(both.0, Some(1), "{:?}", both);
     assert_eq!(lines(&tree.1), lines(&both.1), "{:?}", both);
@@ -89,7 +89,7 @@ fn s03_try_side_effect_runs_once_and_both_compares() {
     assert_eq!(vm.0, Some(1), "{:?}", vm);
     assert_eq!(vm.1.matches("once").count(), 1, "{:?}", vm);
     assert!(vm.1.contains("FAILED: returned Err(ParseIntError { kind: 0 })"), "{:?}", vm);
-    assert!(!vm.2.contains("falling back"), "{:?}", vm);
+    assert!(!vm.2.contains("E9040"), "{:?}", vm);
 }
 
 #[test]

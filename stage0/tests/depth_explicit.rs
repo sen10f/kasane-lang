@@ -36,10 +36,8 @@ fn native_runs(t: &Tmp) -> Vec<(Option<i32>, String, String)> {
 
 fn run_everywhere(name: &str, source: &str) -> (Option<i32>, String, String) {
     let t = Tmp::new(name, source);
-    let tree = run(&["run", "--engine=tree"], &t.0);
     let vm = run(&["run", "--engine=vm"], &t.0);
-    let want = (tree.status.code(), text(&tree.stdout), text(&tree.stderr));
-    assert_eq!((vm.status.code(), text(&vm.stdout), text(&vm.stderr)), want, "{}: vm", name);
+    let want = (vm.status.code(), text(&vm.stdout), text(&vm.stderr));
     for (i, got) in native_runs(&t).into_iter().enumerate() {
         assert_eq!(got, want, "{}: native (release={})", name, i == 1);
     }
@@ -96,7 +94,7 @@ fn spawn_deep_raises_the_limit_of_a_thread_and_plain_spawn_keeps_the_default() {
     // 既定 (100000): 根の呼び出しの数え方 (クロージャの枠・入口の関数) は実行系で 1〜2 回の違いがあるので、境界から離れた値で確かめる。
     for (k, code) in [(99_990u64, 0), (100_010u64, 102)] {
         let t = Tmp::new(&format!("depthx_sp_{}", k), &spawn_src("spawn", "", k));
-        let mut outs = vec![run(&["run", "--engine=tree"], &t.0)].into_iter().map(|o| (o.status.code(), text(&o.stderr))).collect::<Vec<_>>();
+        let mut outs = vec![run(&["run", "--engine=vm"], &t.0)].into_iter().map(|o| (o.status.code(), text(&o.stderr))).collect::<Vec<_>>();
         outs.extend(native_runs(&t).into_iter().map(|(c, _o, e)| (c, e)));
         for (c, e) in outs {
             assert_eq!(c, Some(code), "k={}: {}", k, e);
@@ -104,7 +102,7 @@ fn spawn_deep_raises_the_limit_of_a_thread_and_plain_spawn_keeps_the_default() {
     }
     // 200000 に上げれば 150000 の再帰が通る。
     let t = Tmp::new("depthx_sp_deep", &spawn_src("spawn_deep", "        200000usize,\n", 150_000));
-    let mut outs = vec![run(&["run", "--engine=tree"], &t.0)].into_iter().map(|o| (o.status.code(), text(&o.stderr))).collect::<Vec<_>>();
+    let mut outs = vec![run(&["run", "--engine=vm"], &t.0)].into_iter().map(|o| (o.status.code(), text(&o.stderr))).collect::<Vec<_>>();
     outs.extend(native_runs(&t).into_iter().map(|(c, _o, e)| (c, e)));
     for (c, e) in outs {
         assert_eq!(c, Some(0), "{}", e);

@@ -13,13 +13,10 @@ use crate::explain::EXPLAIN;
 use crate::fmt::{format_source_prog, mechanical_collapse};
 use crate::types::std_to_alloc;
 use crate::grammar::{py_repr, Grammar};
-use crate::interp::Interp;
 use crate::lint::Lint;
-use crate::natives::NATIVE_NAMES;
 use crate::program::{Def, Program};
 use crate::git_tags::SemVer;
 use crate::project::*;
-use crate::value::Ctl;
 
 mod check_text;
 
@@ -348,7 +345,7 @@ pub(crate) fn load_all(root: &Path) -> Result<Loaded, ProjectError> {
 
 fn empty_program() -> Program {
     let mut p = Program::default();
-    for n in NATIVE_NAMES {
+    for n in crate::natives::NATIVE_NAMES {
         p.natives.insert(n.to_string());
     }
     p
@@ -2837,7 +2834,7 @@ fn run_args(args: &[String]) -> Result<(bool, bool, Vec<String>), String> {
 }
 
 /// デバッガ用の読み込み: 検査して Program を作る。致命的な診断があれば、その本文を Err で返す。
-pub(crate) fn load_for_debug(tree: bool) -> Result<crate::debug::Target, String> {
+pub(crate) fn load_for_debug() -> Result<crate::debug::Target, String> {
     let mut rep = Report::new(false);
     let root = find_root().map_err(|e| format!("ksn: {}: {}", e.code, e.msg))?;
     let (l, prog, user) = full_check(&root, &mut rep, true).map_err(|e| format!("ksn: {}: {}", e.code, e.msg))?;
@@ -2855,9 +2852,6 @@ pub(crate) fn load_for_debug(tree: bool) -> Result<crate::debug::Target, String>
         return Err(lines.join("\n"));
     }
     let prog = Rc::new(prog.unwrap());
-    if tree && has_user_drop(&l, &prog, &user) {
-        return Err("ksn: `--engine=tree` のデバッガは木走査で動くため、手書きの `impl core.ops.Drop` があるパッケージはデバッグできない (Drop が黙って飛ばされる)。`--engine=tree` を外して VM のデバッガを使う".to_string());
-    }
     let entry_name = l.pkg.entry().unwrap_or_default();
     let entry = prog.funcs.get(&entry_name).copied();
     let tests: Vec<usize> = user.iter().copied().filter(|&i| prog.defs[i].kw == "test").collect();
@@ -2934,35 +2928,22 @@ fn unknown_flag(args: &[String], known: &[&str], sep_after_ok: bool) -> Option<S
     None
 }
 
-/// `ksn run` / `ksn test` の既定の実行系 (出荷の既定をここ 1 か所で決める)。`true` = VM (KIR → バイトコード。下ろせない入口は理由を出して木走査へ退避)、
-/// `false` = 木走査。`--engine=` と `KSN_ENGINE` はこの既定より優先する。アルファから VM が既定 (`--engine=tree` / `KSN_ENGINE=tree` で戻す)。
-const DEFAULT_ENGINE_VM: bool = true;
-
-/// 既定の実行で VM が下ろせず木走査へ退避するときに stderr へ出す 1 行 (黙って実行系を替えない)。
-/// 書式 `vm engine skipped: <理由>; falling back to the tree walker` は `tests/engine_compare.py`・`perf/vm_readiness.py` が読む。
-fn vm_fallback_msg(why: &str) -> String {
-    format!("vm engine skipped: {}; falling back to the tree walker", first_line(why))
+/// VM が下ろせない入口の失敗文 (退避はせず、理由を出して止める。`ksn build` の E9040 と同じ形)。
+fn vm_stop_msg(why: &str) -> String {
+    format!("E9040: this program does not lower to the VM engine, so it cannot run: {}", first_line(why))
 }
 
-/// `--engine=vm` / `KSN_ENGINE=vm` で VM が下ろせないときの文言 (退避せずに失敗する)。
-fn vm_strict_msg(why: &str) -> String {
-    format!("vm engine skipped: {}; not falling back because the VM engine was requested (--engine=vm / KSN_ENGINE=vm)", first_line(why))
-}
-
-/// `--engine=vm|tree|both` を取り除く。返す値は (VM を使うか, `both` か, 明示したか, 残りの引数)。
-/// 既定は VM。下ろせない・VM が扱えない入口は、理由を stderr に出して木走査へ退避する。`KSN_ENGINE=tree|vm` でも選べる (引数が優先)。
-/// `vm` を明示したときは退避せず、理由を出して失敗する。`both` (`ksn test` だけ) は木走査と VM の両方で走らせて結果を比べる
-/// (VM が下ろせないテストは木走査だけで走らせ、`vm skipped` として数える)。
-fn take_engine(args: &[String]) -> Result<(bool, bool, bool, Vec<String>), String> {
-    let mut vm = DEFAULT_ENGINE_VM;
-    let mut explicit = false;
-    let mut cmp = false;
+/// `--engine=vm|both` を取り除く。返す値は (`both` か, 残りの引数)。実行系は VM だけ (木走査は廃止した)。
+/// `both` (`ksn test` だけ) は `--both` と同じ (VM とネイティブ (LLVM) の結果を比べる)。`tree` は廃止を告げて誤りにする。
+/// `KSN_ENGINE=vm` は何も変えない。
+fn take_engine(args: &[String]) -> Result<(bool, Vec<String>), String> {
+    const GONE: &str = "木走査 (`tree`) は廃止した。実行系は VM だけ (`ksn test` は `--both` でネイティブと比べる)";
     match std::env::var("KSN_ENGINE").ok().as_deref() {
-        None | Some("") => {}
-        Some("vm") => explicit = true,
-        Some("tree") => vm = false,
-        Some(o) => return Err(format!("KSN_ENGINE は vm か tree (指定: {})", o)),
+        None | Some("") | Some("vm") => {}
+        Some("tree") => return Err(GONE.into()),
+        Some(o) => return Err(format!("KSN_ENGINE は vm (指定: {})", o)),
     }
+    let mut both = false;
     let mut rest = vec![];
     let mut after_sep = false;
     for a in args {
@@ -2976,37 +2957,18 @@ fn take_engine(args: &[String]) -> Result<(bool, bool, bool, Vec<String>), Strin
             continue;
         }
         match a.strip_prefix("--engine=") {
-            Some("vm") => {
-                vm = true;
-                explicit = true;
-            }
-            Some("tree") => {
-                vm = false;
-                explicit = false;
-                cmp = false;
-            }
-            Some("both") => {
-                vm = true;
-                cmp = true;
-                explicit = true;
-            }
-            Some(o) => return Err(format!("--engine は vm か tree か both (指定: {})", o)),
+            Some("vm") => {}
+            Some("both") => both = true,
+            Some("tree") => return Err(GONE.into()),
+            Some(o) => return Err(format!("--engine は vm か both (指定: {})", o)),
             None => rest.push(a.clone()),
         }
     }
-    Ok((vm, cmp, explicit, rest))
-}
-
-/// 利用者のパッケージ (依存を含む) に手書きの `impl core.ops.Drop` があるか。木走査は値の所有を追跡しないので、
-/// あるときは KIR (VM) で走らせる (退避して黙って Drop を飛ばさない)。
-fn has_user_drop(l: &Loaded, prog: &Program, user: &[usize]) -> bool {
-    let dep_files: std::collections::HashSet<&str> = l.deps.iter().flat_map(|dp| dp.sources.iter().map(|s| s.path.as_str())).collect();
-    let mine: std::collections::HashSet<usize> = user.iter().copied().collect();
-    prog.defs.iter().enumerate().any(|(i, d)| d.kw == "impl" && d.impl_trait == "core.ops.Drop" && (mine.contains(&i) || dep_files.contains(d.file.as_str())))
+    Ok((both, rest))
 }
 
 fn cmd_run(args: &[String]) -> i32 {
-    let (use_vm, cmp, explicit, args) = match take_engine(args) {
+    let (cmp, args) = match take_engine(args) {
         Ok(x) => x,
         Err(e) => {
             eprintln!("ksn: {}", e);
@@ -3014,7 +2976,7 @@ fn cmd_run(args: &[String]) -> i32 {
         }
     };
     if cmp {
-        eprintln!("ksn: --engine=both は ksn test だけ (木走査と VM の結果を比べる)");
+        eprintln!("ksn: --engine=both は ksn test だけ (VM とネイティブの結果を比べる)");
         return 2;
     }
     let args = &args[..];
@@ -3053,65 +3015,42 @@ fn cmd_run(args: &[String]) -> i32 {
         return 1;
     };
     let prog = prog.unwrap();
-    let Some(&di) = prog.funcs.get(&entry) else {
+    if !prog.funcs.contains_key(&entry) {
         eprintln!("ksn: E9030: entry function {} not found", entry);
         return 1;
-    };
+    }
     // ホットリロードの準備完了信号：検査が終わり実行を開始する直前に stderr へ出す。
     // テストはこの行を待ってからソースを書き換えるため、固定の壁時計待ちに依存しない。
     if watch {
         eprintln!("hot reload: watching");
     }
-    let drop_forced = has_user_drop(&l, &prog, &user);
-    if use_vm || drop_forced {
-        let mk: Option<Box<dyn FnOnce() -> crate::vm::reload::Reload + '_>> = if watch {
-            let (l, entry) = (&l, entry.clone());
-            Some(Box::new(move || {
-                let (tx, rx) = std::sync::mpsc::channel::<(Program, Vec<usize>)>();
-                let flag: &'static std::sync::atomic::AtomicBool = Box::leak(Box::new(std::sync::atomic::AtomicBool::new(false)));
-                spawn_watcher_with(l, true, move |p, u| {
-                    let ok = tx.send((p, u)).is_ok();
-                    flag.store(true, std::sync::atomic::Ordering::Release);
-                    ok
-                });
-                crate::vm::reload::Reload { rx, flag, entry }
-            }))
-        } else {
-            None
-        };
-        match crate::vm::run_entry(&prog, &user, &entry, &rest, mk) {
-            Ok(code) => {
-                // 終了時の解放 (標準ライブラリの定義表など。約 1 ms) を省く。このあとはプロセスが終わるだけ。
-                std::mem::forget(prog);
-                std::mem::forget(l);
-                return code;
-            }
-            Err(why) if drop_forced => {
-                eprintln!("ksn: this package has a hand-written `core.ops.Drop`, which only the KIR engine runs (the tree walker does not track ownership), but the program does not lower to KIR: {}", first_line(&why));
-                return 1;
-            }
-            Err(why) if explicit => {
-                eprintln!("{}", vm_strict_msg(&why));
-                return 1;
-            }
-            Err(why) => eprintln!("{}", vm_fallback_msg(&why)),
+    let mk: Option<Box<dyn FnOnce() -> crate::vm::reload::Reload + '_>> = if watch {
+        let (l, entry) = (&l, entry.clone());
+        Some(Box::new(move || {
+            let (tx, rx) = std::sync::mpsc::channel::<(Program, Vec<usize>)>();
+            let flag: &'static std::sync::atomic::AtomicBool = Box::leak(Box::new(std::sync::atomic::AtomicBool::new(false)));
+            spawn_watcher_with(l, true, move |p, u| {
+                let ok = tx.send((p, u)).is_ok();
+                flag.store(true, std::sync::atomic::Ordering::Release);
+                ok
+            });
+            crate::vm::reload::Reload { rx, flag, entry }
+        }))
+    } else {
+        None
+    };
+    match crate::vm::run_entry(&prog, &user, &entry, &rest, mk) {
+        Ok(code) => {
+            // 終了時の解放 (標準ライブラリの定義表など。約 1 ms) を省く。このあとはプロセスが終わるだけ。
+            std::mem::forget(prog);
+            std::mem::forget(l);
+            code
+        }
+        Err(why) => {
+            eprintln!("ksn: {}", vm_stop_msg(&why));
+            1
         }
     }
-    let prog = Rc::new(prog);
-    let mut it = Interp::new(prog);
-    it.args = rest;
-    if watch {
-        it.reload = Some(spawn_watcher(&l));
-    }
-    let child_code = it.run_entry(di);
-    child_code
-}
-
-/// ホットリロード: 外部面が不変の関数本体の変更だけを反映する。
-fn spawn_watcher(l: &Loaded) -> std::sync::mpsc::Receiver<Program> {
-    let (tx, rx) = std::sync::mpsc::channel::<Program>();
-    spawn_watcher_with(l, false, move |p, _| tx.send(p).is_ok());
-    rx
 }
 
 /// 監視スレッドを起こす。反映できる変更があれば、再構築した `Program` と利用者の定義の添字を `send` に渡す (false が返ったら終わる)。
@@ -3270,7 +3209,7 @@ fn cmd_test(args: &[String]) -> i32 {
         dargs.extend(["--test".to_string(), name.clone()]);
         return crate::debug::cmd_debug(&dargs);
     }
-    let (use_vm, cmp, explicit, args) = match take_engine(args) {
+    let (cmp_both, args) = match take_engine(args) {
         Ok(x) => x,
         Err(e) => {
             eprintln!("ksn: {}", e);
@@ -3281,7 +3220,7 @@ fn cmd_test(args: &[String]) -> i32 {
         eprintln!("{}", msg);
         return 2;
     }
-    let mut both = false;
+    let mut both = cmp_both;
     let mut doc_only = false;
     let mut json = false;
     let mut prefix: Option<String> = None;
@@ -3319,7 +3258,6 @@ fn cmd_test(args: &[String]) -> i32 {
         // `--doc`: `src/` の `///` のコード例 (tests/ の仮想ファイル doc_<番号>.ksn) だけを走らせる (3.2)。
         prefix = Some(format!("{}.tests.doc_", l.pkg.name));
     }
-    let drop_forced = has_user_drop(&l, prog.as_ref().unwrap(), &user);
     let prog = Rc::new(prog.unwrap());
     // `--both` のネイティブ側は依存パッケージの型・関数も下ろす (`build` と同じ。`user` だけだと依存の型が
     // 「段階 1 の対象外」になってバンドルへ退避する)。
@@ -3337,7 +3275,6 @@ fn cmd_test(args: &[String]) -> i32 {
     let mut failed = 0;
     let mut outcomes: Vec<TestResult> = vec![];
     let mut n_llvm = 0;
-    let (mut n_vm, mut n_vm_skipped) = (0, 0);
     // R5: 自動の範囲は下ろしの前に足す (範囲の表は下ろしの定数)。
     let mut tmp = TestTmp::new();
     if let Some(t) = &tmp {
@@ -3345,7 +3282,7 @@ fn cmd_test(args: &[String]) -> i32 {
     }
     // R7: `ksn test` のネイティブにも G14 を掛ける。表は R5 の自動の範囲を足した後で作る。
     let test_confine = confine_target(crate::kir_llvm::host_target()).then(|| crate::confine::render(&confine_plan(&l, true)));
-    let vm_lowered = if use_vm || drop_forced { Some(crate::vm::lower_tests(&prog, &user, &tests)) } else { None };
+    let vm_lowered = crate::vm::lower_tests(&prog, &user, &tests);
     for ti in &tests {
         if let Some(t) = &mut tmp {
             t.next();
@@ -3353,51 +3290,21 @@ fn cmd_test(args: &[String]) -> i32 {
         let name = prog.defs[*ti].name.clone();
         let mut results: Vec<Option<String>> = vec![];
         let mut names: Vec<&str> = vec![];
-        let mut vm_note = String::new();
-        let vm_result = if use_vm || drop_forced {
-            match crate::vm::run_test(&prog, vm_lowered.as_ref().unwrap(), *ti) {
-                Ok(r) => Some(r),
-                Err(why) if drop_forced => {
-                    failed += 1;
-                    let msg = format!("this package has a hand-written `core.ops.Drop`, which only the KIR engine runs, but the test does not lower to KIR: {}", first_line(&why));
-                    if !json {
-                        println!("test {} ... FAILED: {}", name, msg);
-                    }
-                    outcomes.push(TestResult { name: name.clone(), ok: false, failure: Some(msg) });
-                    continue;
-                }
-                // `--engine=vm` (比べる `both` を除く) は退避しない: そのテストを失敗にする。
-                Err(why) if explicit && !cmp => {
-                    failed += 1;
-                    let msg = vm_strict_msg(&why);
-                    if !json {
-                        println!("test {} ... FAILED: {}", name, msg);
-                    }
-                    outcomes.push(TestResult { name: name.clone(), ok: false, failure: Some(msg) });
-                    continue;
-                }
-                Err(why) => {
-                    eprintln!("test {}: {}", name, vm_fallback_msg(&why));
-                    vm_note = format!("vm skipped: {}", first_line(&why));
-                    None
-                }
+        // VM で下ろせないテストは、退避せずに E9040 で失敗にする。
+        match crate::vm::run_test(&prog, &vm_lowered, *ti) {
+            Ok(r) => {
+                results.push(r.map(|m| crate::diag::escape_cap(m.as_bytes())));
+                names.push("vm");
             }
-        } else {
-            None
-        };
-        // 木走査は、VM を使わない・VM が退避した・`--engine=both` のときに走らせる (比べるときは木走査が先)。
-        if vm_result.is_none() || cmp {
-            results.push(tree_test_result(&prog, *ti).map(|m| crate::diag::escape_cap(m.as_bytes())));
-            names.push("tree");
-        }
-        if let Some(r) = vm_result {
-            results.push(r.map(|m| crate::diag::escape_cap(m.as_bytes())));
-            names.push("vm");
-            if cmp {
-                n_vm += 1;
+            Err(why) => {
+                failed += 1;
+                let msg = vm_stop_msg(&why);
+                if !json {
+                    println!("test {} ... FAILED: {}", name, msg);
+                }
+                outcomes.push(TestResult { name: name.clone(), ok: false, failure: Some(msg) });
+                continue;
             }
-        } else if cmp {
-            n_vm_skipped += 1;
         }
         // `--both` の相手は、KIR に下ろしてできた LLVM の実行ファイル。下ろせない・clang が無いときは、
         // 退避せずにそのテストを E9040 で失敗にする。
@@ -3437,9 +3344,6 @@ fn cmd_test(args: &[String]) -> i32 {
         if !other.is_empty() {
             names.push(other);
         }
-        if !vm_note.is_empty() && cmp {
-            label = if label.is_empty() { vm_note.clone() } else { format!("{}; {}", label, vm_note) };
-        }
         let suffix = if label.is_empty() { String::new() } else { format!(" ({})", label) };
         if other == "llvm" {
             n_llvm += 1;
@@ -3447,8 +3351,7 @@ fn cmd_test(args: &[String]) -> i32 {
         let disagree = results.len() > 1 && results[1..].iter().any(|r| backends_disagree(&results[0], r));
         let failed_here = disagree || !results.iter().all(|r| r.is_none());
         let failure: Option<String> = if disagree {
-            let who = if cmp { names.join(", ") } else { format!("interpreter and {}", other) };
-            Some(format!("{} disagree: {}", who, py_opt_list(&results)))
+            Some(format!("{} disagree: {}", names.join(", "), py_opt_list(&results)))
         } else {
             results.iter().flatten().next().cloned()
         };
@@ -3477,9 +3380,6 @@ fn cmd_test(args: &[String]) -> i32 {
         println!("\n{} passed; {} failed", tests.len() - failed, failed);
         if both {
             println!("compared with: llvm {}", n_llvm);
-        }
-        if cmp {
-            println!("compared tree walker with vm: {} (vm skipped {})", n_vm, n_vm_skipped);
         }
     }
     if failed > 0 { 1 } else { 0 }
@@ -3530,28 +3430,6 @@ impl Drop for TestTmp {
             Some(v) => std::env::set_var("TMPDIR", v),
             None => std::env::remove_var("TMPDIR"),
         }
-    }
-}
-
-/// `?` が Err/None で本体を終えたテストの目印 (VM・ネイティブの下ろしが panic の文言に使う。表示は `tree_test_result` の文言に置き換える)。
-
-/// 木走査でテスト `ti` を走らせた結果 (`None` = 成功)。本体の `?` が Err/None で終わったら失敗 (`returned Err(..)` / `returned None`)。
-fn tree_test_result(prog: &Rc<Program>, ti: usize) -> Option<String> {
-    let mut it = Interp::new(prog.clone());
-    // 試験の本体も 1 回目の呼び出しと数える (VM・ネイティブと同じ深さで 102 になる)。
-    it.depth = 1;
-    let r = it.call_body(ti);
-    use std::io::Write;
-    let _ = it.out.flush();
-    match r {
-        Err(Ctl::Panic(m)) => Some(m),
-        Err(Ctl::Exit(c)) => Some(format!("exit({})", c)),
-        Ok(v) => match crate::value::dr(&v) {
-            crate::value::Val::Enum(e) if e.en == "Result" && e.var == "Err" => Some(format!("returned Err({})", it.debug_str(&e.pl[0]).unwrap_or_default())),
-            crate::value::Val::Enum(e) if e.en == "Option" && e.var == "None" => Some("returned None".to_string()),
-            _ => None,
-        },
-        _ => None,
     }
 }
 
@@ -7467,47 +7345,6 @@ fn clang_ll_embedded(clang: &str, ll: &str, src: &Path, exe: &Path, opt: &str, t
     res
 }
 
-/// ビルド成果物の実行入口 (内部コマンド)。
-fn cmd_exec(args: &[String]) -> i32 {
-    let root = std::env::current_dir().unwrap_or_default();
-    let l = match load_all(&root) {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("ksn: {}: {}", e.code, e.msg);
-            return 2;
-        }
-    };
-    let (prog, user) = build_program(&l);
-    let prog = Rc::new(prog);
-    if args.first().map(|s| s.as_str()) == Some("--test") {
-        let name = args.get(1).cloned().unwrap_or_default();
-        let Some(&ti) = user.iter().find(|&&i| prog.defs[i].kw == "test" && prog.defs[i].name == name) else {
-            eprintln!("ksn: no such test {}", name);
-            return 2;
-        };
-        return match tree_test_result(&prog, ti) {
-            None => 0,
-            Some(m) if m.starts_with("returned ") => {
-                eprintln!("{}", m);
-                101
-            }
-            Some(m) if m.starts_with("exit(") => {
-                eprintln!("{}", m);
-                m[5..m.len() - 1].parse().unwrap_or(1)
-            }
-            Some(m) => {
-                crate::diag::report("panic", m.as_bytes());
-                101
-            }
-        };
-    }
-    let Some(entry) = l.pkg.entry() else { return 2 };
-    let Some(&di) = prog.funcs.get(&entry) else { return 2 };
-    let mut it = Interp::new(prog);
-    it.args = args.to_vec();
-    it.run_entry(di)
-}
-
 // ------------------------------------------------------------ エントリ
 pub fn main_cli(args: Vec<String>) -> i32 {
     // E2044 (型が決まらない) は常に有効。移行用の逃げ道 (`--no-strict-types` / `KSN_STRICT_TYPES=0`) は廃止した。
@@ -7629,7 +7466,7 @@ pub fn main_cli(args: Vec<String>) -> i32 {
         }
         "lsp" => crate::lsp::run(),
         "debug" => crate::debug::cmd_debug(&rest),
-        "dap" => crate::debug::cmd_dap(rest.iter().any(|a| a == "--engine=tree")),
+        "dap" => crate::debug::cmd_dap(),
         "kir" => cmd_kir(&rest),
         "s5-meter" => cmd_s5_meter(&rest),
         "build" => cmd_build(&rest, None),
@@ -7641,7 +7478,6 @@ pub fn main_cli(args: Vec<String>) -> i32 {
         "registry" => cmd_registry(&rest),
         "publish" => cmd_publish(&rest),
         "yank" => cmd_yank(&rest),
-        "_exec" => cmd_exec(&rest),
         "--version" | "-V" => {
             println!("ksn {}", VERSION);
             0

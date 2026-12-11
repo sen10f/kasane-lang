@@ -35,7 +35,7 @@ fn sigterm_keeps_piped_stdout_lines() {
 end t.main
 "#;
     let t = Tmp::new("stab_s11", src);
-    for eng in ["--engine=tree", "--engine=vm"] {
+    for eng in ["--engine=vm"] {
         let mut c = Command::new(exe()).args(["run", eng]).current_dir(&t.0).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
         let mut out = c.stdout.take().unwrap();
         let mut buf = [0u8; 7];
@@ -46,7 +46,7 @@ end t.main
     }
 }
 
-/// 手書きの `Drop` を持つパッケージも、VM のデバッガ (既定) では走る。`--engine=tree` のデバッガは `Drop` を走らせないので拒む。
+/// 手書きの `Drop` を持つパッケージも、VM のデバッガ (既定) では走る。
 #[test]
 fn debug_runs_hand_written_drop_on_the_vm() {
     let src = r#"type t.D

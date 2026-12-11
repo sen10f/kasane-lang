@@ -47,7 +47,7 @@ fn all_ok(name: &str, src: &str, engines: &[&str], native: bool) {
     for e in engines {
         let o = run(&["run", e], &t.0);
         let err = text(&o.stderr);
-        assert!(!err.contains("vm engine skipped"), "{}: {}", e, err);
+        assert!(!err.contains("E9040"), "{}: {}", e, err);
         assert_eq!((o.status.code(), text(&o.stdout)), (Some(0), "ok\n".to_string()), "{}: {}", e, err);
     }
     if native && !cfg!(windows) {
@@ -82,10 +82,10 @@ fn closure_with_drop_capture_to_fnonce_bound_is_refused() {
     assert!(out.contains("E9040") && out.contains("FnOnce の境界"), "{}", out);
 }
 
-/// ガードを別の束縛へ move すると、移った先のスコープの終わりでロックを離す (3 実行系)。
+/// ガードを別の束縛へ move すると、移った先のスコープの終わりでロックを離す (VM・ネイティブ)。
 #[test]
 fn guard_moved_to_inner_binding_unlocks_at_its_scope_end() {
-    all_ok("guard_move", P3, &["--engine=tree", "--engine=vm"], true);
+    all_ok("guard_move", P3, &["--engine=vm"], true);
 }
 
 /// FnOnce のクロージャを、一度も呼ばない FnOnce の境界へ値で渡すと、取り込みは呼び先の終わりで捨てる (7 1 8)。
@@ -95,7 +95,7 @@ fn fnonce_closure_never_called_drops_at_callee_end() {
 }
 
 /// 値で受けたクロージャを呼び先がさらに値で渡す形 (転送)・FnOnce を呼ぶとは限らない形は、
-/// 呼び出しの後で捨てると時点が合わないので、黙って違う順にせず断る (木走査も手書きの Drop を走らせないので止まる)。
+/// 呼び出しの後で捨てると時点が合わないので、黙って違う順にせず断る 。
 #[test]
 fn forwarded_or_maybe_called_closure_with_drop_capture_is_refused() {
     let fwd = P8.to_string();
@@ -112,22 +112,22 @@ fn forwarded_or_maybe_called_closure_with_drop_capture_is_refused() {
     }
 }
 
-/// 木走査: ガードを move で取り込んだクロージャは、その束縛 (移った先を含む) のスコープの終わりで離す。
+/// VM: ガードを move で取り込んだクロージャは、その束縛 (移った先を含む) のスコープの終わりで離す。
 #[test]
-fn tree_walker_releases_captured_guard_at_closure_scope_end() {
+fn vm_releases_captured_guard_at_closure_scope_end() {
     for (n, p) in [("guard_cap_scope", P9.to_string()), ("guard_cap_moved", P9.replace("        c()\n", "        let d = c\n        d()\n"))] {
         let t = Tmp::new(n, &p);
-        let o = run(&["run", "--engine=tree"], &t.0);
+        let o = run(&["run", "--engine=vm"], &t.0);
         assert_eq!((o.status.code(), text(&o.stdout)), (Some(0), "ok\n".to_string()), "{}: {}", n, text(&o.stderr));
     }
 }
 
-/// 木走査 (VM が下ろせないときの退避先): ガードを値で渡した先・ガードを取り込んだクロージャの `core.mem.drop(c)` で離す。
+/// VM: ガードを値で渡した先・ガードを取り込んだクロージャの `core.mem.drop(c)` で離す。
 #[test]
-fn tree_walker_releases_guard_passed_by_value_or_captured() {
+fn vm_releases_guard_passed_by_value_or_captured() {
     for (n, p) in [("guard_arg", P5), ("guard_cap", P6)] {
         let t = Tmp::new(n, p);
-        let o = run(&["run", "--engine=tree"], &t.0);
+        let o = run(&["run", "--engine=vm"], &t.0);
         assert_eq!((o.status.code(), text(&o.stdout)), (Some(0), "ok\n".to_string()), "{}: {}", n, text(&o.stderr));
     }
 }

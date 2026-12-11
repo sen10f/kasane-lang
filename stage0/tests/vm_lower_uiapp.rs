@@ -54,12 +54,12 @@ end t.main
 #[test]
 fn unit_field_struct_agrees_across_tree_vm_and_native() {
     let t = Tmp::new("vm_lower_uiapp", SRC);
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(tree.status.code(), Some(0), "木走査: {}{}", text(&tree.stdout), text(&tree.stderr));
     assert_eq!(text(&tree.stdout), "end\n");
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(!vm_err.contains("vm engine skipped"), "VM が木走査へ退避した: {}", vm_err);
+    assert!(!vm_err.contains("E9040"), "VM が木走査へ退避した: {}", vm_err);
     assert_eq!(vm.status.code(), tree.status.code());
     assert_eq!(text(&vm.stdout), text(&tree.stdout));
     assert_eq!(vm_err, text(&tree.stderr));
@@ -102,14 +102,14 @@ end t.main
 #[test]
 fn unit_field_partial_eq_agrees_across_tree_vm_and_native() {
     let t = Tmp::new("vm_lower_uiapp_eq", EQ_SRC);
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(tree.status.code(), Some(0), "木走査: {}{}", text(&tree.stdout), text(&tree.stderr));
     assert_eq!(text(&tree.stdout), "ne
 eq
 ");
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(!vm_err.contains("vm engine skipped"), "VM が木走査へ退避した: {}", vm_err);
+    assert!(!vm_err.contains("E9040"), "VM が木走査へ退避した: {}", vm_err);
     assert_eq!(vm.status.code(), tree.status.code());
     assert_eq!(text(&vm.stdout), text(&tree.stdout));
     assert_eq!(vm_err, text(&tree.stderr));

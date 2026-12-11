@@ -48,7 +48,7 @@ fn same(name: &str, src: &str) -> String {
     let t = Tmp::new(name, src);
     let chk = run(&["check"], &t.0);
     assert!(chk.status.success() && text(&chk.stdout).trim().is_empty(), "check: {}{}", text(&chk.stdout), text(&chk.stderr));
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(tree.status.code(), Some(0), "tree: {}{}", text(&tree.stdout), text(&tree.stderr));
     let cache = scratch::Scratch::at(format!("ksn_mapedge_cache_{}_{}", std::process::id(), name));
     let b = Command::new(exe()).args(["build", "--release"]).current_dir(&t.0).env("KSN_CACHE_DIR", &cache).output().unwrap();

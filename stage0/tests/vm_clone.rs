@@ -55,10 +55,10 @@ fn clone_forms_agree_tree_vm_native() {
     // 根の `ksn check` は効果の決まらない `clone` (組み込みの `Option` / `&String` の受け手) を E4035 の警告にする (EF4)。誤りは無い。
     let only_e4035 = text(&chk.stdout).lines().filter(|l| l.starts_with("src/")).all(|l| l.contains("E4035 (non-fatal)"));
     assert!(only_e4035 && chk.status.success(), "check: {}{}", text(&chk.stdout), text(&chk.stderr));
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(text(&tree.stdout), WANT, "{}", text(&tree.stderr));
     let vm = run(&["run", "--engine=vm"], &t.0);
-    assert!(!text(&vm.stderr).contains("vm engine skipped"), "VM が退避した: {}", text(&vm.stderr));
+    assert!(!text(&vm.stderr).contains("E9040"), "VM が退避した: {}", text(&vm.stderr));
     assert_eq!(text(&vm.stdout), WANT);
     let (bt, exe_path, out) = build_native_strict("vm_clone_native", SRC, true);
     let p = exe_path.unwrap_or_else(|| panic!("ネイティブが作れない: {}", out));

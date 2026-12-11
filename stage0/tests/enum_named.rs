@@ -17,7 +17,7 @@ fn named_variants_construct_and_match_in_vm_and_native() {
     let o = run(&["test", "--both"], &t.0);
     let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "{}", all);
-    assert!(all.contains("1 passed") && !all.contains("falling back"), "{}", all);
+    assert!(all.contains("1 passed") && !all.contains("E9040"), "{}", all);
 }
 
 #[test]
@@ -154,7 +154,7 @@ fn derive_variants_and_the_variant_map_work_in_vm_and_native() {
     let o = run(&["test", "--both"], &t.0);
     let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "{}", all);
-    assert!(all.contains("1 passed") && !all.contains("falling back"), "{}", all);
+    assert!(all.contains("1 passed") && !all.contains("E9040"), "{}", all);
 }
 
 #[test]

@@ -243,6 +243,6 @@ fn user_drop_owned_option_map_and_unwrap_or() {
     all_engines("option_map_unwrap_or");
     let t = tmp("user_drop_opt_vm", &source("option_map_unwrap_or"));
     let vm = run(&["run", "--engine=vm"], &t.0);
-    assert!(!text(&vm.stderr).contains("vm engine skipped"), "{}", text(&vm.stderr));
+    assert!(!text(&vm.stderr).contains("E9040"), "{}", text(&vm.stderr));
     assert_eq!(text(&vm.stdout), "ok\n");
 }

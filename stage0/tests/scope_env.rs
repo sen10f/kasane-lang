@@ -56,7 +56,7 @@ fn pkg(name: &str, scope: Option<&str>) -> Tmp {
 fn vm(t: &Tmp) -> String {
     let o = run_with_env(&["run"], &t.0, ENV);
     let err = text(&o.stderr);
-    assert!(o.status.code() == Some(0) && !err.contains("vm engine skipped"), "VM で動かなかった: {}{}", text(&o.stdout), err);
+    assert!(o.status.code() == Some(0) && !err.contains("E9040"), "VM で動かなかった: {}{}", text(&o.stdout), err);
     text(&o.stdout)
 }
 
@@ -94,7 +94,7 @@ fn env_scope_confines_var_by_name_and_prefix() {
     assert_eq!(native(&t), out, "VM とネイティブの出力が違う");
 }
 
-/// `"env.vars" = []` は何も読ませない。範囲を書かなければ今までどおり。範囲を書いたパッケージは木走査で照合なしに走らない。
+/// `"env.vars" = []` は何も読ませない。範囲を書かなければ今までどおり。
 #[test]
 fn env_scope_empty_denies_all_and_no_scope_is_unchanged() {
     if !cfg!(target_os = "linux") {
@@ -104,8 +104,4 @@ fn env_scope_empty_denies_all_and_no_scope_is_unchanged() {
     assert_eq!(vm(&t), "KSNR4_EXACT=1\nKSNR4_EXACTX=2\nKSNR4_OUT=3\nMYAPP_A=4\nMYAPP_=5\nMYAPP=6\nKSNC_ROOT=/r\nKSN_R4_PREFIXED=/s\n");
     let t = pkg("envscope_empty", Some("[]"));
     assert!(vm(&t).lines().all(|l| l.ends_with(": none")), "範囲が空なのに読めた");
-    let o = run_with_env(&["run", "--engine=tree"], &t.0, ENV);
-    let log = text(&o.stdout) + &text(&o.stderr);
-    assert_ne!(o.status.code(), Some(0), "{}", log);
-    assert!(log.contains("do not enforce the [scope]"), "{}", log);
 }

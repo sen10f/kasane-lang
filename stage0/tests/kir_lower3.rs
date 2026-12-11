@@ -810,7 +810,7 @@ fn kir_map_get_mut_in_a_match_lowers_and_writes_through() {
     // 旧: `HashMap::get_mut は段階 1 の対象外` (型ごとの下ろし)。段 2 (Kasane 版の `HashMap`) で `get_mut` は下りる。
     // `match m.get_mut(k)` の `Some(v)` が指す番地に書いた値が、マップに残ること (木走査と同じ) を確かめる。
     let t = Tmp::new("kir_map_get_mut", "fn t.bump(n: u32) -> u32 uses [alloc] panics may\n    let mut m = std.collections.HashMap.new()\n    core.mem.drop(match m.insert(1u32, n) {\n        Ok(_) => 0u8\n        Err(_) => core.panic.panic(\"oom\")\n    })\n    match m.get_mut(&1u32) {\n        Some(v) => {\n            *v = (core.num.Wrapping.new(n) + core.num.Wrapping.new(1u32)).get()\n        }\n        None => core.panic.panic(\"none\")\n    }\n    match m.get(&1u32) {\n        Some(v) => *v\n        None => 0u32\n    }\nend t.bump\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc] panics may\n    core.check.eq(t.bump(3u32), 4u32)\n    Ok(())\nend t.main\n");
-    let o = run(&["run", "--engine=tree"], &t.0);
+    let o = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
     let k = run(&["kir", "t.bump", "--run", "3"], &t.0);
     assert_eq!(k.status.code(), Some(0), "{}", text(&k.stderr));

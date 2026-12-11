@@ -1174,24 +1174,18 @@ pub fn ret_abi(t: &CTy) -> RetAbi {
 /// の構造体だけが宣言の順に並ぶ。レジスタクラスの引数はここには現れない), 戻り値の書き出し先)。
 pub type CallbackHandler = fn(usize, &[u64; 6], &[u64; 8], *const u64, &mut RetRegs);
 
-/// 入口の番号の振り分け: `0..VM_SLOT_BASE` は木走査 (`ffi_interp`)、`VM_SLOT_BASE..` はバイトコード VM (`vm/run.rs`)。
-/// 同じプロセスで両方が動いても (`ksn test --engine=both`)、ハンドラが混ざらない。
+/// 入口の番号の振り分けの境: `VM_SLOT_BASE..` はバイトコード VM (`vm/run.rs`)。
 pub const VM_SLOT_BASE: usize = 48;
 
-static HANDLER: std::sync::OnceLock<CallbackHandler> = std::sync::OnceLock::new();
 static VM_HANDLER: std::sync::OnceLock<CallbackHandler> = std::sync::OnceLock::new();
 
 pub fn set_vm_callback_handler(h: CallbackHandler) {
     let _ = VM_HANDLER.set(h);
 }
 
-pub fn set_callback_handler(h: CallbackHandler) {
-    let _ = HANDLER.set(h);
-}
-
 fn handler_for(n: usize) -> CallbackHandler {
-    let h = if n >= VM_SLOT_BASE { VM_HANDLER.get() } else { HANDLER.get() };
-    *h.expect("callback handler")
+    let _ = n;
+    *VM_HANDLER.get().expect("callback handler")
 }
 
 /// スロット `N` の入口 (C から見た関数ポインタ)。`ret` に応じて 7 つの戻り値のレジスタクラスを使い分ける。

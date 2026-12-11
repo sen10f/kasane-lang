@@ -12,10 +12,10 @@ use std::process::Command;
 /// 木走査・VM・ネイティブ (release) の標準出力・標準エラー・終了コードが一致し、VM が木走査へ退避していないことを確かめる。
 fn three_way(name: &str, src: &str) -> String {
     let t = Tmp::new(name, src);
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(!vm_err.contains("vm engine skipped"), "VM が木走査へ退避した: {}", vm_err);
+    assert!(!vm_err.contains("E9040"), "VM が木走査へ退避した: {}", vm_err);
     assert_eq!(text(&vm.stdout), text(&tree.stdout), "{}: VM と木走査の標準出力が違う", name);
     assert_eq!(vm_err, text(&tree.stderr), "{}: VM と木走査の標準エラーが違う", name);
     assert_eq!(vm.status.code(), tree.status.code(), "{}: VM と木走査の終了コードが違う", name);

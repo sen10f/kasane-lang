@@ -15,12 +15,12 @@ fn check_form_on(name: &str, src: &str, want: &str, vm: bool) {
         .replace("fn t.main() -> () uses [io.console.out] panics may", "fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may")
         .replace("    std.io.print_line(\"ok\")\n", "    match std.io.print_line(\"ok\") {\n        Ok(_x) => Ok(())\n        Err(_e) => core.panic.panic(\"io\")\n    }\n");
     let t = Tmp::new(name, src);
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     assert_eq!(tree.status.code(), Some(0), "tree: {}{}", text(&tree.stderr), text(&tree.stdout));
     assert_eq!(text(&tree.stdout), want, "tree の表示が想定と違う");
     if vm {
         let vm = run(&["run", "--engine=vm"], &t.0);
-        assert!(!text(&vm.stderr).contains("vm engine skipped"), "VM に下ろせない: {}", text(&vm.stderr));
+        assert!(!text(&vm.stderr).contains("E9040"), "VM に下ろせない: {}", text(&vm.stderr));
         assert_eq!(vm.status.code(), Some(0), "vm: {}", text(&vm.stderr));
         assert_eq!(text(&vm.stdout), want, "vm の表示が tree と違う");
     }

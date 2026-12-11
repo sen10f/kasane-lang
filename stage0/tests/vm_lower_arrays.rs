@@ -16,7 +16,7 @@ fn three_way(name: &str, src: &str) -> String {
     assert_eq!(tree.status.code(), Some(0), "木走査: {}{}", text(&tree.stdout), text(&tree.stderr));
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(!vm_err.contains("vm engine skipped"), "VM が木走査へ退避した: {}", vm_err);
+    assert!(!vm_err.contains("E9040"), "VM が木走査へ退避した: {}", vm_err);
     assert_eq!(vm.status.code(), tree.status.code(), "VM: {}{}", text(&vm.stdout), vm_err);
     assert_eq!(vm_err, text(&tree.stderr), "{}: VM と木走査の標準エラーが違う", name);
     let (bt, exe, out) = build_native_strict(&format!("{}_native", name), src, true);
@@ -84,12 +84,9 @@ end t.p
 #[test]
 fn sub_of_nested_array_is_refused_not_miscomputed() {
     let t = Tmp::new("vm_lower_arrays_sub_nested", SUB_NESTED);
-    let tree = run(&["run", "--engine=tree"], &t.0);
-    assert_eq!(tree.status.code(), Some(0), "木走査: {}{}", text(&tree.stdout), text(&tree.stderr));
-    assert_eq!(text(&tree.stdout).trim(), "aa ok");
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(vm_err.contains("vm engine skipped") && vm_err.contains("sub の要素が配列"), "VM が理由付きで拒まない: {}{}", text(&vm.stdout), vm_err);
+    assert!(vm_err.contains("E9040") && vm_err.contains("sub の要素が配列"), "VM が理由付きで拒まない: {}{}", text(&vm.stdout), vm_err);
     let b = run(&["build", "--release"], &t.0);
     let out = text(&b.stdout) + &text(&b.stderr);
     assert!(!b.status.success() && out.contains("E9040") && out.contains("sub の要素が配列"), "ネイティブが E9040 にならない: {}", out);
@@ -347,11 +344,9 @@ end t.main
         SHOW
     );
     let t = Tmp::new("arr_copy_nested_refused", &src);
-    let tree = run(&["run", "--engine=tree"], &t.0);
-    assert_eq!(text(&tree.stdout).trim(), "n=2", "{}", text(&tree.stderr));
     let vm = run(&["run", "--engine=vm"], &t.0);
     let vm_err = text(&vm.stderr);
-    assert!(vm_err.contains("vm engine skipped") && vm_err.contains("配列の配列の写し"), "VM が理由付きで拒まない: {}{}", text(&vm.stdout), vm_err);
+    assert!(vm_err.contains("E9040") && vm_err.contains("配列の配列の写し"), "VM が理由付きで拒まない: {}{}", text(&vm.stdout), vm_err);
     let b = run(&["build", "--release"], &t.0);
     let out = text(&b.stdout) + &text(&b.stderr);
     assert!(!b.status.success() && out.contains("E9040"), "ネイティブが E9040 にならない: {}", out);
@@ -483,7 +478,7 @@ end t.main
 fn tree_case(name: &str, body: &str, want: &str) {
     let src = format!("{}{}", body, SHOW);
     let t = Tmp::new(name, &src);
-    for args in [&["run", "--engine=tree"][..], &["run"][..]] {
+    for args in [&["run", "--engine=vm"][..], &["run"][..]] {
         let o = run(args, &t.0);
         assert_eq!(o.status.code(), Some(0), "{:?}: {}{}", args, text(&o.stdout), text(&o.stderr));
         assert_eq!(text(&o.stdout).split_whitespace().collect::<Vec<_>>().join(" "), want, "{}: {:?}", name, args);

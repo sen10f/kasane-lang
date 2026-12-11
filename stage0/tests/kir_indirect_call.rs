@@ -52,7 +52,7 @@ fn deep(k: u64) -> String {
 /// 木走査・VM・ネイティブ (debug / release) で走らせ、(終了コード, 標準出力, 標準エラー) を揃えて返す。
 fn run_everywhere(name: &str, src: &str) -> (Option<i32>, String, String) {
     let t = Tmp::new(name, src);
-    let tree = run(&["run", "--engine=tree"], &t.0);
+    let tree = run(&["run", "--engine=vm"], &t.0);
     let vm = run(&["run", "--engine=vm"], &t.0);
     let want = (tree.status.code(), text(&tree.stdout), text(&tree.stderr));
     assert_eq!((vm.status.code(), text(&vm.stdout), text(&vm.stderr)), want, "{}: vm", name);

@@ -34,12 +34,12 @@ const BUF: &str = "alloc.raw.Buf";
 
 /// いま下ろしている関数が、`alloc/vec.ksn` の `Vec` の基本メソッド (中身は `Buf` = 組み込みのヘッダ操作) か。
 pub(crate) fn in_vec_base(lw: &Lw) -> bool {
-    lw.def.name.strip_prefix("alloc.vec.Vec.").is_some_and(|m| crate::interp::KASANE_VEC_BASE.contains(&m))
+    lw.def.name.strip_prefix("alloc.vec.Vec.").is_some_and(|m| crate::natives::KASANE_VEC_BASE.contains(&m))
 }
 
 /// いま下ろしている関数が、`alloc/string.ksn` の `String` の基本メソッドか (中身は `Buf<u8>` = `String` と同じヘッダ)。
 pub(crate) fn in_string_base(lw: &Lw) -> bool {
-    lw.def.name.strip_prefix("alloc.string.String.").is_some_and(|m| crate::interp::KASANE_STRING_BASE.contains(&m))
+    lw.def.name.strip_prefix("alloc.string.String.").is_some_and(|m| crate::natives::KASANE_STRING_BASE.contains(&m))
 }
 
 /// ヘッダを持つ「Vec の仲間」(`Vec` と `Buf`) の名前か。
@@ -2652,7 +2652,7 @@ pub(super) fn method_on(lw: &mut Lw, e: &V, line: usize, slot: Option<usize>, ki
             return r;
         }
     }
-    if matches!(kind, Kind::Vec(Some(_))) && !in_vec_base(lw) && !in_string_base(lw) && crate::interp::KASANE_VEC_BASE.contains(&m) {
+    if matches!(kind, Kind::Vec(Some(_))) && !in_vec_base(lw) && !in_string_base(lw) && crate::natives::KASANE_VEC_BASE.contains(&m) {
         if let Some(r) = super::ext::ext_call(lw, e, line, &kind, h, m, args, true) {
             return r;
         }

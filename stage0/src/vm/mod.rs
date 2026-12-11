@@ -227,7 +227,7 @@ fn ptr_uses(v: &crate::parser::V, rep: bool, u: &mut PtrUses) {
                     let path = strs(&pf[0]);
                     let targs = pf.get(1).map(items).unwrap_or(&[]);
                     // 木走査は、要素型がスカラーのポインタだけ値に型を載せ (`ptr_tag`)、それ以外は番地で覚える。
-                    let scalar = |t: &V| tag(t) == "prim" && crate::interp::ptr_tag(&st(tel(t, 1))).is_some();
+                    let scalar = |t: &V| tag(t) == "prim" && crate::natives::ptr_tag(&st(tel(t, 1))).is_some();
                     let is_pin = |c: &V| nname(c) == "Call" && nname(&nf(c)[0]) == "Path" && strs(&nf(&nf(c)[0])[0]).last().is_some_and(|l| l == "from_mut" || l == "from_ref");
                     match path.last().map(String::as_str) {
                         Some("cast" | "cast_const") if path.len() > 1 => match targs {

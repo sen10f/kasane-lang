@@ -378,7 +378,7 @@ fn std_tls_client_interpreter_and_native_agree() {
 
     // バイトコード VM (`--engine=vm`): 退避せず、木走査と同じ出力。
     let o = run(&["run", "--engine=vm", args[0], args[1]], &t.0);
-    assert!(!text(&o.stderr).contains("vm engine skipped"), "VM が退避した: {}", text(&o.stderr));
+    assert!(!text(&o.stderr).contains("E9040"), "VM が退避した: {}", text(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "VM: {}{}", text(&o.stdout), text(&o.stderr));
     assert_eq!(text(&o.stdout), CLIENT_OUT, "VM の出力");
 
