@@ -2486,7 +2486,7 @@ fn lower_instance(
         stack: cd.stack,
         ret: child.ret,
         link: None,
-        origin: super::origin_of(&cd.file), full_power: false,
+        origin: super::origin_of(&cd.file), full_power: super::origin_of(&cd.file) == crate::kir::Origin::User && cd.body.as_ref().is_some_and(crate::const_eval::has_unsafe),
         blocks,
     };
     Ok((func, std::mem::take(&mut child.callees)))
@@ -2765,6 +2765,8 @@ fn vec_try_clone(lw: &mut Lw, e: &V, line: usize, h: VId, el: Ty) -> LR<Option<V
     let src = if by_val { lw.emit(Ty::Ptr(0), Op::Field { a: h, off: 0 }) } else { lw.emit(Ty::Ptr(0), Op::MemLoad { p: hp, off: 0 }) };
     let len = load_len(lw, h);
     let vt = if by_val { lw.vty(h) } else { lw.coll.hdr_ty.get(&h).copied().unwrap_or_else(|| lw.aggs.borrow_mut().vec_hdr()) };
+    // 結果の `Ok` の側の型 (要素の型を持つ見出し) に合わせる。受け手の見出しの型が別の集成体のことがある
+    let vt = match rt { Ty::Res(p, _) if matches!(p.ty(), Ty::Agg(_)) => p.ty(), _ => vt };
     // 確保と要素の複製は補助の関数 (origin = rt。`ksn.buf.with_cap.*` と同じ) に出し、利用者の関数に型なしの確保・書き込みを置かない。
     let key = format!("ksn.vec.try_clone.{}.{}", vt.name(), el.name());
     super::buf::aux_call_pure(lw, key, &[src, len], rt, &["alloc"], move |lw, p| {
@@ -4348,7 +4350,8 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         stack: None,
         ret: rt,
         link: None,
-        origin: super::origin_of(&lw.def.file), full_power: false,
+        // 閉包の本体は外側の関数の `unsafe` の中にあることがある (型なしの Ptr の命令を置いてよい全権の印は外側から受け継ぐ)
+        origin: super::origin_of(&lw.def.file), full_power: super::origin_of(&lw.def.file) == crate::kir::Origin::User && lw.def.body.as_ref().is_some_and(crate::const_eval::has_unsafe),
         blocks,
     };
     lw.coll.extra.push((func, child.callees));

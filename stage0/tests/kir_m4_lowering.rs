@@ -166,13 +166,13 @@ fn for_enumerate_destructuring() {
         "m4l_enumerate",
         r#"fn t.main() -> () uses [io.console.out] panics may
     let a = [10u32, 20u32, 30u32]
-    let mut total = core.num.Wrapping.new(0usize)
+    let mut total = 0usize
     for (i, x) in core.iter.enumerate(a.iter()) {
         let v13 = core.num.Wrapping.new(i)
         let w13 = (v13 * core.num.Wrapping.new(usize.from_u32(*x))).get()
         total = (core.num.Wrapping.new(total) + core.num.Wrapping.new(w13)).get()
     }
-    core.check.eq(total.get(), 80usize)
+    core.check.eq(total, 80usize)
     let mut v = std.vec.Vec.new()
     core.mem.drop(v.push(1u32))
     core.mem.drop(v.push(5u32))
@@ -181,13 +181,13 @@ fn for_enumerate_destructuring() {
 end t.main
 
 fn t.weighted(v: &std.vec.Vec<u32>) -> usize uses [] panics never
-    let mut total = core.num.Wrapping.new(0usize)
+    let mut total = 0usize
     for (i, x) in core.iter.enumerate(v.iter()) {
         let v4 = core.num.Wrapping.new(i)
         let w4 = (v4 * core.num.Wrapping.new(usize.from_u32(*x))).get()
         total = (core.num.Wrapping.new(total) + core.num.Wrapping.new(w4)).get()
     }
-    total.get()
+    total
 end t.weighted
 "#,
         "ok\n",

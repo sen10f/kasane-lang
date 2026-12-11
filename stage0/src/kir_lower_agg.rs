@@ -689,7 +689,7 @@ impl AggTab {
         }
         let Ty::Agg(i) = elem else { return false };
         let d = &self.defs[i as usize];
-        !matches!(d.kind, AggKind::Array(..)) && !is_fat_name(&d.name) && !is_vec_name(&d.name) && !d.name.starts_with("dynbox<") && !d.name.starts_with("dynref<")
+        !matches!(d.kind, AggKind::Array(..)) && !is_fat_name(&d.name) && !d.name.starts_with("dynbox<") && !d.name.starts_with("dynref<")
     }
 
     /// `Box<elem>` の ptr の欄の型 (型つきなら `ptr#One(elem)`)。

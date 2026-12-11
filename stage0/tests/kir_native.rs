@@ -2475,6 +2475,7 @@ end t.call
 
 fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     core.check.eq(t.call(None), 3u32)
+    std.io.stdout().flush()?
     std.io.print_line(\"x\")
 end t.main
 ";

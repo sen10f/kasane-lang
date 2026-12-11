@@ -24,10 +24,6 @@ unsound/linear_spawn_capture_not_consumed	-	tast
 unsound/linear_stmt_if_else_discard	-	tast
 unsound/linear_stmt_match_discard	-	tast
 unsound/linear_struct_pattern_wild	-	tast
-unsound/linear_task_branch_leak	-	tast
-unsound/linear_task_two_closures	-	tast
-unsound/linear_task_unconsumed	-	tast
-unsound/linear_task_use_after_move	-	tast
 unsound/linear_temp_borrow_method	-	tast
 unsound/linear_temp_field_partial	-	tast
 unsound/linear_temp_field_read	-	tast
