@@ -1,0 +1,14 @@
+test bench.highest_bit.test_basic
+    core.check.eq(bench.highest_bit(1u32), Some(0u32))
+    core.check.eq(bench.highest_bit(2u32), Some(1u32))
+    core.check.eq(bench.highest_bit(3u32), Some(1u32))
+    core.check.eq(bench.highest_bit(255u32), Some(7u32))
+    core.check.eq(bench.highest_bit(256u32), Some(8u32))
+end bench.highest_bit.test_basic
+
+test bench.highest_bit.test_edges
+    core.check.eq(bench.highest_bit(2147483648u32), Some(31u32))
+    core.check.eq(bench.highest_bit(4294967295u32), Some(31u32))
+    core.check.eq(bench.highest_bit(0u32), None)
+    core.check.eq(bench.highest_bit(1000u32), Some(9u32))
+end bench.highest_bit.test_edges

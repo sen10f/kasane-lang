@@ -1,0 +1,15 @@
+test bench.gray_to_binary.test_basic
+    core.check.eq(bench.gray_to_binary(0u32), 0u32)
+    core.check.eq(bench.gray_to_binary(1u32), 1u32)
+    core.check.eq(bench.gray_to_binary(3u32), 2u32)
+    core.check.eq(bench.gray_to_binary(2u32), 3u32)
+    core.check.eq(bench.gray_to_binary(6u32), 4u32)
+end bench.gray_to_binary.test_basic
+
+test bench.gray_to_binary.test_edges
+    core.check.eq(bench.gray_to_binary(7u32), 5u32)
+    core.check.eq(bench.gray_to_binary(5u32), 6u32)
+    core.check.eq(bench.gray_to_binary(4u32), 7u32)
+    core.check.eq(bench.gray_to_binary(8u32), 15u32)
+    core.check.eq(bench.gray_to_binary(2147483648u32), 4294967295u32)
+end bench.gray_to_binary.test_edges

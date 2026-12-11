@@ -1,0 +1,10 @@
+{
+  "id": "count_sentences",
+  "title": "文の数",
+  "order": 105,
+  "spec": "文字列に含まれる文の数を返す。文は `.` `!` `?` のいずれか (連続していれば全体で 1 つの終わり) で終わり、その前に ASCII の英数字が 1 文字以上ある。終わりの記号の後ろに文字が無くてもよい。終わりの記号の無い末尾の文は数えない。",
+  "decl": "fn bench.count_sentences(text: &str) -> usize",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

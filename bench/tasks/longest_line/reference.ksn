@@ -1,0 +1,9 @@
+fn bench.longest_line(text: &str) -> usize uses [] panics may
+    let mut best = 0usize
+    for line in text.split("\n") {
+        if line.len() > best {
+            best = line.len()
+        }
+    }
+    best
+end bench.longest_line

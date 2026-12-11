@@ -1,0 +1,10 @@
+{
+  "id": "highest_bit",
+  "title": "最上位の立っているビット",
+  "order": 98,
+  "spec": "u32 の値で、1 が立っている最も上位のビットの位置 (最下位を 0 とする) を返す。0 なら None。",
+  "decl": "fn bench.highest_bit(x: u32) -> Option<u32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

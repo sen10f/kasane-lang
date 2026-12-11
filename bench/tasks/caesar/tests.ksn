@@ -1,0 +1,14 @@
+test bench.caesar.test_basic
+    core.check.eq(bench.caesar("abc", 1u32).as_str(), "bcd")
+    core.check.eq(bench.caesar("xyz", 3u32).as_str(), "abc")
+    core.check.eq(bench.caesar("Hello, World!", 13u32).as_str(), "Uryyb, Jbeyq!")
+    core.check.eq(bench.caesar("abc", 0u32).as_str(), "abc")
+    core.check.eq(bench.caesar("abc", 26u32).as_str(), "abc")
+end bench.caesar.test_basic
+
+test bench.caesar.test_edges
+    core.check.eq(bench.caesar("abc", 27u32).as_str(), "bcd")
+    core.check.eq(bench.caesar("", 5u32).as_str(), "")
+    core.check.eq(bench.caesar("ZzAa", 1u32).as_str(), "AaBb")
+    core.check.eq(bench.caesar("123 !?", 4u32).as_str(), "123 !?")
+end bench.caesar.test_edges

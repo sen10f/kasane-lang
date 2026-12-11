@@ -1,0 +1,14 @@
+test bench.to_snake_case.test_basic
+    core.check.eq(bench.to_snake_case("fooBarBaz").as_str(), "foo_bar_baz")
+    core.check.eq(bench.to_snake_case("FooBar").as_str(), "foo_bar")
+    core.check.eq(bench.to_snake_case("already_snake").as_str(), "already_snake")
+    core.check.eq(bench.to_snake_case("HTTPServer").as_str(), "h_t_t_p_server")
+    core.check.eq(bench.to_snake_case("").as_str(), "")
+end bench.to_snake_case.test_basic
+
+test bench.to_snake_case.test_edges
+    core.check.eq(bench.to_snake_case("a").as_str(), "a")
+    core.check.eq(bench.to_snake_case("A").as_str(), "a")
+    core.check.eq(bench.to_snake_case("x_Y").as_str(), "x_y")
+    core.check.eq(bench.to_snake_case("id2Name").as_str(), "id2_name")
+end bench.to_snake_case.test_edges

@@ -1,0 +1,26 @@
+fn bench.push_byte(out: &mut std.string.String, b: u8) -> () uses [alloc] panics may
+    match out.push_bytes(&[b]) {
+        Ok(_) => ()
+        Err(_) => core.panic.panic("oom")
+    }
+end bench.push_byte
+
+fn bench.caesar(text: &str, shift: u32) -> std.string.String uses [alloc] panics may
+    let mut out = std.string.String.new()
+    let km = u8.try_from_u32(shift % 26u32)
+    let k = match km {
+        Ok(v) => v
+        Err(_) => 0u8
+    }
+    for c in text.as_bytes().iter() {
+        let b = if *c >= b'a' && *c <= b'z' {
+            (*c - b'a' + k) % 26u8 + b'a'
+        } else if *c >= b'A' && *c <= b'Z' {
+            (*c - b'A' + k) % 26u8 + b'A'
+        } else {
+            *c
+        }
+        bench.push_byte(&mut out, b)
+    }
+    out
+end bench.caesar

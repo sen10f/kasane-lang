@@ -1,0 +1,10 @@
+{
+  "id": "to_snake_case",
+  "title": "キャメルケースからスネークケースへ",
+  "order": 103,
+  "spec": "識別子の文字列で、ASCII の大文字を小文字にして、その直前に `_` を入れる。ただし、先頭の文字と、直前がすでに `_` の文字には `_` を入れない。それ以外の文字はそのまま。",
+  "decl": "fn bench.to_snake_case(s: &str) -> std.string.String",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

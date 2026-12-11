@@ -1,0 +1,9 @@
+fn bench.reverse_bits(x: u32) -> u32 uses [] panics may
+    let mut src = x
+    let mut out = 0u32
+    for _ in core.iter.range(0u32, 32u32) {
+        out = out * 2u32 + src % 2u32
+        src = src / 2u32
+    }
+    out
+end bench.reverse_bits

@@ -1,0 +1,10 @@
+{
+  "id": "is_pangram",
+  "title": "パングラムの判定",
+  "order": 104,
+  "spec": "文字列が、ASCII の英字 26 種類 (大文字小文字を区別しない) をすべて含むかを返す。",
+  "decl": "fn bench.is_pangram(s: &str) -> bool",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

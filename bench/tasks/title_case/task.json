@@ -1,0 +1,10 @@
+{
+  "id": "title_case",
+  "title": "単語の先頭を大文字にする",
+  "order": 101,
+  "spec": "文字列を、スペース (ASCII の空白 1 文字) で区切った各単語の先頭の ASCII 英字を大文字に、残りの英字を小文字にして返す。スペースの並びと英字以外はそのまま。",
+  "decl": "fn bench.title_case(text: &str) -> std.string.String",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

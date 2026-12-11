@@ -1,0 +1,10 @@
+{
+  "id": "caesar",
+  "title": "シーザー暗号",
+  "order": 100,
+  "spec": "文字列の ASCII の英字を、アルファベット順に shift だけ後ろへずらした文字列を返す (z の次は a に戻る。大文字は大文字のまま、小文字は小文字のまま)。英字以外はそのまま。shift は 26 以上でもよい。",
+  "decl": "fn bench.caesar(text: &str, shift: u32) -> std.string.String",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

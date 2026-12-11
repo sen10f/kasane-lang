@@ -1,0 +1,25 @@
+fn bench.push_byte(out: &mut std.string.String, b: u8) -> () uses [alloc] panics may
+    match out.push_bytes(&[b]) {
+        Ok(_) => ()
+        Err(_) => core.panic.panic("oom")
+    }
+end bench.push_byte
+
+fn bench.to_snake_case(s: &str) -> std.string.String uses [alloc] panics may
+    let mut out = std.string.String.new()
+    let mut prev = b'_'
+    let mut first = true
+    for c in s.as_bytes().iter() {
+        if *c >= b'A' && *c <= b'Z' {
+            if !first && prev != b'_' {
+                bench.push_byte(&mut out, b'_')
+            }
+            bench.push_byte(&mut out, *c + 32u8)
+        } else {
+            bench.push_byte(&mut out, *c)
+        }
+        prev = *c
+        first = false
+    }
+    out
+end bench.to_snake_case
