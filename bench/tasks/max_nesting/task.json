@@ -1,0 +1,10 @@
+{
+  "id": "max_nesting",
+  "title": "括弧の入れ子の深さ",
+  "order": 41,
+  "spec": "文字列中の括弧 `()` `[]` `{}` の入れ子の最大の深さを返す。括弧の対応が取れていない (閉じ括弧が種類違い・多すぎる・閉じられていない開き括弧がある) なら None。括弧以外の文字は無視する。括弧が無ければ Some(0)。",
+  "decl": "fn bench.max_nesting(text: &str) -> Option<u32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

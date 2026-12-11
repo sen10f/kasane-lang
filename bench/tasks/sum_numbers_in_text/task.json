@@ -1,0 +1,10 @@
+{
+  "id": "sum_numbers_in_text",
+  "title": "文章中の数の合計",
+  "order": 46,
+  "spec": "文字列に含まれる 10 進数 (ASCII の数字が連続する最大の並び) をすべて足した合計を返す。数が無ければ 0。符号は見ない (\"a-5\" の数は 5)。合計は u64 に収まる入力だけが来る。",
+  "decl": "fn bench.sum_numbers_in_text(text: &str) -> u64",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

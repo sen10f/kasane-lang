@@ -1,0 +1,14 @@
+test bench.sum_numbers_in_text.test_basic
+    core.check.eq(bench.sum_numbers_in_text("a1b22c333"), 356u64)
+    core.check.eq(bench.sum_numbers_in_text("10 apples and 5 pears"), 15u64)
+    core.check.eq(bench.sum_numbers_in_text("a-5"), 5u64)
+    core.check.eq(bench.sum_numbers_in_text("007"), 7u64)
+end bench.sum_numbers_in_text.test_basic
+
+test bench.sum_numbers_in_text.test_edges
+    core.check.eq(bench.sum_numbers_in_text(""), 0u64)
+    core.check.eq(bench.sum_numbers_in_text("no digits"), 0u64)
+    core.check.eq(bench.sum_numbers_in_text("42"), 42u64)
+    core.check.eq(bench.sum_numbers_in_text("12 34"), 46u64)
+    core.check.eq(bench.sum_numbers_in_text("4294967296 1"), 4_294_967_297u64)
+end bench.sum_numbers_in_text.test_edges

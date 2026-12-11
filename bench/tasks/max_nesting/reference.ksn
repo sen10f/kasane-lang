@@ -1,0 +1,38 @@
+fn bench.max_nesting(text: &str) -> Option<u32> uses [alloc] panics may
+    let mut stack = std.vec.Vec.new()
+    let mut best = 0u32
+    for c in text.as_bytes().iter() {
+        if *c == b'(' || *c == b'[' || *c == b'{' {
+            match stack.push(*c) {
+                Ok(_) => ()
+                Err(_) => core.panic.panic("oom")
+            }
+            let depth = u32.try_from_usize(stack.len())
+            match depth {
+                Ok(d) => if d > best {
+                    best = d
+                }
+                Err(_) => core.panic.panic("depth")
+            }
+        } else if *c == b')' || *c == b']' || *c == b'}' {
+            let want = if *c == b')' {
+                b'('
+            } else if *c == b']' {
+                b'['
+            } else {
+                b'{'
+            }
+            match stack.pop() {
+                Some(open) => if open != want {
+                    return None
+                }
+                None => return None
+            }
+        }
+    }
+    if stack.len() == 0usize {
+        Some(best)
+    } else {
+        None
+    }
+end bench.max_nesting

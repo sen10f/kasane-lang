@@ -1,0 +1,17 @@
+test bench.roman_to_u32.test_ok
+    core.check.eq(bench.roman_to_u32("III"), Some(3u32))
+    core.check.eq(bench.roman_to_u32("IV"), Some(4u32))
+    core.check.eq(bench.roman_to_u32("IX"), Some(9u32))
+    core.check.eq(bench.roman_to_u32("LVIII"), Some(58u32))
+    core.check.eq(bench.roman_to_u32("MCMXCIV"), Some(1994u32))
+    core.check.eq(bench.roman_to_u32("MMMCMXCIX"), Some(3999u32))
+    core.check.eq(bench.roman_to_u32("IIII"), Some(4u32))
+    core.check.eq(bench.roman_to_u32("IC"), Some(99u32))
+end bench.roman_to_u32.test_ok
+
+test bench.roman_to_u32.test_none
+    core.check.eq(bench.roman_to_u32(""), None)
+    core.check.eq(bench.roman_to_u32("ABC"), None)
+    core.check.eq(bench.roman_to_u32("xiv"), None)
+    core.check.eq(bench.roman_to_u32("XIV "), None)
+end bench.roman_to_u32.test_none

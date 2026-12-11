@@ -1,0 +1,14 @@
+test bench.version_cmp.test_basic
+    core.check.eq(bench.version_cmp("1.2.3", "1.2.4"), -1i32)
+    core.check.eq(bench.version_cmp("1.2.10", "1.2.9"), 1i32)
+    core.check.eq(bench.version_cmp("2.0", "10.0"), -1i32)
+    core.check.eq(bench.version_cmp("1.2.3", "1.2.3"), 0i32)
+end bench.version_cmp.test_basic
+
+test bench.version_cmp.test_lengths
+    core.check.eq(bench.version_cmp("1.0", "1.0.0"), 0i32)
+    core.check.eq(bench.version_cmp("1", "1.0.1"), -1i32)
+    core.check.eq(bench.version_cmp("1.1", "1.0.9"), 1i32)
+    core.check.eq(bench.version_cmp("1.02", "1.2"), 0i32)
+    core.check.eq(bench.version_cmp("0", "0.0.0.0"), 0i32)
+end bench.version_cmp.test_lengths

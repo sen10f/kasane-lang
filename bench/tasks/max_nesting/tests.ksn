@@ -1,0 +1,17 @@
+test bench.max_nesting.test_ok
+    core.check.eq(bench.max_nesting(""), Some(0u32))
+    core.check.eq(bench.max_nesting("abc"), Some(0u32))
+    core.check.eq(bench.max_nesting("()"), Some(1u32))
+    core.check.eq(bench.max_nesting("()[]{}"), Some(1u32))
+    core.check.eq(bench.max_nesting("a(b[c{d}e]f)g"), Some(3u32))
+    core.check.eq(bench.max_nesting("((())) ()"), Some(3u32))
+end bench.max_nesting.test_ok
+
+test bench.max_nesting.test_bad
+    core.check.eq(bench.max_nesting("("), None)
+    core.check.eq(bench.max_nesting(")"), None)
+    core.check.eq(bench.max_nesting("(]"), None)
+    core.check.eq(bench.max_nesting("([)]"), None)
+    core.check.eq(bench.max_nesting("(()"), None)
+    core.check.eq(bench.max_nesting("())("), None)
+end bench.max_nesting.test_bad

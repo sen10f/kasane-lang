@@ -1,0 +1,13 @@
+fn bench.sum_numbers_in_text(text: &str) -> u64 uses [] panics may
+    let mut total = 0u64
+    let mut cur = 0u64
+    for c in text.as_bytes().iter() {
+        if *c >= b'0' && *c <= b'9' {
+            cur = cur * 10u64 + u64.from_u8(*c - b'0')
+        } else {
+            total = total + cur
+            cur = 0u64
+        }
+    }
+    total + cur
+end bench.sum_numbers_in_text
