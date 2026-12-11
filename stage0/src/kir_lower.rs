@@ -3450,9 +3450,10 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
         }
         if drop.is_empty() {
             let gen = GEN.with(|g| g.borrow().iter().filter(|k| keys.contains(*k)).cloned().collect());
-            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, heap: 0, gen, sigs: aggs.borrow().sigs.clone(), areas: aggs.borrow().areas.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: vec![], contracts: vec![], trust: vec![], owners: vec![] };
+            let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, heap: 0, gen, sigs: aggs.borrow().sigs.clone(), areas: aggs.borrow().areas.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: vec![], contracts: vec![], trust: vec![], owners: vec![], own: vec![] };
             crate::kir_ptrtype::legalize(&mut m, &aggs);
             m.contracts = contracts_of(p, &m);
+            m.own = crate::kir_borrowck::signature_notes(p, &m);
             // 中断する関数と閉包の本体を、枠の形 (`.new` / `.poll`) にする (設計_KIR.md 26 章)。変換できなければ落とす。
             crate::vm::tick("ll_mod");
             drop.extend(kir_suspend::transform(&mut m, &task_lower::task_keys()));
@@ -3530,10 +3531,11 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     }
     let depth = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].depth).unwrap_or(0);
     let heap = entry.and_then(|e| p.funcs.get(e)).and_then(|&i| p.defs[i].heap).unwrap_or(0);
-    let mut module = Module { funcs, aggs: all_aggs, depth, heap, gen, sigs: aggs.borrow().sigs.clone(), areas: aggs.borrow().areas.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: unlowered_of(&bad), contracts: vec![], trust: vec![], owners: vec![] };
+    let mut module = Module { funcs, aggs: all_aggs, depth, heap, gen, sigs: aggs.borrow().sigs.clone(), areas: aggs.borrow().areas.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: unlowered_of(&bad), contracts: vec![], trust: vec![], owners: vec![], own: vec![] };
     module.decls = decls_of(p, &module);
     crate::kir_ptrtype::legalize(&mut module, &aggs);
     module.contracts = contracts_of(p, &module);
+    module.own = crate::kir_borrowck::signature_notes(p, &module);
     link_effects(p, &module, entry);
     kir::prune_aggs(&mut module);
     Lowered { module, unsupported: bad, lines: LINES.with(|l| std::mem::take(&mut *l.borrow_mut())) }

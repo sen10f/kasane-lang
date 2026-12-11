@@ -1048,6 +1048,11 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
     for f in m.funcs.iter() {
         out.extend(crate::kverify::arith::range_unproven(m, f).into_iter().map(|e| (f.key.clone(), format!("{} {}", crate::kverify::arith::K12_MARK, e))));
     }
+    // 署名の注記の形と、利用者の関数の借用の検算 (所有の注記。前段の借用検査と独立。`kverify::borrow`)。
+    out.extend(crate::borrow::shape(m));
+    if crate::borrow::ENABLED {
+        out.extend(crate::borrow::check(m));
+    }
     out
 }
 

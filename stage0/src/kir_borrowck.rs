@@ -1786,6 +1786,81 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
 
 fn dummy_use(_: &usize) {}
 
+fn rg_note(r: &Rg) -> String {
+    match r {
+        Rg::Static => "static".to_string(),
+        Rg::Named(n) => format!("n:{}", n),
+        Rg::Elided(i) => format!("e:{}", i),
+        Rg::Local => "local".to_string(),
+    }
+}
+
+/// 引数 `j` が「この関数の間は誰も書かない」共有参照か (所有の注記の frozen の印。設計_所有の注記.md 5 章の 5・D4 の (a))。
+/// 保守的に、`&` の指す先の型が基本型・`str`・配列・標準の `Vec` / `String` だけのもの。内部可変性 (Cell・Mutex・Atomic・生ポインタ) を持つ型・利用者の型は印を付けない。
+fn frozen_param(h: &Hdr, j: usize) -> bool {
+    let t = h.params[j].split_once(':').map_or(h.params[j].as_str(), |x| x.1).trim();
+    let Some(rest) = t.strip_prefix('&') else { return false };
+    let rest = rest.trim_start();
+    let rest = if let Some(r) = rest.strip_prefix('\'') { r.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_').trim_start() } else { rest };
+    if rest.starts_with("mut ") || rest.is_empty() {
+        return false;
+    }
+    const PRIM: [&str; 17] = ["u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64", "bool", "char", "str"];
+    rest.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.'))
+        .filter(|x| !x.is_empty())
+        .all(|x| PRIM.contains(&x) || x.chars().all(|c| c.is_ascii_digit()) || x == "std.vec.Vec" || x == "std.string.String" || x == "alloc.vec.Vec" || x == "alloc.string.String")
+}
+
+/// 所有の注記の署名の部分 (`Module::own`): 下ろしたモジュールの関数ごとに、前段の見出しの読み (`parse_hdr`) を KIR の語にする。
+/// 検算器 (`kverify::borrow`) は `Program` を引かずにこれを読む。見出しが読めない関数 (定義が無い補助など) は載せず、検算器は前段のままにする。
+pub fn signature_notes(p: &Program, m: &Module) -> Vec<crate::kir::OwnSig> {
+    let mut fqns: Vec<&str> = m.funcs.iter().map(|f| f.fqn.as_str()).collect();
+    fqns.sort();
+    fqns.dedup();
+    let mut out = vec![];
+    for fqn in fqns {
+        let Some(&di) = p.funcs.get(fqn) else { continue };
+        let d = &p.defs[di];
+        if d.kw != "fn" {
+            continue;
+        }
+        let Some(h) = parse_hdr(d) else { continue };
+        let sfo = static_field_offsets(p, m, d);
+        let freg = field_regions(p, m, d, &h);
+        let params = (0..h.params.len())
+            .map(|j| {
+                let mut fld: Vec<(u32, u32, String)> = freg[j].iter().map(|(k, (r, e))| (*k, *e, rg_note(r))).collect();
+                fld.sort();
+                crate::kir::OwnParam {
+                    text: h.params[j].clone(),
+                    flows: h.flows[j],
+                    mut_ref: h.mut_ref[j],
+                    ref_param: h.ref_param[j],
+                    carries: h.carries[j],
+                    tps: h.tps[j].iter().cloned().collect(),
+                    lts: h.lts[j].iter().cloned().collect(),
+                    outer: rg_note(&h.outer[j]),
+                    inner: h.inner[j].iter().map(rg_note).collect(),
+                    fld,
+                    sfo: sfo[j].iter().copied().collect(),
+                    frozen: frozen_param(&h, j),
+                }
+            })
+            .collect();
+        out.push(crate::kir::OwnSig {
+            fqn: fqn.to_string(),
+            params,
+            ret_has_ref: h.ret_has_ref,
+            ret_amp: h.ret_amp,
+            ret_tp_only: h.ret_tp_only,
+            ret_multi: h.ret_multi,
+            ret_rg: h.ret_rg.as_ref().map(rg_note),
+            facts: h.facts.iter().map(|(a, b)| (rg_note(a), rg_note(b))).collect(),
+        });
+    }
+    out
+}
+
 /// ユーザの関数を KIR の上で検査する。下ろせない関数があれば `Unknown`。
 pub fn check(p: &Program, user: &[usize], lo: &Lowered, own: bool) -> Outcome {
     let m: &Module = &lo.module;

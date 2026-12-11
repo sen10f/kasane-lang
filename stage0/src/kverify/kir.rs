@@ -1414,6 +1414,9 @@ pub struct Module {
     /// 前段が付けた `origin = user X` の X (鍵, パッケージ。鍵の順)。信頼の表に行のあるパッケージの関数だけを載せる (ほかは trust = none)。
     /// 文面では `owner <鍵> <パッケージ>` の行。
     pub owners: Vec<(String, String)>,
+    /// 署名の注記 (所有の注記の (A)。関数の FQN の順・重複なし。設計_所有の注記.md 4.1)。下ろしが前段の関数の見出しから作り、検算器の借用の検算 (`kverify::borrow`) が
+    /// `Program` を引かずに読む。無い関数の借用の確かめは前段のまま (検算外)。文面では `own <FQN> ..` の行 (`print_own`・`parse_own`)。
+    pub own: Vec<OwnSig>,
 }
 
 /// 契約の片辺: 原子 ± 定数 (`Const` は定数だけ)。`Param` は関数の引数の添字、`Len` は `&T` の引数の `len()` (`&[T]` の引数の `len()` だけ、前段と検算器が値として読む。`CTerm::len_as_param`)。
@@ -1431,6 +1434,45 @@ pub struct CTerm {
     pub cc: Cc,
     pub l: CSide,
     pub r: CSide,
+}
+
+/// 引数 1 つの署名の注記。領域 (ライフタイム) は文字列: `static` / `n:<名前>` / `e:<引数の添字>` (省略された領域) / `local`。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OwnParam {
+    /// 見出しの引数の文面 (`name: &'a T`)。名前の表示と、型の文面の判定 (`holds_no_borrow`・`copy_only_flow`) に使う。
+    pub text: String,
+    /// この引数の借用が戻り値の領域に入るか。
+    pub flows: bool,
+    pub mut_ref: bool,
+    pub ref_param: bool,
+    pub carries: bool,
+    /// 引数の型の文面に現れる型引数・ライフタイム (整列)。
+    pub tps: Vec<String>,
+    pub lts: Vec<String>,
+    /// 参照そのものの領域と、中の領域。
+    pub outer: String,
+    pub inner: Vec<String>,
+    /// 指す先の構造体の、領域を持つ欄: (欄のオフセット, 欄の終わり, 欄の宣言の領域)。
+    pub fld: Vec<(u32, u32, String)>,
+    /// 指す先の構造体の、領域が `'static` だけの欄のオフセット (整列)。
+    pub sfo: Vec<u32>,
+    /// 「この関数の間は誰も書かない」引数 (内部可変性を持たない共有参照)。検算器が本体と呼び出しで確かめる (`kverify::borrow`)。
+    pub frozen: bool,
+}
+
+/// 関数 1 つの署名の注記 (`kir_borrowck` の見出しの情報を KIR の語にしたもの)。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OwnSig {
+    pub fqn: String,
+    pub params: Vec<OwnParam>,
+    pub ret_has_ref: bool,
+    pub ret_amp: bool,
+    pub ret_tp_only: bool,
+    pub ret_multi: bool,
+    /// 戻り値の領域 (書かれていなければ None)。
+    pub ret_rg: Option<String>,
+    /// 見出しの `'a: 'b` (a は b より長生き)。
+    pub facts: Vec<(String, String)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1696,6 +1738,7 @@ impl Module {
             contracts: self.contracts.iter().filter(|c| seen.contains(&c.key)).cloned().collect(),
             trust: self.trust.clone(),
             owners: self.owners.iter().filter(|o| seen.contains(&o.0)).cloned().collect(),
+            own: self.own.iter().filter(|o| self.funcs.iter().any(|f| seen.contains(&f.key) && f.fqn == o.fqn)).cloned().collect(),
             unlowered: self.unlowered.iter().filter(|u| seen.contains(&u.0)).cloned().collect(),
             // 宣言は残ったインスタンスのあるものだけ (インスタンスの無い宣言の件数は全体のモジュールで数える)。
             decls: self
@@ -2274,6 +2317,9 @@ pub fn print_module(m: &Module) -> String {
             }
         }
     }
+    for o in &m.own {
+        print_own(o, &mut s);
+    }
     if !m.aggs.is_empty() {
         s.push('\n');
         for (i, d) in m.aggs.iter().enumerate() {
@@ -2330,6 +2376,98 @@ fn parse_cside(t: &str) -> Option<CSide> {
 }
 
 // ---------------------------------------------------------------- テキスト形式 (読み込み)
+
+fn csv<T: ToString>(v: &[T]) -> String {
+    if v.is_empty() {
+        "-".to_string()
+    } else {
+        v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(",")
+    }
+}
+
+fn b01(b: bool) -> char {
+    if b { '1' } else { '0' }
+}
+
+/// 署名の注記を出す。1 関数につき `own <FQN> ret ..` の 1 行、`fact` の行 (`'a: 'b` の対)、引数ごとの `p<i> ..` の行。
+/// 引数の行: `own <FQN> p<i> <flows><mut><ref><carries><frozen> <outer> <inner,..|-> <tps|-> <lts|-> <fld: off:end:rg;..|-> <sfo|-> <text(エスケープ)>`。
+pub fn print_own(o: &OwnSig, s: &mut String) {
+    s.push_str(&format!("own {} ret {}{}{}{} {}\n", o.fqn, b01(o.ret_has_ref), b01(o.ret_amp), b01(o.ret_tp_only), b01(o.ret_multi), o.ret_rg.as_deref().unwrap_or("-")));
+    for (a, b) in &o.facts {
+        s.push_str(&format!("own {} fact {} {}\n", o.fqn, a, b));
+    }
+    for (i, p) in o.params.iter().enumerate() {
+        let fld = if p.fld.is_empty() { "-".to_string() } else { p.fld.iter().map(|(a, b, r)| format!("{}:{}:{}", a, b, r)).collect::<Vec<_>>().join(";") };
+        s.push_str(&format!(
+            "own {} p{} {}{}{}{}{} {} {} {} {} {} {} {}\n",
+            o.fqn, i, b01(p.flows), b01(p.mut_ref), b01(p.ref_param), b01(p.carries), b01(p.frozen), p.outer, csv(&p.inner), csv(&p.tps), csv(&p.lts), fld, csv(&p.sfo), escape_word(&p.text)
+        ));
+    }
+}
+
+fn parse_own_line(n: usize, l: &str, own: &mut Vec<OwnSig>) -> Result<(), String> {
+    let bad = |w: &str| perr(n, format!("own の行が不正: {}", w));
+    let t: Vec<&str> = l.split(' ').collect();
+    if t.len() < 4 || t[0] != "own" {
+        return Err(bad("own <FQN> ret|fact|p<i> .."));
+    }
+    let fqn = t[1];
+    let flags = |s: &str, k: usize| -> Result<Vec<bool>, String> {
+        if s.len() != k || !s.chars().all(|c| c == '0' || c == '1') {
+            return Err(bad("フラグの欄"));
+        }
+        Ok(s.chars().map(|c| c == '1').collect())
+    };
+    let list = |s: &str| -> Vec<String> { if s == "-" { vec![] } else { s.split(',').map(String::from).collect() } };
+    if t[2] == "ret" {
+        if t.len() != 5 {
+            return Err(bad("ret の欄の数"));
+        }
+        if own.last().is_some_and(|o| o.fqn.as_str() >= fqn) {
+            return Err(perr(n, format!("own の FQN {} が不正 (FQN の順・重複なし)", fqn)));
+        }
+        let f = flags(t[3], 4)?;
+        own.push(OwnSig { fqn: fqn.to_string(), ret_has_ref: f[0], ret_amp: f[1], ret_tp_only: f[2], ret_multi: f[3], ret_rg: if t[4] == "-" { None } else { Some(t[4].to_string()) }, ..Default::default() });
+        return Ok(());
+    }
+    let Some(o) = own.last_mut().filter(|o| o.fqn == fqn) else { return Err(bad("ret の行が先に要る")) };
+    if t[2] == "fact" {
+        if t.len() != 5 {
+            return Err(bad("fact の欄の数"));
+        }
+        o.facts.push((t[3].to_string(), t[4].to_string()));
+        return Ok(());
+    }
+    let idx = t[2].strip_prefix('p').and_then(|x| x.parse::<usize>().ok()).ok_or_else(|| bad("p<i>"))?;
+    if idx != o.params.len() || t.len() != 11 {
+        return Err(bad("引数の添字の連番・欄の数"));
+    }
+    let f = flags(t[3], 5)?;
+    let mut fld = vec![];
+    if t[8] != "-" {
+        for x in t[8].split(';') {
+            let q: Vec<&str> = x.splitn(3, ':').collect();
+            let [a, b, r] = q[..] else { return Err(bad("fld")) };
+            fld.push((a.parse::<u32>().map_err(|_| bad("fld"))?, b.parse::<u32>().map_err(|_| bad("fld"))?, r.to_string()));
+        }
+    }
+    let sfo: Vec<u32> = if t[9] == "-" { vec![] } else { t[9].split(',').map(|x| x.parse::<u32>().map_err(|_| bad("sfo"))).collect::<Result<_, _>>()? };
+    o.params.push(OwnParam {
+        text: unescape_word(t[10]).ok_or_else(|| bad("text"))?,
+        flows: f[0],
+        mut_ref: f[1],
+        ref_param: f[2],
+        carries: f[3],
+        frozen: f[4],
+        outer: t[4].to_string(),
+        inner: list(t[5]),
+        tps: list(t[6]),
+        lts: list(t[7]),
+        fld,
+        sfo,
+    });
+    Ok(())
+}
 
 fn perr(line: usize, msg: impl Into<String>) -> String {
     format!("kir: 行 {}: {}", line, msg.into())
@@ -3165,6 +3303,15 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
         }
         it.next();
     }
+    // 署名の注記 (`own <FQN> ..`。FQN の順で重複なし)。
+    let mut own: Vec<OwnSig> = vec![];
+    while let Some(&(n, l)) = it.peek() {
+        if !l.starts_with("own ") {
+            break;
+        }
+        parse_own_line(n, l, &mut own)?;
+        it.next();
+    }
     // 集成体の型表 (版の行の直後に `agg#<添字>` の行が並ぶ)。
     let mut aggs: Vec<AggDef> = vec![];
     while let Some(&(n, l)) = it.peek() {
@@ -3359,7 +3506,7 @@ pub fn parse_module(src: &str) -> Result<Module, String> {
             blocks,
         });
     }
-    Ok(Module { funcs, aggs, depth, heap, gen, sigs, areas, decls, scope, unlowered, contracts, trust, owners })
+    Ok(Module { funcs, aggs, depth, heap, gen, sigs, areas, decls, scope, unlowered, contracts, trust, owners, own })
 }
 
 /// `agg#<k> <kind> <名前> size=<n> align=<n> {<本体>}` を読む (`k` は期待する添字)。

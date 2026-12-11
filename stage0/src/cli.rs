@@ -1965,13 +1965,24 @@ fn kir_borrowck_union(rep: &mut Report, prog: Option<&Program>, user: &[usize]) 
     // 既定: AST の結果は残し、KIR の診断を足す (どちらかが拒めば拒む)。下ろせないときは AST の結果だけ。
     // すでに致命の診断があるなら足すものはない (誤りのあるプログラムは KIR に下ろす前提を満たさず、下ろす側が落ちることもある)。
     // E0020 (書き方が `ksn fmt` の出力と違う) は意味に関わらないので、これだけなら KIR の検査も省かない (E0020 の道でも検査を落とさない)。
-    if rep.items.iter().any(|i| i.fatal && i.code != "E0020") {
+    // 計測の隠しの切り替え `KSN_VERIFY_BORROW_PROBE=1`: 借用・線形の診断だけが致命なら下ろして、検算器の借用の検算 (`kverify::borrow`) の数を stderr に出す (診断は変えない)。
+    let probe = std::env::var_os("KSN_VERIFY_BORROW_PROBE").is_some_and(|v| !v.is_empty() && v != "0");
+    let fatal_other = |i: &&Item| i.fatal && i.code != "E0020" && !(probe && matches!(i.code.as_str(), "E3010" | "E3030" | "E3002" | "E3003"));
+    if rep.items.iter().any(|i| fatal_other(&i)) {
         return None;
     }
     let p = prog?;
     crate::vm::tick("bc_pre");
     let lo = crate::kir_lower::lower_user_lazy(p, user);
     crate::vm::tick("lower_user");
+    if probe {
+        let rejected = lo.unsupported.iter().filter(|(_, w)| w.contains(crate::kverify::borrow::BORROW_MARK)).count();
+        let (_, st) = crate::kverify::borrow::check_stats(&lo.module);
+        eprintln!("borrow-verify: rejected={} checked={} no_note={} arity_mismatch={} ret_lost={}", rejected, st.checked, st.no_note, st.arity_mismatch, st.ret_lost);
+        for (_, w) in lo.unsupported.iter().filter(|(_, w)| w.contains(crate::kverify::borrow::BORROW_MARK)) {
+            eprintln!("borrow-verify-msg: {}", w);
+        }
+    }
     if let crate::kir_borrowck::Outcome::Checked(ds) = crate::kir_borrowck::check(p, user, &lo, false) {
         for d in &ds {
             let line = d.line.max(1);
@@ -2051,6 +2062,12 @@ fn lowering_report(rep: &mut Report, p: &Program, user: &[usize], lo: &crate::ki
             // 前段が溢れないと示した `+` / `-` に検算器 (K12) が証拠を読めないのは、前段か下ろしの不具合 (退避せずに止める)。
             if msg.contains(crate::kverify::arith::K12_MARK) {
                 let text = format!("{} (処理系の不具合: 前段が示した `+` / `-` の溢れ・契約 (`pre` / `post`) の証拠を検算器が確かめられない。報告してください)", msg);
+                rep.add("E9072", &text, Some(&file), line.max(1), 1, true);
+                continue;
+            }
+            // 検算器の借用の検算 (所有の注記) が前段の見逃しを見つけた形。前段 (借用検査) が通して検算器が止める形は処理系の不具合。
+            if msg.contains(crate::kverify::borrow::BORROW_MARK) {
+                let text = format!("{} (処理系の不具合: 前段の借用検査が通した形を、検算器が署名の注記から確かめて誤りと判断した。報告してください)", msg);
                 rep.add("E9072", &text, Some(&file), line.max(1), 1, true);
                 continue;
             }
