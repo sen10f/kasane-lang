@@ -75,6 +75,8 @@ own <FQN> p<i> <flows><mut><ref><carries><frozen> <outer> <inner,..|-> <tps|-> <
 - 新しい試験: `ksn-verify` の `borrow::tests` 12 件 (署名の照合の正しい形と誤りの形・局所の返却・可変の二重借用・frozen・形・往復・パースの拒否)、`stage0/tests/kverify_borrow.rs` 4 件 (注記が文面に出る・linear_ok の拒否 0・unsound の自力の停止の下限 80 (今 85)・代表の誤り)。
 - `spec/tools/check_all.py` 通過 (`borrow` を規則の行の検査から除外)。
 - 36 パッケージの `ksn check`: E9072 なし。
+- `tests/engine_compare.py --floor tests/vm_fallback_floor.json` (`--ref-ksn` は test-hooks のビルドの写し、全群): 不一致 0 (check_ok 73・data 38・examples 18・linear_ok 189・perf 8 が一致、ref_skip 3・ref_timeout 2 は床どおり)。参照実行器 kir_exec と VM の一致は崩れていない (注記は実行系が読まない)。
+- 注記の作る位置: 中断する関数の変換 (`kir_suspend::transform`) の後に作る (変換が関数を落とすと、落ちた関数の注記が形の検査 (`shape`) で残って落とし直しが進まなくなるため)。
 
 ## 7. 残り (この枝に収まらなかったもの)
 
@@ -84,3 +86,11 @@ own <FQN> p<i> <flows><mut><ref><carries><frozen> <outer> <inner,..|-> <tps|-> <
 4. 規則の表の行 K16〜K21 と `spec/guarantees.toml` の G1 の欄の更新 (「前段」→「検算 (前提つき)」)、`docs/checker-rule-map.md`・CHANGELOG・設計書の本文・explain への E9072 の説明の追記。
 5. 独立のレビュー (決定 39 の改訂: 段の区切りごとに必須)。4 章の 1 の観点で `kverify/borrow.rs` を外部に見てもらう。
 6. 全 `tests/` の検証 (`tests/run_tests.py`・`engine_compare.py`) は取り込み側の統合で。
+
+## 8. 内部レビュー (サブエージェント 1 回。独立の外部レビューの代わりにはならない)
+
+指摘 (未対応。外部レビューの入力にする):
+1. 見送りが黙って検算外になる: 注記なし・壊れた注記・arity 不一致・`ret_lost` (戻りの検査だけでよいのに関数全体) ・`origin`/`link=` の属性で User 関数を外せる。直し: 本体のある User 関数に注記が無ければ誤りにする (「前段のまま」を証明書に出す形へ)、origin と本体・鍵の整合を見る、注記の `mut_ref`/`ref_param` を KIR の引数の型 (`Ref`/`MutRef`) と照らす。
+2. frozen の番地の由来 `fz` の穴: `Field`/`Payload`/`Make`/`Select`/`Carry`・呼び出しの戻り値・別スロット経由・`Conv`・`FsRead` などの書き込み先の命令。frozen は今は E4 の (iii) に使っていないので実害は無いが、使う前に閉じる (閉じた命令の一覧にする)。
+3. 誤拒否の余地: `fz` がフロー非依存 (ブロック引数の合流で片方が fz なら fz)。frozen 引数から読んだ Ptr を解放・再確保する inline 展開。
+4. パース: `print_own` が FQN を escape しない (空白を含む FQN で欄がずれる)、`tps`/`lts`/`inner`/`sfo` の `,` を含む要素、`e:<i>` の範囲検査・`fld` の整合 (off < end・重複) が無い。

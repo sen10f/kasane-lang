@@ -3453,13 +3453,14 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
             let mut m = Module { funcs: ok.iter().map(|(f, _)| f.clone()).collect(), aggs: aggs.borrow().defs.clone(), depth: 0, heap: 0, gen, sigs: aggs.borrow().sigs.clone(), areas: aggs.borrow().areas.clone(), decls: vec![], scope: crate::allow_scope::root_table(), unlowered: vec![], contracts: vec![], trust: vec![], owners: vec![], own: vec![] };
             crate::kir_ptrtype::legalize(&mut m, &aggs);
             m.contracts = contracts_of(p, &m);
-            m.own = crate::kir_borrowck::signature_notes(p, &m);
             // 中断する関数と閉包の本体を、枠の形 (`.new` / `.poll`) にする (設計_KIR.md 26 章)。変換できなければ落とす。
             crate::vm::tick("ll_mod");
             drop.extend(kir_suspend::transform(&mut m, &task_lower::task_keys()));
             crate::vm::tick("ll_susp");
             // 枠の形にした関数 (`.new` / `.poll`) の型づけを、もう一度整える (退避した値の型が変わる)。
             crate::kir_ptrtype::legalize(&mut m, &aggs);
+            // 署名の注記は、中断する関数の変換 (関数を足す・落とす) の後に作る: 変換が落とした関数の注記を残すと形の検査で落ちる。
+            m.own = crate::kir_borrowck::signature_notes(p, &m);
             for (key, msg) in kir::verify_module(&m) {
                 if std::env::var_os("KSN_DUMP_BAD").is_some() {
                     if let Some(f) = m.funcs.iter().find(|f| f.key == key) {
