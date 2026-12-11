@@ -58,3 +58,23 @@ CHANGELOG・設計書・日英の文書には手を付けていない。取り�
 - cargo check --release / --release --no-default-features --bins: 0 errors。
 - fast 層: 1611 passed, 0 failed (193 バイナリ)。slow 層: 初回 13 失敗 (木走査へ退避して通っていた入力。派生 Ord の max・構造体の HashMap キー・クロージャ内の `?` の誤り型・Option<MutexGuard> を返す呼び出し・u128 の checked_shr・`&mut` の取り込みへの代入・move の状態を変える閉包・ピン 2 つ以上・型引数のない cast) を、E9040 を許す形 (`run_ok_or_gap` / `run_vm_or_gap`) に直して再実行し、check_borrow・check_diag・kir_lower3・kir_native とも全通過。上の「まだ VM が下ろせない形」の一覧にこれらも加える。
 - engine_compare 全群: mismatch 0。conformance 49/49。doc_examples 0 failure。bench/verify_reference 31 件 bad 0 (最新の実行体で)。examples/tutorial_ffi の test は C ライブラリ未ビルド (build.sh が要る) で変更前と同じ。
+
+## 続き: 下ろせなかった形を下ろす (w/mlast 続き)
+
+### 下ろした形 (VM・LLVM とも同じ KIR の下ろし)
+- derive [PartialOrd] だけの構造体・列挙型の `<` `<=` `>` `>=` と `partial_cmp`: 順序の関数を partial の向き (`Gen::need_pcmp`、鍵は `.$pcmp`) で別に作り、手書きの `cmp` は `cmp` の呼び出しでだけ使う。
+- 派生の Ord の `min` / `max` (`agg_minmax_call`。等しいとき max は other)。
+- 構造体・列挙型・Option/Result・タプルの `hash` と `eq` (`Gen::need_hash`: 整数は `core.hash.fnv_int`、`&str`/`String` は `Fnv64.write_bytes`、Option/Result はタグ 1 バイト、列挙はタグ 4 バイト + 欄の順)。構造体を HashMap の鍵にできる。
+- Box のユーザーメソッド (型表の自動参照外しに頼らず KIR の型で Box を辿る)、Result を欄に持つ構造体、`static R: &Atomic = &C` の別名の `fetch_add`、String/Vec の static のメソッド、所有物を持つ static の構造体分解と `match` (取り出さず場所を借りる)。
+- クロージャ内の `?` のエラー変換先をクロージャの戻り値の型にする。`move` 取り込みで本体が変える値を枠の状態の置き場で渡す (`CapHow::State`)。`capture [&mut x]` の `x = v` を参照の先への書き込みにする。u128/i128 の `checked_shl`/`checked_shr`。
+- `spawn_deep` の深さを VM が守る: スレッドの項目の `+24` (`DEPTH_OFF`。項目の先頭 `HDR` を 24 から 32 バイトにして、ネイティブの pthread_t の `+16` と重ならない場所へ) に `depth + 1` を置き、VM は入口 `ksn.thr.exec` の枠から数える上限にする (`dstack`)。公理の表の `ksn.thr.{new,release,ent,has_pending}` の hash を更新。
+- 添字の要素の配列の欄 (`os[i].inner.arr[j]` の読み書き)。
+
+### 下ろさないまま残した形 (E9040 で止まる。試験は E9040 と理由を確かめる)
+- `Option<MutexGuard>` を返す呼び出し: KIR の `lock()` はガードを `&mut T` で持つが、`Option<MutexGuard>` は集成体で、ガードの解錠とフラグがフレームごとの追跡。ガードを集成体の欄に持てる設計 (ガードの値化と所有の追跡の変更) が要る。見積もり: 2〜3 日 (下ろし 1 日、所有・解錠の検算 1〜2 日)。
+- `from_mut` / `from_ref` のピンが 2 つ以上、型引数のない `core.ptr.cast`: VM のピンは番地でしか引けないので、ピンごとに区域 (型つき Ptr) を持つ設計に変える必要がある。設計案: ピンを `Area::One(T)` の区域として frame.bytes の写しから作り、`cast` は型引数の無い形を静的な型から決める検査器側の規則 (E 番号を足す) にする。検算 (`kverify/ptrcheck.rs`) の変更を伴うので 1 週間規模で、この枝には入れない。文面 (`PINS_REASON` ほか) は「VM が下ろせない」に直した ("ピンが 2 つ以上" の部分文字列は保つ)。
+- 参照の先・添字の要素の配列の欄を受け手にするメソッド (`self.arr.sort()`、`ss[i].arr.reverse()`): 配列の欄の先頭を型なしの番地から `fat` にするため型つき Ptr の検算が通らない (型なしの Ptr の命令が 2 個)。配列の欄の区域 (`Area::Fixed`) から `Elems` の `fat` を作る規則が要る。見積もり: 2 日。
+- `std.task.await_js` (wasm 専用。意図して残す)、char の `display_fmt` を alloc なしの関数から呼ぶ形 (補助が alloc を要る)、Drop を持つ値を持つ閉包を Vec へ逃がす形 (`escape_vecs`)、所有物の `Option<&T>` の unwrap・構造体パターン・入れ子の集成体の clone (設計上の拒否)。
+
+### 試験を元の厳しい形に戻したもの
+- `run_ok_or_gap`・`run_vm_or_gap` を廃止 (E9040 を許さず、走って期待値と一致を見る)。kir_native の構造体の HashMap の鍵、user_drop の Result 欄、check_borrow の static 読み、tast_side、suspend、vm_lower_constinit、depth_explicit の spawn_deep (VM・ネイティブとも 150000 が通る)、vm_lower_arrays の配列の欄、check_diag の派生 Ord の max・クロージャ内の `?`、run_interp の派生の比較。

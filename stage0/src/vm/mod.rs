@@ -291,9 +291,9 @@ fn unsafe_reason(prog: &Program, root: &dyn Fn(&str) -> bool) -> Option<&'static
     (all.retype_cast && (all.retype_agg || !all.pin_into_cast)).then_some(RETYPE_REASON)
 }
 
-const UNTYPED_CAST_REASON: &str = "型引数のない core.ptr.cast は木走査で走らせる (木走査は指す先の型が分からず panic する)";
-const PINS_REASON: &str = "core.ptr.from_mut / from_ref のピンが 2 つ以上できうるパッケージは木走査で走らせる (VM は番地でしかピンを引けず、重なる・隣り合うピンの検査が木走査と違う)";
-const RETYPE_REASON: &str = "core.ptr.from_mut / from_ref と指す先の型を変える core.ptr.cast を両方持つパッケージは木走査で走らせる (木走査は要素型を番地で覚えるので、元のポインタの幅が変わる)";
+const UNTYPED_CAST_REASON: &str = "型引数のない core.ptr.cast は VM が下ろせない (指す先の型が分からず、誤った要素型で読むのを避けて止める。core.ptr.cast[T] と型引数を書く)";
+const PINS_REASON: &str = "core.ptr.from_mut / from_ref のピンが 2 つ以上できうるパッケージは VM が下ろせない (VM は番地でしかピンを引けず、重なる・隣り合うピンの検査ができない。ピンを 1 つにする)";
+const RETYPE_REASON: &str = "core.ptr.from_mut / from_ref と指す先の型を変える core.ptr.cast を両方持つパッケージは VM が下ろせない (元のポインタの幅が変わり、番地だけでは要素型を引けない)";
 
 /// 全テストを 1 回だけ下ろし、(複数スレッドの実行器を含まなければ) バイトコードも 1 回だけ作る。
 pub struct Suite {

@@ -96,7 +96,7 @@ fn t.pick(i: usize) -> u32 uses [alloc] panics never\n    let v = t.make()\n    
 fn t.main() -> Result<(), std.io.Error> uses [alloc] panics may\n    core.check.eq(t.pick(0usize), 1u32)\n    Ok(())\nend t.main\n";
     let t = Tmp::new("kir_get_owning", src);
     let o = run(&["run"], &t.0);
-    assert!(o.status.code() == Some(0) || text(&o.stderr).contains("E9040"), "{}", text(&o.stderr));
+    assert!(o.status.code() == Some(1) && text(&o.stderr).contains("E9040") && text(&o.stderr).contains("get の腕の構造体パターン"), "{}", text(&o.stderr));
     let k = run(&["kir", "t.pick", "--run", "0"], &t.0);
     assert_eq!(k.status.code(), Some(1), "{}", text(&k.stdout));
     assert!(text(&k.stderr).contains("構造体パターン"), "{}", text(&k.stderr));
@@ -107,7 +107,7 @@ fn kir_unwrap_on_option_of_borrowed_owning_elem_is_refused_with_a_reason() {
     let src = format!("{}\nfn t.uw(n: u32) -> usize uses [alloc] panics may\n    let v = t.names(n)\n    let g = v.get(0usize)\n    g.unwrap().len()\nend t.uw\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    core.check.eq(t.uw(2u32), 3usize)\n    Ok(())\nend t.main\n", KIR_LETGET_FNS);
     let t = Tmp::new("kir_letget_unwrap", &src);
     let o = run(&["run"], &t.0);
-    assert!(o.status.code() == Some(0) || text(&o.stderr).contains("E9040"), "{}", text(&o.stderr));
+    assert!(o.status.code() == Some(1) && text(&o.stderr).contains("E9040") && text(&o.stderr).contains("の unwrap"), "{}", text(&o.stderr));
     let k = run(&["kir", "t.uw", "--run", "2"], &t.0);
     assert_eq!(k.status.code(), Some(1), "{}", text(&k.stdout));
     assert!(text(&k.stderr).contains("unwrap は段階 1 の対象外"), "{}", text(&k.stderr));
