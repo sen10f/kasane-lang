@@ -1,0 +1,48 @@
+enum bench.ParseErr derive [Debug, PartialEq] pub
+    Empty
+    InvalidDigit
+    Overflow
+end bench.ParseErr
+
+fn bench.parse_i32(text: &str) -> Result<i32, bench.ParseErr> uses [] panics may
+    let bytes = text.as_bytes()
+    let mut start = 0usize
+    let mut neg = false
+    match bytes.get(0usize) {
+        Some(c) => if *c == b'-' {
+            neg = true
+            start = 1usize
+        } else if *c == b'+' {
+            start = 1usize
+        }
+        None => return Err(bench.ParseErr.Empty)
+    }
+    if start >= bytes.len() {
+        return Err(bench.ParseErr.Empty)
+    }
+    let mut acc = 0i64
+    let mut i = start
+    while i < bytes.len() {
+        match bytes.get(i) {
+            Some(c) => {
+                if *c < b'0' || *c > b'9' {
+                    return Err(bench.ParseErr.InvalidDigit)
+                }
+                if acc <= 2_147_483_648i64 {
+                    acc = acc * 10i64 + i64.from_u8(*c - b'0')
+                }
+            }
+            None => break
+        }
+        i = i + 1usize
+    }
+    let v = if neg {
+        0i64 - acc
+    } else {
+        acc
+    }
+    match i32.try_from_i64(v) {
+        Ok(x) => Ok(x)
+        Err(_) => Err(bench.ParseErr.Overflow)
+    }
+end bench.parse_i32

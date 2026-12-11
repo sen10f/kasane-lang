@@ -1,0 +1,10 @@
+{
+  "id": "bit_runs",
+  "title": "1 のビットの連続の数",
+  "order": 99,
+  "spec": "u32 の 2 進表現で、1 のビットが連続するまとまり (ラン) の数を返す。0 なら 0、0b1011 なら 2、0b101 なら 2。",
+  "decl": "fn bench.bit_runs(x: u32) -> u32",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

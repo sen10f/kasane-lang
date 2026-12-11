@@ -1,0 +1,10 @@
+{
+  "id": "rle_decoded_len",
+  "title": "ランレングス符号の復号後の長さ",
+  "order": 49,
+  "spec": "`<回数><文字>` の繰り返しでできた文字列 (\"3a2b\" は \"aaabb\") を復号したときの長さを返す。回数は 1 桁以上の 10 進数 (\"12x\" は x が 12 個)、文字は数字以外の ASCII 1 文字。回数が 0 の組は長さ 0。形が正しくない (回数の無い文字から始まる・回数だけで終わる) 場合と、長さが u32 に収まらない場合は None。空文字列は Some(0)。",
+  "decl": "fn bench.rle_decoded_len(enc: &str) -> Option<u32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

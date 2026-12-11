@@ -1,0 +1,10 @@
+{
+  "id": "tree_depth",
+  "title": "親の配列で表した木の深さ",
+  "order": 88,
+  "spec": "木を親の配列 parents (u32) で表す。頂点 i の親は parents[i] で、根は自分自身を親とする頂点 (ちょうど 1 つ)。根の深さを 0 としたときの最大の深さを返す。空、根が 0 個または 2 個以上、親が範囲外、根にたどり着かない頂点がある (閉路) 場合は None。",
+  "decl": "fn bench.tree_depth(parents: &[u32]) -> Option<u32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

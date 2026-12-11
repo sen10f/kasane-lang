@@ -1,0 +1,13 @@
+test bench.is_leap_year.test_basic
+    core.check.eq(bench.is_leap_year(2024u32), true)
+    core.check.eq(bench.is_leap_year(2023u32), false)
+    core.check.eq(bench.is_leap_year(1900u32), false)
+    core.check.eq(bench.is_leap_year(2000u32), true)
+end bench.is_leap_year.test_basic
+
+test bench.is_leap_year.test_edges
+    core.check.eq(bench.is_leap_year(2100u32), false)
+    core.check.eq(bench.is_leap_year(4u32), true)
+    core.check.eq(bench.is_leap_year(1u32), false)
+    core.check.eq(bench.is_leap_year(2400u32), true)
+end bench.is_leap_year.test_edges

@@ -1,0 +1,10 @@
+{
+  "id": "days_until_warmer",
+  "title": "暖かくなるまでの日数の合計",
+  "order": 86,
+  "spec": "毎日の気温 (i32) を日順に並べたスライスがある。各日について、その日より後で、その日より真に気温が高い最初の日までの日数を求め、その合計を返す。そのような日が無い日は 0 日とする。",
+  "decl": "fn bench.days_until_warmer(temps: &[i32]) -> u32",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

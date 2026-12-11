@@ -1,0 +1,48 @@
+type bench.MinStack
+    items: std.vec.Vec<i32>
+    mins: std.vec.Vec<i32>
+end bench.MinStack
+
+fn bench.MinStack.len(self: &bench.MinStack) -> usize uses [] panics never
+    self.items.len()
+end bench.MinStack.len
+
+fn bench.MinStack.min(self: &bench.MinStack) -> Option<i32> uses [] panics never
+    match self.mins.last() {
+        Some(v) => Some(*v)
+        None => None
+    }
+end bench.MinStack.min
+
+fn bench.MinStack.new() -> bench.MinStack uses [] panics never
+    let items = std.vec.Vec.new()
+    let mins = std.vec.Vec.new()
+    bench.MinStack {
+        items: items
+        mins: mins
+    }
+end bench.MinStack.new
+
+fn bench.MinStack.pop(self: &mut bench.MinStack) -> Option<i32> uses [] panics never
+    let _m = self.mins.pop()
+    self.items.pop()
+end bench.MinStack.pop
+
+fn bench.MinStack.push(self: &mut bench.MinStack, v: i32) -> bool uses [alloc] panics never
+    let low = match self.mins.last() {
+        Some(m) => if *m < v {
+            *m
+        } else {
+            v
+        }
+        None => v
+    }
+    match self.items.push(v) {
+        Ok(_) => ()
+        Err(_) => return false
+    }
+    match self.mins.push(low) {
+        Ok(_) => true
+        Err(_) => false
+    }
+end bench.MinStack.push

@@ -1,0 +1,10 @@
+{
+  "id": "fifo_queue",
+  "title": "先頭を覗ける FIFO キュー",
+  "order": 84,
+  "spec": "u32 の FIFO キューを表す型 Queue を定義する。new は空のキュー、push は末尾に追加して成功なら true (確保に失敗したら false)、pop は先頭を取り出して Some(値) (空なら None)、peek は先頭を取り出さずに Some(値) (空なら None)、len は要素数、is_empty は空かどうかを返す。",
+  "decl": "type bench.Queue: one field items of type std.vec.Vec<u32>\nfn bench.Queue.new() -> bench.Queue\nfn bench.Queue.push(self: &mut bench.Queue, v: u32) -> bool\nfn bench.Queue.pop(self: &mut bench.Queue) -> Option<u32>\nfn bench.Queue.peek(self: &bench.Queue) -> Option<u32>\nfn bench.Queue.len(self: &bench.Queue) -> usize\nfn bench.Queue.is_empty(self: &bench.Queue) -> bool",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

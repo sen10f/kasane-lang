@@ -1,0 +1,17 @@
+enum bench.Light derive [Debug, PartialEq] pub
+    Red
+    Green
+    Yellow
+end bench.Light
+
+fn bench.traffic_after(start: bench.Light, steps: u32) -> bench.Light uses [] panics may
+    let mut state = start
+    for _ in core.iter.range(0u32, steps % 3u32) {
+        state = match state {
+            bench.Light.Red => bench.Light.Green
+            bench.Light.Green => bench.Light.Yellow
+            bench.Light.Yellow => bench.Light.Red
+        }
+    }
+    state
+end bench.traffic_after

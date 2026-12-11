@@ -1,0 +1,36 @@
+type bench.Queue
+    items: std.vec.Vec<u32>
+end bench.Queue
+
+fn bench.Queue.is_empty(self: &bench.Queue) -> bool uses [] panics never
+    self.items.len() == 0usize
+end bench.Queue.is_empty
+
+fn bench.Queue.len(self: &bench.Queue) -> usize uses [] panics never
+    self.items.len()
+end bench.Queue.len
+
+fn bench.Queue.new() -> bench.Queue uses [] panics never
+    let items = std.vec.Vec.new()
+    bench.Queue {
+        items: items
+    }
+end bench.Queue.new
+
+fn bench.Queue.peek(self: &bench.Queue) -> Option<u32> uses [] panics never
+    match self.items.get(0usize) {
+        Some(v) => Some(*v)
+        None => None
+    }
+end bench.Queue.peek
+
+fn bench.Queue.pop(self: &mut bench.Queue) -> Option<u32> uses [] panics never
+    self.items.remove(0usize)
+end bench.Queue.pop
+
+fn bench.Queue.push(self: &mut bench.Queue, v: u32) -> bool uses [alloc] panics never
+    match self.items.push(v) {
+        Ok(_) => true
+        Err(_) => false
+    }
+end bench.Queue.push

@@ -1,0 +1,25 @@
+fn bench.push_byte(out: &mut std.string.String, b: u8) -> () uses [alloc] panics may
+    match out.push_bytes(&[b]) {
+        Ok(_) => ()
+        Err(_) => core.panic.panic("oom")
+    }
+end bench.push_byte
+
+fn bench.title_case(text: &str) -> std.string.String uses [alloc] panics may
+    let mut out = std.string.String.new()
+    let mut start = true
+    for c in text.as_bytes().iter() {
+        let upper = *c >= b'A' && *c <= b'Z'
+        let lower = *c >= b'a' && *c <= b'z'
+        let b = if start && lower {
+            *c - 32u8
+        } else if !start && upper {
+            *c + 32u8
+        } else {
+            *c
+        }
+        bench.push_byte(&mut out, b)
+        start = *c == b' '
+    }
+    out
+end bench.title_case

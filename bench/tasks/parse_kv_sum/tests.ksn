@@ -1,0 +1,18 @@
+test bench.parse_kv_sum.test_basic
+    core.check.eq(bench.parse_kv_sum("a=1;b=22;c=3"), Ok(26u32))
+    core.check.eq(bench.parse_kv_sum("x=0"), Ok(0u32))
+    core.check.eq(bench.parse_kv_sum(""), Ok(0u32))
+    core.check.eq(bench.parse_kv_sum("k=5=6"), Err(bench.KvErr.BadValue))
+    core.check.eq(bench.parse_kv_sum("a=1;b"), Err(bench.KvErr.MissingEquals))
+    core.check.eq(bench.parse_kv_sum("=5"), Err(bench.KvErr.EmptyKey))
+    core.check.eq(bench.parse_kv_sum("a=1;=2"), Err(bench.KvErr.EmptyKey))
+end bench.parse_kv_sum.test_basic
+
+test bench.parse_kv_sum.test_edges
+    core.check.eq(bench.parse_kv_sum("a="), Err(bench.KvErr.BadValue))
+    core.check.eq(bench.parse_kv_sum("a=x"), Err(bench.KvErr.BadValue))
+    core.check.eq(bench.parse_kv_sum("a=1;;b=2"), Err(bench.KvErr.MissingEquals))
+    core.check.eq(bench.parse_kv_sum("a=4294967295;b=1"), Err(bench.KvErr.BadValue))
+    core.check.eq(bench.parse_kv_sum("a=4294967295"), Ok(4294967295u32))
+    core.check.eq(bench.parse_kv_sum("b;=x"), Err(bench.KvErr.MissingEquals))
+end bench.parse_kv_sum.test_edges

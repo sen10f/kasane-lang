@@ -1,0 +1,12 @@
+fn bench.highest_bit(x: u32) -> Option<u32> uses [] panics may
+    if x == 0u32 {
+        return None
+    }
+    let mut pos = 0u32
+    let mut rest = x
+    while rest > 1u32 {
+        rest = rest / 2u32
+        pos = pos + 1u32
+    }
+    Some(pos)
+end bench.highest_bit

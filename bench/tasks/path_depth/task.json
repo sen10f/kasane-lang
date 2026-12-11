@@ -1,0 +1,10 @@
+{
+  "id": "path_depth",
+  "title": "パスの正規化後の深さ",
+  "order": 87,
+  "spec": "\"/\" で始まる Unix 風のパスを正規化したときの階層の数を返す。\"/\" で区切った成分のうち、空の成分と \".\" は無視し、\"..\" は 1 つ上に戻る (すでに根なら何もしない)。それ以外の成分は 1 階層下る。\"/\" で始まらないパスは None。",
+  "decl": "fn bench.path_depth(path: &str) -> Option<usize>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

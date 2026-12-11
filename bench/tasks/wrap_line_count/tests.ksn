@@ -1,0 +1,14 @@
+test bench.wrap_line_count.test_basic
+    core.check.eq(bench.wrap_line_count("the quick brown fox", 10usize), 2usize)
+    core.check.eq(bench.wrap_line_count("aaa bbb ccc", 7usize), 2usize)
+    core.check.eq(bench.wrap_line_count("aaa bbb ccc", 11usize), 1usize)
+    core.check.eq(bench.wrap_line_count("aaa bbb ccc", 3usize), 3usize)
+    core.check.eq(bench.wrap_line_count("  a   b  ", 3usize), 1usize)
+end bench.wrap_line_count.test_basic
+
+test bench.wrap_line_count.test_edges
+    core.check.eq(bench.wrap_line_count("", 10usize), 0usize)
+    core.check.eq(bench.wrap_line_count("   ", 10usize), 0usize)
+    core.check.eq(bench.wrap_line_count("abcdefghij k", 5usize), 2usize)
+    core.check.eq(bench.wrap_line_count("a b c d", 0usize), 4usize)
+end bench.wrap_line_count.test_edges

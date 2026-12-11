@@ -1,0 +1,16 @@
+test bench.tree_depth.test_basic
+    core.check.eq(bench.tree_depth(&[0u32, 0u32, 0u32, 1u32, 1u32]), Some(2u32))
+    core.check.eq(bench.tree_depth(&[0u32]), Some(0u32))
+    core.check.eq(bench.tree_depth(&[1u32, 1u32, 1u32]), Some(1u32))
+    core.check.eq(bench.tree_depth(&[0u32, 0u32, 1u32, 2u32, 3u32]), Some(4u32))
+    core.check.eq(bench.tree_depth(&[2u32, 2u32, 2u32, 0u32]), Some(2u32))
+    core.check.eq(bench.tree_depth(&[]), None)
+end bench.tree_depth.test_basic
+
+test bench.tree_depth.test_edges
+    core.check.eq(bench.tree_depth(&[1u32, 0u32]), None)
+    core.check.eq(bench.tree_depth(&[0u32, 1u32]), None)
+    core.check.eq(bench.tree_depth(&[0u32, 5u32]), None)
+    core.check.eq(bench.tree_depth(&[0u32, 2u32, 1u32]), None)
+    core.check.eq(bench.tree_depth(&[0u32, 0u32, 3u32, 2u32]), None)
+end bench.tree_depth.test_edges

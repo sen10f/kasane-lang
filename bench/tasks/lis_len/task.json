@@ -1,0 +1,10 @@
+{
+  "id": "lis_len",
+  "title": "最長増加部分列の長さ",
+  "order": 93,
+  "spec": "i32 のスライスの、真に増加する (隣り合わなくてよい) 部分列のうち最長のものの長さを返す。空なら 0。",
+  "decl": "fn bench.lis_len(xs: &[i32]) -> usize",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

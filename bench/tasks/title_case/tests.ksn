@@ -1,0 +1,13 @@
+test bench.title_case.test_basic
+    core.check.eq(bench.title_case("hello world").as_str(), "Hello World")
+    core.check.eq(bench.title_case("hELLO wORLD").as_str(), "Hello World")
+    core.check.eq(bench.title_case("  a  b ").as_str(), "  A  B ")
+    core.check.eq(bench.title_case("").as_str(), "")
+end bench.title_case.test_basic
+
+test bench.title_case.test_edges
+    core.check.eq(bench.title_case("x").as_str(), "X")
+    core.check.eq(bench.title_case("3d printer").as_str(), "3d Printer")
+    core.check.eq(bench.title_case("ONE").as_str(), "One")
+    core.check.eq(bench.title_case("it's fine").as_str(), "It's Fine")
+end bench.title_case.test_edges

@@ -15,8 +15,10 @@
 
 課題の追加の仕方は bench/README.md の「課題の追加」を参照。
 
-TASKS は order 順に並んだ課題(subset)のみ。各辞書のキーは id, title, spec, decl, tests, fixture, opt_in の 7 つ
-(task.json の "opt_in": true の課題は --tasks で名指ししたときだけ回す。E1 の分母 26 課題を変えないため)
+TASKS は order 順に並んだ課題(subset)のみ。各辞書のキーは id, title, spec, decl, tests, fixture, opt_in, split の 8 つ
+(task.json の "opt_in": true の課題は --tasks か --split で名指ししたときだけ回す。E1 の分母 26 課題を変えないため)
+split は "tune" (調整用: 診断・文書を直すのに見てよい) か "heldout" (判定用: 診断の調整に使わない)。task.json の
+"split" が無ければ "tune" (既に見ている課題と、印を付け忘れた課題が判定用に紛れ込まない向きに倒す)。
 (fixture は fixture/ のパス、無ければ None)。
 REFERENCE_ONLY は回帰用だけの id の一覧。
 """
@@ -49,9 +51,12 @@ def _load():
             'tests': tests,
             'fixture': os.path.join(d, 'fixture') if os.path.isdir(os.path.join(d, 'fixture')) else None,
             'opt_in': bool(meta.get('opt_in')),
+            'split': meta.get('split', 'tune'),
         }))
     entries.sort(key=lambda x: x[0])
     return [t for _, t in entries], reference_only
 
 
+SPLITS = ('tune', 'heldout')
 TASKS, REFERENCE_ONLY = _load()
+assert all(t['split'] in SPLITS for t in TASKS), 'task.json の split は tune か heldout'

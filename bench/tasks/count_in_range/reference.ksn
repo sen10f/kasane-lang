@@ -1,0 +1,9 @@
+fn bench.count_in_range(xs: &[u32], lo: u32, hi: u32) -> usize uses [] panics may
+    let mut n = 0usize
+    for x in xs.iter() {
+        if *x >= lo && *x <= hi {
+            n = n + 1usize
+        }
+    }
+    n
+end bench.count_in_range

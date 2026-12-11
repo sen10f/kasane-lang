@@ -1,0 +1,10 @@
+{
+  "id": "parse_ipv4",
+  "title": "IPv4 アドレスの解析",
+  "order": 111,
+  "spec": "\"a.b.c.d\" の形の IPv4 アドレスを、a を最上位とする u32 (a×2^24 + b×2^16 + c×2^8 + d) にして返す。`.` で分けた部分が 4 つでなければ WrongPartCount。各部分を左から順に調べ、空・数字以外・先頭が 0 の 2 桁以上 (\"01\") なら BadOctet、255 を超えるなら OutOfRange。エラーの enum IpErr (WrongPartCount, BadOctet, OutOfRange の順) は Debug と PartialEq を持たせて定義する。",
+  "decl": "enum bench.IpErr derive [Debug, PartialEq]: variants WrongPartCount, BadOctet, OutOfRange\nfn bench.parse_ipv4(text: &str) -> Result<u32, bench.IpErr>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

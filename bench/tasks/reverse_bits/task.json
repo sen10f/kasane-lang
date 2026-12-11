@@ -1,0 +1,10 @@
+{
+  "id": "reverse_bits",
+  "title": "ビットの反転 (並びの逆順)",
+  "order": 95,
+  "spec": "u32 の 32 ビットの並びを逆順にした値を返す (最下位ビットが最上位に来る)。",
+  "decl": "fn bench.reverse_bits(x: u32) -> u32",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

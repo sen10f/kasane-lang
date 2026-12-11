@@ -1,0 +1,39 @@
+fn bench.parse_hex(text: &str) -> Option<u32> uses [] panics may
+    let mut body = text
+    match text.strip_prefix("0x") {
+        Some(rest) => {
+            body = rest
+        }
+        None => match text.strip_prefix("0X") {
+            Some(rest) => {
+                body = rest
+            }
+            None => ()
+        }
+    }
+    if body.len() == 0usize {
+        return None
+    }
+    let mut acc = 0u32
+    for c in body.as_bytes().iter() {
+        let d = if *c >= b'0' && *c <= b'9' {
+            *c - b'0'
+        } else if *c >= b'a' && *c <= b'f' {
+            *c - b'a' + 10u8
+        } else if *c >= b'A' && *c <= b'F' {
+            *c - b'A' + 10u8
+        } else {
+            return None
+        }
+        match acc.checked_mul(16u32) {
+            Some(m) => match m.checked_add(u32.from_u8(d)) {
+                Some(v) => {
+                    acc = v
+                }
+                None => return None
+            }
+            None => return None
+        }
+    }
+    Some(acc)
+end bench.parse_hex

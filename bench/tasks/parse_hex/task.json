@@ -1,0 +1,10 @@
+{
+  "id": "parse_hex",
+  "title": "16 進数の解析",
+  "order": 43,
+  "spec": "文字列を 16 進数の u32 として解析する。先頭に `0x` か `0X` を付けてよい。数字は `0-9` `a-f` `A-F`。接頭辞だけ・空文字列・16 進数字以外を含む・u32 に収まらない場合は None。",
+  "decl": "fn bench.parse_hex(text: &str) -> Option<u32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

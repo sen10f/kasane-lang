@@ -1,0 +1,10 @@
+{
+  "id": "neighbor_sum",
+  "title": "格子の上下左右の和",
+  "order": 75,
+  "spec": "幅 w・高さ h の格子を行ごとに並べた u32 のスライス grid で、座標 (x, y) (x が列、y が行、0 始まり) の上下左右 4 つの隣の値の和を返す (格子の外の隣は数えない)。grid の長さが w×h でない、または x ≥ w か y ≥ h なら None。和は u32 に収まる。",
+  "decl": "fn bench.neighbor_sum(grid: &[u32], w: usize, h: usize, x: usize, y: usize) -> Option<u32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

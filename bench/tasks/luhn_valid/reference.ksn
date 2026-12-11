@@ -1,0 +1,30 @@
+fn bench.luhn_valid(s: &str) -> bool uses [] panics may
+    let bytes = s.as_bytes()
+    let mut sum = 0u32
+    let mut count = 0u32
+    let mut i = bytes.len()
+    while i > 0usize {
+        i = i - 1usize
+        match bytes.get(i) {
+            Some(c) => {
+                if *c == b' ' {
+                    continue
+                }
+                if *c < b'0' || *c > b'9' {
+                    return false
+                }
+                let mut d = u32.from_u8(*c - b'0')
+                count = count + 1u32
+                if count % 2u32 == 0u32 {
+                    d = d * 2u32
+                    if d > 9u32 {
+                        d = d - 9u32
+                    }
+                }
+                sum = sum + d
+            }
+            None => break
+        }
+    }
+    count >= 2u32 && sum % 10u32 == 0u32
+end bench.luhn_valid

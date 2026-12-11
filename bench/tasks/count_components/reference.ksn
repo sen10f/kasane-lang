@@ -1,0 +1,29 @@
+fn bench.find_root(parent: &std.vec.Vec<usize>, x: usize) -> usize uses [] panics may
+    let mut cur = x
+    while parent[cur] != cur {
+        cur = parent[cur]
+    }
+    cur
+end bench.find_root
+
+fn bench.count_components(n: usize, edges: &[u32]) -> usize uses [alloc] panics may
+    let mut parent = std.vec.Vec.new()
+    for i in core.iter.range(0usize, n) {
+        match parent.push(i) {
+            Ok(_) => ()
+            Err(_) => core.panic.panic("oom")
+        }
+    }
+    let mut comps = n
+    let mut i = 0usize
+    while i + 1usize < edges.len() {
+        let ra = bench.find_root(&parent, usize.from_u32(edges[i]))
+        let rb = bench.find_root(&parent, usize.from_u32(edges[i + 1usize]))
+        if ra != rb {
+            parent[ra] = rb
+            comps = comps - 1usize
+        }
+        i = i + 2usize
+    }
+    comps
+end bench.count_components

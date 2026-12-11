@@ -1,0 +1,39 @@
+type bench.Ring
+    items: std.vec.Vec<u32>
+    capacity: usize
+end bench.Ring
+
+fn bench.Ring.len(self: &bench.Ring) -> usize uses [] panics never
+    self.items.len()
+end bench.Ring.len
+
+fn bench.Ring.new(capacity: usize) -> bench.Ring uses [] panics never
+    let items = std.vec.Vec.new()
+    bench.Ring {
+        items: items
+        capacity: capacity
+    }
+end bench.Ring.new
+
+fn bench.Ring.push(self: &mut bench.Ring, v: u32) -> Option<u32> uses [alloc] panics may
+    if self.capacity == 0usize {
+        return Some(v)
+    }
+    let mut evicted = None
+    if self.items.len() >= self.capacity {
+        evicted = self.items.remove(0usize)
+    }
+    match self.items.push(v) {
+        Ok(_) => ()
+        Err(_) => core.panic.panic("oom")
+    }
+    evicted
+end bench.Ring.push
+
+fn bench.Ring.sum(self: &bench.Ring) -> u64 uses [] panics may
+    let mut total = 0u64
+    for x in self.items.iter() {
+        total = total + u64.from_u32(*x)
+    }
+    total
+end bench.Ring.sum

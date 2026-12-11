@@ -1,0 +1,13 @@
+test bench.collapse_spaces.test_basic
+    core.check.eq(bench.collapse_spaces("a  b   c").as_str(), "a b c")
+    core.check.eq(bench.collapse_spaces("  lead and trail  ").as_str(), "lead and trail")
+    core.check.eq(bench.collapse_spaces("   ").as_str(), "")
+    core.check.eq(bench.collapse_spaces("").as_str(), "")
+end bench.collapse_spaces.test_basic
+
+test bench.collapse_spaces.test_edges
+    core.check.eq(bench.collapse_spaces("x").as_str(), "x")
+    core.check.eq(bench.collapse_spaces("a\tb  c").as_str(), "a\tb c")
+    core.check.eq(bench.collapse_spaces("a\n  b").as_str(), "a\n b")
+    core.check.eq(bench.collapse_spaces("one two").as_str(), "one two")
+end bench.collapse_spaces.test_edges

@@ -1,0 +1,10 @@
+{
+  "id": "luhn_valid",
+  "title": "Luhn 検査",
+  "order": 45,
+  "spec": "Luhn のチェックサムが正しいかを返す。空白は無視する。空白以外に ASCII の数字以外を含むなら false。数字が 2 個未満でも false。右端の数字を 1 番目として、偶数番目の数字を 2 倍し (9 を超えたら 9 を引く)、すべての数字の和が 10 で割り切れるなら true。",
+  "decl": "fn bench.luhn_valid(s: &str) -> bool",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

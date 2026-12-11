@@ -1,0 +1,38 @@
+enum bench.AcctErr derive [Debug, PartialEq] pub
+    Overflow
+    Insufficient
+end bench.AcctErr
+
+type bench.Account
+    funds: u32
+end bench.Account
+
+fn bench.Account.balance(self: &bench.Account) -> u32 uses [] panics never
+    self.funds
+end bench.Account.balance
+
+fn bench.Account.deposit(self: &mut bench.Account, amount: u32) -> Result<(), bench.AcctErr> uses [] panics never
+    match self.funds.checked_add(amount) {
+        Some(b) => {
+            self.funds = b
+            Ok(())
+        }
+        None => Err(bench.AcctErr.Overflow)
+    }
+end bench.Account.deposit
+
+fn bench.Account.new(balance: u32) -> bench.Account uses [] panics never
+    bench.Account {
+        funds: balance
+    }
+end bench.Account.new
+
+fn bench.Account.withdraw(self: &mut bench.Account, amount: u32) -> Result<(), bench.AcctErr> uses [] panics never
+    match self.funds.checked_sub(amount) {
+        Some(b) => {
+            self.funds = b
+            Ok(())
+        }
+        None => Err(bench.AcctErr.Insufficient)
+    }
+end bench.Account.withdraw

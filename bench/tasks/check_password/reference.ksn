@@ -1,0 +1,28 @@
+enum bench.PwErr derive [Debug, PartialEq] pub
+    TooShort
+    NoDigit
+    NoUpper
+end bench.PwErr
+
+fn bench.check_password(pw: &str) -> Result<(), bench.PwErr> uses [] panics may
+    if pw.len() < 8usize {
+        return Err(bench.PwErr.TooShort)
+    }
+    let mut digit = false
+    let mut upper = false
+    for c in pw.as_bytes().iter() {
+        if *c >= b'0' && *c <= b'9' {
+            digit = true
+        }
+        if *c >= b'A' && *c <= b'Z' {
+            upper = true
+        }
+    }
+    if !digit {
+        return Err(bench.PwErr.NoDigit)
+    }
+    if !upper {
+        return Err(bench.PwErr.NoUpper)
+    }
+    Ok(())
+end bench.check_password

@@ -1,0 +1,14 @@
+test bench.is_power_of_two.test_basic
+    core.check.eq(bench.is_power_of_two(1u32), true)
+    core.check.eq(bench.is_power_of_two(2u32), true)
+    core.check.eq(bench.is_power_of_two(1024u32), true)
+    core.check.eq(bench.is_power_of_two(2147483648u32), true)
+    core.check.eq(bench.is_power_of_two(0u32), false)
+end bench.is_power_of_two.test_basic
+
+test bench.is_power_of_two.test_edges
+    core.check.eq(bench.is_power_of_two(3u32), false)
+    core.check.eq(bench.is_power_of_two(6u32), false)
+    core.check.eq(bench.is_power_of_two(4294967295u32), false)
+    core.check.eq(bench.is_power_of_two(1023u32), false)
+end bench.is_power_of_two.test_edges

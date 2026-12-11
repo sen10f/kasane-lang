@@ -1,0 +1,15 @@
+test bench.kth_smallest.test_basic
+    core.check.eq(bench.kth_smallest(&[7i32, 2i32, 9i32, 4i32], 1usize), Some(2i32))
+    core.check.eq(bench.kth_smallest(&[7i32, 2i32, 9i32, 4i32], 3usize), Some(7i32))
+    core.check.eq(bench.kth_smallest(&[7i32, 2i32, 9i32, 4i32], 4usize), Some(9i32))
+    core.check.eq(bench.kth_smallest(&[5i32, 1i32, 5i32, 1i32], 2usize), Some(1i32))
+    core.check.eq(bench.kth_smallest(&[5i32, 1i32, 5i32, 1i32], 3usize), Some(5i32))
+end bench.kth_smallest.test_basic
+
+test bench.kth_smallest.test_edges
+    core.check.eq(bench.kth_smallest(&[-1i32, -3i32, 2i32], 2usize), Some(-1i32))
+    core.check.eq(bench.kth_smallest(&[3i32], 1usize), Some(3i32))
+    core.check.eq(bench.kth_smallest(&[3i32, 4i32], 0usize), None)
+    core.check.eq(bench.kth_smallest(&[3i32, 4i32], 3usize), None)
+    core.check.eq(bench.kth_smallest(&[], 1usize), None)
+end bench.kth_smallest.test_edges

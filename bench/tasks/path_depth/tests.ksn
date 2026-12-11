@@ -1,0 +1,15 @@
+test bench.path_depth.test_basic
+    core.check.eq(bench.path_depth("/a/b/c"), Some(3usize))
+    core.check.eq(bench.path_depth("/a/./b/../c"), Some(2usize))
+    core.check.eq(bench.path_depth("/"), Some(0usize))
+    core.check.eq(bench.path_depth("/../.."), Some(0usize))
+    core.check.eq(bench.path_depth("//a///b/"), Some(2usize))
+end bench.path_depth.test_basic
+
+test bench.path_depth.test_edges
+    core.check.eq(bench.path_depth("/a/b/../../.."), Some(0usize))
+    core.check.eq(bench.path_depth("/a/../b/../c/d"), Some(2usize))
+    core.check.eq(bench.path_depth("a/b"), None)
+    core.check.eq(bench.path_depth(""), None)
+    core.check.eq(bench.path_depth("/..."), Some(1usize))
+end bench.path_depth.test_edges

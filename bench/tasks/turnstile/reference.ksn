@@ -1,0 +1,38 @@
+enum bench.Gate derive [Debug, Clone, Copy, PartialEq, Eq] pub
+    Locked
+    Unlocked
+    Alarm
+end bench.Gate
+
+fn bench.turnstile(events: &str) -> u32 uses [] panics may
+    let mut state = bench.Gate.Locked
+    let mut strikes = 0u32
+    let mut passed = 0u32
+    for c in events.as_bytes().iter() {
+        if *c == b'c' {
+            state = match state {
+                bench.Gate.Locked => bench.Gate.Unlocked
+                bench.Gate.Unlocked => bench.Gate.Unlocked
+                bench.Gate.Alarm => bench.Gate.Locked
+            }
+            strikes = 0u32
+        } else if *c == b'p' {
+            state = match state {
+                bench.Gate.Unlocked => {
+                    passed = passed + 1u32
+                    bench.Gate.Locked
+                }
+                bench.Gate.Locked => {
+                    strikes = strikes + 1u32
+                    if strikes >= 3u32 {
+                        bench.Gate.Alarm
+                    } else {
+                        bench.Gate.Locked
+                    }
+                }
+                bench.Gate.Alarm => bench.Gate.Alarm
+            }
+        }
+    }
+    passed
+end bench.turnstile

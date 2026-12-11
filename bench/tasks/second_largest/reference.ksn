@@ -1,0 +1,24 @@
+fn bench.second_largest(xs: &[u32]) -> Option<u32> uses [] panics may
+    let mut top: Option<u32> = None
+    let mut second: Option<u32> = None
+    for x in xs.iter() {
+        match top {
+            None => {
+                top = Some(*x)
+            }
+            Some(t) => if *x > t {
+                second = top
+                top = Some(*x)
+            } else if *x < t {
+                let better = match second {
+                    None => true
+                    Some(s) => *x > s
+                }
+                if better {
+                    second = Some(*x)
+                }
+            }
+        }
+    }
+    second
+end bench.second_largest

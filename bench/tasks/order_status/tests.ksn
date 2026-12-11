@@ -1,0 +1,18 @@
+test bench.order_status.test_basic
+    core.check.eq(bench.order_status(""), bench.OrderState.New)
+    core.check.eq(bench.order_status("p"), bench.OrderState.Paid)
+    core.check.eq(bench.order_status("ps"), bench.OrderState.Shipped)
+    core.check.eq(bench.order_status("psd"), bench.OrderState.Delivered)
+    core.check.eq(bench.order_status("c"), bench.OrderState.Cancelled)
+    core.check.eq(bench.order_status("pc"), bench.OrderState.Cancelled)
+    core.check.eq(bench.order_status("psc"), bench.OrderState.Shipped)
+end bench.order_status.test_basic
+
+test bench.order_status.test_edges
+    core.check.eq(bench.order_status("s"), bench.OrderState.New)
+    core.check.eq(bench.order_status("pd"), bench.OrderState.Paid)
+    core.check.eq(bench.order_status("psdc"), bench.OrderState.Delivered)
+    core.check.eq(bench.order_status("cp"), bench.OrderState.Cancelled)
+    core.check.eq(bench.order_status("xpyszd"), bench.OrderState.Delivered)
+    core.check.eq(bench.order_status("ppss"), bench.OrderState.Shipped)
+end bench.order_status.test_edges

@@ -1,0 +1,47 @@
+fn bench.is_dag(n: usize, edges: &[u32]) -> bool uses [alloc] panics may
+    let mut indeg = std.vec.Vec.new()
+    for _ in core.iter.range(0usize, n) {
+        match indeg.push(0u32) {
+            Ok(_) => ()
+            Err(_) => core.panic.panic("oom")
+        }
+    }
+    let mut i = 0usize
+    while i + 1usize < edges.len() {
+        let b = usize.from_u32(edges[i + 1usize])
+        indeg[b] = indeg[b] + 1u32
+        i = i + 2usize
+    }
+    let mut stack = std.vec.Vec.new()
+    for v in core.iter.range(0usize, n) {
+        if indeg[v] == 0u32 {
+            match stack.push(v) {
+                Ok(_) => ()
+                Err(_) => core.panic.panic("oom")
+            }
+        }
+    }
+    let mut removed = 0usize
+    while stack.len() > 0usize {
+        let cur = match stack.pop() {
+            Some(c) => c
+            None => break
+        }
+        removed = removed + 1usize
+        let mut j = 0usize
+        while j + 1usize < edges.len() {
+            if usize.from_u32(edges[j]) == cur {
+                let b = usize.from_u32(edges[j + 1usize])
+                indeg[b] = indeg[b] - 1u32
+                if indeg[b] == 0u32 {
+                    match stack.push(b) {
+                        Ok(_) => ()
+                        Err(_) => core.panic.panic("oom")
+                    }
+                }
+            }
+            j = j + 2usize
+        }
+    }
+    removed == n
+end bench.is_dag

@@ -1,0 +1,10 @@
+{
+  "id": "min_stack",
+  "title": "最小値を答えられるスタック",
+  "order": 83,
+  "spec": "i32 のスタックを表す型 MinStack を定義する。new は空のスタック、push は末尾に追加して成功なら true (確保に失敗したら false)、pop は末尾を取り出して Some(値) (空なら None)、min は今入っている値の最小値を Some で返す (空なら None)、len は要素数を返す。min は pop の後も正しい最小値を返すこと。",
+  "decl": "type bench.MinStack: fields items of type std.vec.Vec<i32> and mins of type std.vec.Vec<i32>\nfn bench.MinStack.new() -> bench.MinStack\nfn bench.MinStack.push(self: &mut bench.MinStack, v: i32) -> bool\nfn bench.MinStack.pop(self: &mut bench.MinStack) -> Option<i32>\nfn bench.MinStack.min(self: &bench.MinStack) -> Option<i32>\nfn bench.MinStack.len(self: &bench.MinStack) -> usize",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

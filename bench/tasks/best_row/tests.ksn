@@ -1,0 +1,13 @@
+test bench.best_row.test_basic
+    core.check.eq(bench.best_row(&[1i32, 2i32, 3i32, 4i32, 5i32, 6i32], 3usize), Some(1usize))
+    core.check.eq(bench.best_row(&[9i32, 0i32, 1i32, 1i32, 8i32, 1i32, 0i32, 0i32], 2usize), Some(0usize))
+    core.check.eq(bench.best_row(&[-1i32, -2i32, -3i32, -1i32], 2usize), Some(0usize))
+    core.check.eq(bench.best_row(&[5i32, 5i32, 5i32, 5i32], 2usize), Some(0usize))
+end bench.best_row.test_basic
+
+test bench.best_row.test_edges
+    core.check.eq(bench.best_row(&[7i32], 1usize), Some(0usize))
+    core.check.eq(bench.best_row(&[1i32, 2i32, 3i32], 2usize), None)
+    core.check.eq(bench.best_row(&[1i32, 2i32], 0usize), None)
+    core.check.eq(bench.best_row(&[], 3usize), None)
+end bench.best_row.test_edges

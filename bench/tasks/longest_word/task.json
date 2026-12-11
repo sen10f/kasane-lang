@@ -1,0 +1,10 @@
+{
+  "id": "longest_word",
+  "title": "最長の単語の長さ",
+  "order": 36,
+  "spec": "文字列を ASCII の空白 (スペース・改行・タブ) で区切った単語のうち、最も長いものの長さ (バイト数) を返す。単語が無ければ 0。",
+  "decl": "fn bench.longest_word(text: &str) -> usize",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

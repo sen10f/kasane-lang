@@ -1,0 +1,12 @@
+test bench.matrix_trace.test_basic
+    core.check.eq(bench.matrix_trace(&[1i32, 2i32, 3i32, 4i32], 2usize), Some(5i32))
+    core.check.eq(bench.matrix_trace(&[1i32, 0i32, 0i32, 0i32, 2i32, 0i32, 0i32, 0i32, 3i32], 3usize), Some(6i32))
+    core.check.eq(bench.matrix_trace(&[-4i32], 1usize), Some(-4i32))
+    core.check.eq(bench.matrix_trace(&[], 0usize), Some(0i32))
+end bench.matrix_trace.test_basic
+
+test bench.matrix_trace.test_edges
+    core.check.eq(bench.matrix_trace(&[1i32, 2i32, 3i32], 2usize), None)
+    core.check.eq(bench.matrix_trace(&[1i32, 2i32, 3i32, 4i32, 5i32], 2usize), None)
+    core.check.eq(bench.matrix_trace(&[1i32], 0usize), None)
+end bench.matrix_trace.test_edges

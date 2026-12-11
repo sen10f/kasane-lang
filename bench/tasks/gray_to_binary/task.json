@@ -1,0 +1,10 @@
+{
+  "id": "gray_to_binary",
+  "title": "グレイコードから 2 進数へ",
+  "order": 97,
+  "spec": "グレイコード (隣り合う値がちょうど 1 ビットだけ違う符号。2 進数 n のグレイコードは n ^ (n >> 1)) g を、元の 2 進数に戻して返す。",
+  "decl": "fn bench.gray_to_binary(g: u32) -> u32",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

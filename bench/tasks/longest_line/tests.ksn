@@ -1,0 +1,12 @@
+test bench.longest_line.test_basic
+    core.check.eq(bench.longest_line("ab\ncdef\ng"), 4usize)
+    core.check.eq(bench.longest_line(""), 0usize)
+    core.check.eq(bench.longest_line("abc"), 3usize)
+    core.check.eq(bench.longest_line("\n\n"), 0usize)
+end bench.longest_line.test_basic
+
+test bench.longest_line.test_edges
+    core.check.eq(bench.longest_line("a\n\nbcd\n"), 3usize)
+    core.check.eq(bench.longest_line("é\nab"), 2usize)
+    core.check.eq(bench.longest_line("one\r\ntwo"), 4usize)
+end bench.longest_line.test_edges

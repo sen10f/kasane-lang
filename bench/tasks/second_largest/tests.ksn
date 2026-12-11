@@ -1,0 +1,13 @@
+test bench.second_largest.test_basic
+    core.check.eq(bench.second_largest(&[1u32, 5u32, 3u32]), Some(3u32))
+    core.check.eq(bench.second_largest(&[9u32, 9u32, 4u32, 4u32]), Some(4u32))
+    core.check.eq(bench.second_largest(&[1u32, 2u32]), Some(1u32))
+    core.check.eq(bench.second_largest(&[2u32, 1u32]), Some(1u32))
+    core.check.eq(bench.second_largest(&[3u32, 1u32, 2u32, 3u32]), Some(2u32))
+end bench.second_largest.test_basic
+
+test bench.second_largest.test_none
+    core.check.eq(bench.second_largest(&[]), None)
+    core.check.eq(bench.second_largest(&[7u32]), None)
+    core.check.eq(bench.second_largest(&[7u32, 7u32, 7u32]), None)
+end bench.second_largest.test_none

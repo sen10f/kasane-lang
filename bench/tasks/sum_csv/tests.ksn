@@ -1,0 +1,18 @@
+test bench.sum_csv.test_ok
+    core.check.eq(bench.sum_csv("1,2,3"), Ok(6u32))
+    core.check.eq(bench.sum_csv("42"), Ok(42u32))
+    core.check.eq(bench.sum_csv(""), Ok(0u32))
+    core.check.eq(bench.sum_csv("4294967295,0"), Ok(4_294_967_295u32))
+end bench.sum_csv.test_ok
+
+test bench.sum_csv.test_err
+    core.check.eq(bench.sum_csv("1,,2"), Err(bench.CsvErr.EmptyField))
+    core.check.eq(bench.sum_csv("1,2,"), Err(bench.CsvErr.EmptyField))
+    core.check.eq(bench.sum_csv(","), Err(bench.CsvErr.EmptyField))
+    core.check.eq(bench.sum_csv("1,x,3"), Err(bench.CsvErr.BadNumber))
+    core.check.eq(bench.sum_csv("1,-2"), Err(bench.CsvErr.BadNumber))
+    core.check.eq(bench.sum_csv("1, 2"), Err(bench.CsvErr.BadNumber))
+    core.check.eq(bench.sum_csv("4294967296"), Err(bench.CsvErr.Overflow))
+    core.check.eq(bench.sum_csv("4294967295,1"), Err(bench.CsvErr.Overflow))
+    core.check.eq(bench.sum_csv("a,,"), Err(bench.CsvErr.BadNumber))
+end bench.sum_csv.test_err

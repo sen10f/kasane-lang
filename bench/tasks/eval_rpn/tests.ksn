@@ -1,0 +1,20 @@
+test bench.eval_rpn.test_ok
+    core.check.eq(bench.eval_rpn("3 4 +"), Ok(7i32))
+    core.check.eq(bench.eval_rpn("5 1 2 + 4 * + 3 -"), Ok(14i32))
+    core.check.eq(bench.eval_rpn("  2   3  *  "), Ok(6i32))
+    core.check.eq(bench.eval_rpn("7"), Ok(7i32))
+    core.check.eq(bench.eval_rpn("1 4 -"), Ok(-3i32))
+    core.check.eq(bench.eval_rpn("7 2 /"), Ok(3i32))
+    core.check.eq(bench.eval_rpn("0 7 - 2 /"), Ok(-3i32))
+end bench.eval_rpn.test_ok
+
+test bench.eval_rpn.test_err
+    core.check.eq(bench.eval_rpn("1 +"), Err(bench.RpnErr.Underflow))
+    core.check.eq(bench.eval_rpn("+"), Err(bench.RpnErr.Underflow))
+    core.check.eq(bench.eval_rpn("1 x +"), Err(bench.RpnErr.BadToken))
+    core.check.eq(bench.eval_rpn("1 2 ^"), Err(bench.RpnErr.BadToken))
+    core.check.eq(bench.eval_rpn("4 0 /"), Err(bench.RpnErr.DivByZero))
+    core.check.eq(bench.eval_rpn("1 2"), Err(bench.RpnErr.BadResult))
+    core.check.eq(bench.eval_rpn(""), Err(bench.RpnErr.BadResult))
+    core.check.eq(bench.eval_rpn("1 +  q"), Err(bench.RpnErr.Underflow))
+end bench.eval_rpn.test_err

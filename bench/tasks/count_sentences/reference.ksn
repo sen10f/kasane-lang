@@ -1,0 +1,20 @@
+fn bench.count_sentences(text: &str) -> usize uses [] panics may
+    let mut count = 0usize
+    let mut has_word = false
+    let mut prev_end = false
+    for c in text.as_bytes().iter() {
+        let stop = *c == b'.' || *c == b'!' || *c == b'?'
+        let letter = (*c >= b'a' && *c <= b'z') || (*c >= b'A' && *c <= b'Z')
+        let alnum = letter || (*c >= b'0' && *c <= b'9')
+        if stop {
+            if has_word && !prev_end {
+                count = count + 1usize
+                has_word = false
+            }
+        } else if alnum {
+            has_word = true
+        }
+        prev_end = stop
+    }
+    count
+end bench.count_sentences

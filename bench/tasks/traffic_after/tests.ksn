@@ -1,0 +1,14 @@
+test bench.traffic_after.test_basic
+    core.check.eq(bench.traffic_after(bench.Light.Red, 0u32), bench.Light.Red)
+    core.check.eq(bench.traffic_after(bench.Light.Red, 1u32), bench.Light.Green)
+    core.check.eq(bench.traffic_after(bench.Light.Red, 2u32), bench.Light.Yellow)
+    core.check.eq(bench.traffic_after(bench.Light.Red, 3u32), bench.Light.Red)
+    core.check.eq(bench.traffic_after(bench.Light.Green, 1u32), bench.Light.Yellow)
+end bench.traffic_after.test_basic
+
+test bench.traffic_after.test_edges
+    core.check.eq(bench.traffic_after(bench.Light.Yellow, 1u32), bench.Light.Red)
+    core.check.eq(bench.traffic_after(bench.Light.Yellow, 2u32), bench.Light.Green)
+    core.check.eq(bench.traffic_after(bench.Light.Green, 4000000000u32), bench.Light.Yellow)
+    core.check.eq(bench.traffic_after(bench.Light.Yellow, 4294967295u32), bench.Light.Yellow)
+end bench.traffic_after.test_edges

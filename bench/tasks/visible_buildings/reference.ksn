@@ -1,0 +1,11 @@
+fn bench.visible_buildings(heights: &[u32]) -> usize uses [] panics may
+    let mut tallest = 0u32
+    let mut count = 0usize
+    for h in heights.iter() {
+        if *h > tallest {
+            tallest = *h
+            count = count + 1usize
+        }
+    }
+    count
+end bench.visible_buildings

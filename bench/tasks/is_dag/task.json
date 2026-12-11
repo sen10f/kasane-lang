@@ -1,0 +1,10 @@
+{
+  "id": "is_dag",
+  "title": "有向グラフに閉路が無いか",
+  "order": 82,
+  "spec": "頂点 0..n-1 の有向グラフがある。辺は u32 のスライス edges に (始点, 終点) の組を順に平らに並べたもの (長さは偶数、頂点は n 未満)。閉路が無ければ true (自己ループは閉路)。n が 0 なら true。",
+  "decl": "fn bench.is_dag(n: usize, edges: &[u32]) -> bool",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

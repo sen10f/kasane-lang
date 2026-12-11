@@ -1,0 +1,10 @@
+{
+  "id": "is_power_of_two",
+  "title": "2 のべきか",
+  "order": 96,
+  "spec": "u32 の値が 2 のべき (1, 2, 4, 8, ...) かを返す。0 は 2 のべきではない。",
+  "decl": "fn bench.is_power_of_two(x: u32) -> bool",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

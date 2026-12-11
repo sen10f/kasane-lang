@@ -1,0 +1,35 @@
+fn bench.tree_depth(parents: &[u32]) -> Option<u32> uses [] panics may
+    let n = parents.len()
+    if n == 0usize {
+        return None
+    }
+    let mut roots = 0usize
+    for i in core.iter.range(0usize, n) {
+        let p = usize.from_u32(parents[i])
+        if p >= n {
+            return None
+        }
+        if p == i {
+            roots = roots + 1usize
+        }
+    }
+    if roots != 1usize {
+        return None
+    }
+    let mut best = 0u32
+    for i in core.iter.range(0usize, n) {
+        let mut cur = i
+        let mut steps = 0u32
+        while usize.from_u32(parents[cur]) != cur {
+            cur = usize.from_u32(parents[cur])
+            steps = steps + 1u32
+            if usize.from_u32(steps) > n {
+                return None
+            }
+        }
+        if steps > best {
+            best = steps
+        }
+    }
+    Some(best)
+end bench.tree_depth

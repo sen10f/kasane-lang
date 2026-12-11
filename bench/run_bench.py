@@ -479,6 +479,8 @@ def main():
     ap.add_argument('--docs', default='full', choices=['full', 'none'])
     ap.add_argument('--repairs', type=int, default=3)
     ap.add_argument('--tasks', default='', help='回す課題 (既定は雛形の無い課題すべて。雛形のある FFI の課題 ffi_tags は名指ししたときだけ)')
+    ap.add_argument('--split', default='', choices=['', 'tune', 'heldout'],
+                    help='課題の分け (task.json の split)。heldout は判定用 (診断の調整に使わない課題。opt_in でも回る)。--tasks があればそちらが先')
     ap.add_argument('--max-tokens', type=int, default=32000)  # 12000 では推論の長いモデルが本文の前で打ち切られた (bench/結果.md の段 0)
     ap.add_argument('--timeout', type=int, default=900)
     ap.add_argument('--tag', default='')
@@ -525,7 +527,12 @@ def main():
     want = set(a.tasks.split(',')) if a.tasks else None
     system = INTRO_RUST if a.lang == 'rust' else build_docs(a.docs, rules_1b())
     # 雛形のある課題 (FFI の課題) は --tasks で名指ししたときだけ回す。E1 の比べ合わせの分母 (26 課題) を変えないため (手順書の 0F2)。
-    tasks = [t for t in TASKS if t['id'] in want] if want else [t for t in TASKS if not t.get('fixture') and not t.get('opt_in')]
+    if want:
+        tasks = [t for t in TASKS if t['id'] in want]
+    elif a.split == 'heldout':
+        tasks = [t for t in TASKS if t['split'] == 'heldout' and not t.get('fixture')]
+    else:
+        tasks = [t for t in TASKS if not t.get('fixture') and not t.get('opt_in') and (not a.split or t['split'] == a.split)]
     run_dir(a)  # 並列実行の前に作っておく
     t0 = time.time()
     ksn_at_start = exe_sha256()
@@ -539,7 +546,7 @@ def main():
     summary = {
         'lang': a.lang, 'model': a.model, 'provider': a.provider, 'base': a.base, 'api_key_env': a.api_key_env,
         'docs': a.docs, 'repairs': a.repairs, 'jobs': a.jobs, 'elapsed_s': round(time.time() - t0),
-        'tasks': len(results),
+        'tasks': len(results), 'split': a.split,
         'valid_tasks': len(valid),
         'invalid_tasks': len(results) - len(valid),
         'invalid_ids': [r['id'] for r in results if r['final'] == 'invalid'],

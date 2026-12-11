@@ -1,0 +1,37 @@
+enum bench.OrderState derive [Debug, PartialEq] pub
+    New
+    Paid
+    Shipped
+    Delivered
+    Cancelled
+end bench.OrderState
+
+fn bench.order_status(events: &str) -> bench.OrderState uses [] panics may
+    let mut state = bench.OrderState.New
+    for c in events.as_bytes().iter() {
+        state = match state {
+            bench.OrderState.New => if *c == b'p' {
+                bench.OrderState.Paid
+            } else if *c == b'c' {
+                bench.OrderState.Cancelled
+            } else {
+                bench.OrderState.New
+            }
+            bench.OrderState.Paid => if *c == b's' {
+                bench.OrderState.Shipped
+            } else if *c == b'c' {
+                bench.OrderState.Cancelled
+            } else {
+                bench.OrderState.Paid
+            }
+            bench.OrderState.Shipped => if *c == b'd' {
+                bench.OrderState.Delivered
+            } else {
+                bench.OrderState.Shipped
+            }
+            bench.OrderState.Delivered => bench.OrderState.Delivered
+            bench.OrderState.Cancelled => bench.OrderState.Cancelled
+        }
+    }
+    state
+end bench.order_status

@@ -1,0 +1,10 @@
+{
+  "id": "shortest_hops",
+  "title": "無向グラフの最短の辺の数",
+  "order": 80,
+  "spec": "頂点 0..n-1 の無向グラフがある。辺は u32 のスライス edges に (頂点, 頂点) の組を順に平らに並べたもの (長さは偶数、頂点は n 未満)。頂点 from から頂点 to までの最短の辺の数を返す (同じ頂点なら 0)。着けない、または from か to が n 以上なら None。",
+  "decl": "fn bench.shortest_hops(n: usize, edges: &[u32], from: u32, to: u32) -> Option<u32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

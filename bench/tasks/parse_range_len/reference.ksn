@@ -1,0 +1,46 @@
+enum bench.RangeErr derive [Debug, PartialEq] pub
+    NoDash
+    BadNumber
+    Reversed
+end bench.RangeErr
+
+fn bench.digits_value(s: &str) -> Option<u32> uses [] panics may
+    if s.len() == 0usize {
+        return None
+    }
+    let mut acc = 0u32
+    for c in s.as_bytes().iter() {
+        if *c < b'0' || *c > b'9' {
+            return None
+        }
+        match acc.checked_mul(10u32) {
+            Some(m) => match m.checked_add(u32.from_u8(*c - b'0')) {
+                Some(v) => {
+                    acc = v
+                }
+                None => return None
+            }
+            None => return None
+        }
+    }
+    Some(acc)
+end bench.digits_value
+
+fn bench.parse_range_len(text: &str) -> Result<u32, bench.RangeErr> uses [] panics may
+    let (a, b) = match text.split_once("-") {
+        Some(p) => p
+        None => return Err(bench.RangeErr.NoDash)
+    }
+    let x = match bench.digits_value(a) {
+        Some(v) => v
+        None => return Err(bench.RangeErr.BadNumber)
+    }
+    let y = match bench.digits_value(b) {
+        Some(v) => v
+        None => return Err(bench.RangeErr.BadNumber)
+    }
+    if x > y {
+        return Err(bench.RangeErr.Reversed)
+    }
+    Ok(y - x + 1u32)
+end bench.parse_range_len

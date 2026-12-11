@@ -1,0 +1,10 @@
+test bench.longest_word.test_basic
+    core.check.eq(bench.longest_word("the quick brown fox"), 5usize)
+    core.check.eq(bench.longest_word("a  bb\tccc\ndd"), 3usize)
+end bench.longest_word.test_basic
+
+test bench.longest_word.test_empty
+    core.check.eq(bench.longest_word(""), 0usize)
+    core.check.eq(bench.longest_word("  \n\t "), 0usize)
+    core.check.eq(bench.longest_word("x"), 1usize)
+end bench.longest_word.test_empty

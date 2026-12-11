@@ -1,0 +1,10 @@
+{
+  "id": "check_password",
+  "title": "パスワードの検査",
+  "order": 110,
+  "spec": "パスワードの文字列を順に検査し、最初に見つかった問題を返す。8 バイト未満なら TooShort、ASCII の数字が 1 つも無ければ NoDigit、ASCII の大文字が 1 つも無ければ NoUpper。すべて満たせば Ok(())。この順に判定する。エラーの enum PwErr (TooShort, NoDigit, NoUpper の順) は Debug と PartialEq を持たせて定義する。",
+  "decl": "enum bench.PwErr derive [Debug, PartialEq]: variants TooShort, NoDigit, NoUpper\nfn bench.check_password(pw: &str) -> Result<(), bench.PwErr>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

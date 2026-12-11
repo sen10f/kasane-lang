@@ -1,0 +1,13 @@
+test bench.rotated_min.test_basic
+    core.check.eq(bench.rotated_min(&[4i32, 5i32, 6i32, 7i32, 0i32, 1i32, 2i32]), Some(0i32))
+    core.check.eq(bench.rotated_min(&[1i32, 2i32, 3i32]), Some(1i32))
+    core.check.eq(bench.rotated_min(&[3i32, 1i32, 2i32]), Some(1i32))
+    core.check.eq(bench.rotated_min(&[2i32, 3i32, 1i32]), Some(1i32))
+end bench.rotated_min.test_basic
+
+test bench.rotated_min.test_edges
+    core.check.eq(bench.rotated_min(&[5i32]), Some(5i32))
+    core.check.eq(bench.rotated_min(&[2i32, 1i32]), Some(1i32))
+    core.check.eq(bench.rotated_min(&[-3i32, -2i32, -9i32, -8i32]), Some(-9i32))
+    core.check.eq(bench.rotated_min(&[]), None)
+end bench.rotated_min.test_edges

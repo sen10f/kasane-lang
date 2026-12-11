@@ -1,0 +1,10 @@
+{
+  "id": "parse_hms",
+  "title": "時刻 HH:MM:SS の解析",
+  "order": 70,
+  "spec": "\"HH:MM:SS\" の形 (各部ちょうど 2 桁の 10 進数、コロン区切り、全体で 8 文字) の時刻を、0 時からの秒数にして返す。時は 00〜23、分と秒は 00〜59。形や範囲が違えば None。",
+  "decl": "fn bench.parse_hms(text: &str) -> Option<u32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

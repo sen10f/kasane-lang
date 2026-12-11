@@ -1,0 +1,10 @@
+{
+  "id": "is_anagram",
+  "title": "アナグラムの判定",
+  "order": 51,
+  "spec": "2 つの文字列が、ASCII の英字だけを見て (大文字小文字は区別しない、英字以外の文字は無視する) 同じ文字の組み合わせかを返す。英字が 1 つも無い 2 つは同じとみなす。",
+  "decl": "fn bench.is_anagram(a: &str, b: &str) -> bool",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

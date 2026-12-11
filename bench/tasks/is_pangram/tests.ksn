@@ -1,0 +1,13 @@
+test bench.is_pangram.test_basic
+    core.check.eq(bench.is_pangram("The quick brown fox jumps over the lazy dog"), true)
+    core.check.eq(bench.is_pangram("abcdefghijklmnopqrstuvwxyz"), true)
+    core.check.eq(bench.is_pangram("ABCDEFGHIJKLMNOPQRSTUVWXYZ"), true)
+    core.check.eq(bench.is_pangram("abcdefghijklmnopqrstuvwxy"), false)
+end bench.is_pangram.test_basic
+
+test bench.is_pangram.test_edges
+    core.check.eq(bench.is_pangram(""), false)
+    core.check.eq(bench.is_pangram("Pack my box with five dozen liquor jugs."), true)
+    core.check.eq(bench.is_pangram("hello world"), false)
+    core.check.eq(bench.is_pangram("abcdefghijklm 1234567890 nopqrstuvwxy"), false)
+end bench.is_pangram.test_edges

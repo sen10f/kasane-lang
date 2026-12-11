@@ -1,0 +1,33 @@
+test bench.Ring.test_fill
+    let mut r = bench.Ring.new(3usize)
+    core.check.eq(r.push(1u32), None)
+    core.check.eq(r.push(2u32), None)
+    core.check.eq(r.push(3u32), None)
+    core.check.eq(r.len(), 3usize)
+    core.check.eq(r.sum(), 6u64)
+end bench.Ring.test_fill
+
+test bench.Ring.test_evict
+    let mut r = bench.Ring.new(2usize)
+    core.check.eq(r.push(10u32), None)
+    core.check.eq(r.push(20u32), None)
+    core.check.eq(r.push(30u32), Some(10u32))
+    core.check.eq(r.push(40u32), Some(20u32))
+    core.check.eq(r.len(), 2usize)
+    core.check.eq(r.sum(), 70u64)
+end bench.Ring.test_evict
+
+test bench.Ring.test_edges
+    let mut z = bench.Ring.new(0usize)
+    core.check.eq(z.push(5u32), Some(5u32))
+    core.check.eq(z.len(), 0usize)
+    core.check.eq(z.sum(), 0u64)
+    let mut one = bench.Ring.new(1usize)
+    core.check.eq(one.push(4_294_967_295u32), None)
+    core.check.eq(one.push(7u32), Some(4_294_967_295u32))
+    core.check.eq(one.sum(), 7u64)
+    let mut big = bench.Ring.new(2usize)
+    core.check.eq(big.push(4_294_967_295u32), None)
+    core.check.eq(big.push(4_294_967_295u32), None)
+    core.check.eq(big.sum(), 8_589_934_590u64)
+end bench.Ring.test_edges

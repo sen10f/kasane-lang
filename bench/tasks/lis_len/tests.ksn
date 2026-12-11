@@ -1,0 +1,13 @@
+test bench.lis_len.test_basic
+    core.check.eq(bench.lis_len(&[10i32, 9i32, 2i32, 5i32, 3i32, 7i32, 101i32, 18i32]), 4usize)
+    core.check.eq(bench.lis_len(&[0i32, 1i32, 0i32, 3i32, 2i32, 3i32]), 4usize)
+    core.check.eq(bench.lis_len(&[7i32, 7i32, 7i32]), 1usize)
+    core.check.eq(bench.lis_len(&[]), 0usize)
+end bench.lis_len.test_basic
+
+test bench.lis_len.test_edges
+    core.check.eq(bench.lis_len(&[1i32, 2i32, 3i32, 4i32]), 4usize)
+    core.check.eq(bench.lis_len(&[4i32, 3i32, 2i32, 1i32]), 1usize)
+    core.check.eq(bench.lis_len(&[-2i32, -1i32, -3i32, 0i32]), 3usize)
+    core.check.eq(bench.lis_len(&[3i32, 10i32, 2i32, 1i32, 20i32]), 3usize)
+end bench.lis_len.test_edges

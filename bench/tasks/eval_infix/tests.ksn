@@ -1,0 +1,21 @@
+test bench.eval_infix.test_ok
+    core.check.eq(bench.eval_infix("1+2*3"), Ok(7i64))
+    core.check.eq(bench.eval_infix("2*3+4"), Ok(10i64))
+    core.check.eq(bench.eval_infix("10-4-3"), Ok(3i64))
+    core.check.eq(bench.eval_infix(" 2 * 3 * 4 "), Ok(24i64))
+    core.check.eq(bench.eval_infix("7"), Ok(7i64))
+    core.check.eq(bench.eval_infix("1 2 + 3"), Ok(15i64))
+    core.check.eq(bench.eval_infix("5-2*3"), Ok(-1i64))
+    core.check.eq(bench.eval_infix("2*3-4*5+6"), Ok(-8i64))
+end bench.eval_infix.test_ok
+
+test bench.eval_infix.test_err
+    core.check.eq(bench.eval_infix(""), Err(bench.ExprErr.Empty))
+    core.check.eq(bench.eval_infix("   "), Err(bench.ExprErr.Empty))
+    core.check.eq(bench.eval_infix("1+a"), Err(bench.ExprErr.BadChar))
+    core.check.eq(bench.eval_infix("1+*"), Err(bench.ExprErr.Syntax))
+    core.check.eq(bench.eval_infix("+1"), Err(bench.ExprErr.Syntax))
+    core.check.eq(bench.eval_infix("1+"), Err(bench.ExprErr.Syntax))
+    core.check.eq(bench.eval_infix("1**2"), Err(bench.ExprErr.Syntax))
+    core.check.eq(bench.eval_infix("(1)+x"), Err(bench.ExprErr.BadChar))
+end bench.eval_infix.test_err

@@ -1,0 +1,13 @@
+test bench.visible_buildings.test_basic
+    core.check.eq(bench.visible_buildings(&[3u32, 1u32, 4u32, 1u32, 5u32]), 3usize)
+    core.check.eq(bench.visible_buildings(&[5u32, 4u32, 3u32]), 1usize)
+    core.check.eq(bench.visible_buildings(&[1u32, 2u32, 3u32, 4u32]), 4usize)
+    core.check.eq(bench.visible_buildings(&[2u32, 2u32, 2u32]), 1usize)
+end bench.visible_buildings.test_basic
+
+test bench.visible_buildings.test_edges
+    core.check.eq(bench.visible_buildings(&[]), 0usize)
+    core.check.eq(bench.visible_buildings(&[0u32, 0u32]), 0usize)
+    core.check.eq(bench.visible_buildings(&[0u32, 1u32, 0u32, 2u32]), 2usize)
+    core.check.eq(bench.visible_buildings(&[7u32]), 1usize)
+end bench.visible_buildings.test_edges

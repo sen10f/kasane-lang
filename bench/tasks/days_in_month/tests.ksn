@@ -1,0 +1,14 @@
+test bench.days_in_month.test_basic
+    core.check.eq(bench.days_in_month(2023u32, 1u32), Some(31u32))
+    core.check.eq(bench.days_in_month(2023u32, 4u32), Some(30u32))
+    core.check.eq(bench.days_in_month(2023u32, 2u32), Some(28u32))
+    core.check.eq(bench.days_in_month(2024u32, 2u32), Some(29u32))
+    core.check.eq(bench.days_in_month(1900u32, 2u32), Some(28u32))
+end bench.days_in_month.test_basic
+
+test bench.days_in_month.test_edges
+    core.check.eq(bench.days_in_month(2000u32, 2u32), Some(29u32))
+    core.check.eq(bench.days_in_month(2023u32, 12u32), Some(31u32))
+    core.check.eq(bench.days_in_month(2023u32, 0u32), None)
+    core.check.eq(bench.days_in_month(2023u32, 13u32), None)
+end bench.days_in_month.test_edges

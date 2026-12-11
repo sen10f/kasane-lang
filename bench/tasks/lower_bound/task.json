@@ -1,0 +1,10 @@
+{
+  "id": "lower_bound",
+  "title": "二分探索の下限",
+  "order": 89,
+  "spec": "昇順に並んだ i32 のスライス xs で、x 以上の最初の要素の位置を返す。そのような要素が無ければ xs の長さ。重複があれば最初の位置。",
+  "decl": "fn bench.lower_bound(xs: &[i32], x: i32) -> usize",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

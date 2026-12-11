@@ -1,0 +1,12 @@
+test bench.is_symmetric.test_basic
+    core.check.eq(bench.is_symmetric(&[1i32, 2i32, 2i32, 1i32], 2usize), true)
+    core.check.eq(bench.is_symmetric(&[1i32, 2i32, 3i32, 1i32], 2usize), false)
+    core.check.eq(bench.is_symmetric(&[5i32], 1usize), true)
+    core.check.eq(bench.is_symmetric(&[], 0usize), true)
+end bench.is_symmetric.test_basic
+
+test bench.is_symmetric.test_edges
+    core.check.eq(bench.is_symmetric(&[1i32, 2i32, 3i32], 2usize), false)
+    core.check.eq(bench.is_symmetric(&[1i32, 7i32, 9i32, 7i32, 2i32, 4i32, 9i32, 4i32, 3i32], 3usize), true)
+    core.check.eq(bench.is_symmetric(&[1i32, 7i32, 9i32, 7i32, 2i32, 4i32, 8i32, 4i32, 3i32], 3usize), false)
+end bench.is_symmetric.test_edges

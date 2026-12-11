@@ -1,0 +1,10 @@
+{
+  "id": "parse_range_len",
+  "title": "範囲 \"a-b\" の長さ",
+  "order": 107,
+  "spec": "\"a-b\" の形 (a と b は 1 桁以上の 10 進数の u32。`-` は最初の 1 つで分ける) の閉区間 [a, b] に含まれる整数の個数 (b - a + 1) を返す。エラー: `-` が無ければ NoDash、a か b が 10 進数でない (空、数字以外、u32 に収まらない、2 個目の `-` を含む) なら BadNumber、a が b より大きければ Reversed。この順に調べる。エラーの enum RangeErr (NoDash, BadNumber, Reversed の順) は Debug と PartialEq を持たせて定義する。個数が u32 に収まらない入力は来ない。",
+  "decl": "enum bench.RangeErr derive [Debug, PartialEq]: variants NoDash, BadNumber, Reversed\nfn bench.parse_range_len(text: &str) -> Result<u32, bench.RangeErr>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

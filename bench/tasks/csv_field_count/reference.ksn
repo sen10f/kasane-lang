@@ -1,0 +1,16 @@
+fn bench.csv_field_count(line: &str) -> Option<usize> uses [] panics may
+    let mut fields = 1usize
+    let mut quoted = false
+    for c in line.as_bytes().iter() {
+        if *c == b'"' {
+            quoted = !quoted
+        } else if *c == b',' && !quoted {
+            fields = fields + 1usize
+        }
+    }
+    if quoted {
+        None
+    } else {
+        Some(fields)
+    }
+end bench.csv_field_count

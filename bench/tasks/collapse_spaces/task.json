@@ -1,0 +1,10 @@
+{
+  "id": "collapse_spaces",
+  "title": "空白の整理",
+  "order": 102,
+  "spec": "文字列の ASCII のスペース (0x20) について、先頭と末尾のスペースを取り除き、途中の連続するスペースを 1 個にまとめた文字列を返す。スペース以外 (タブ・改行を含む) はそのまま。",
+  "decl": "fn bench.collapse_spaces(text: &str) -> std.string.String",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

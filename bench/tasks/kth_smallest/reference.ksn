@@ -1,0 +1,20 @@
+fn bench.kth_smallest(xs: &[i32], k: usize) -> Option<i32> uses [] panics may
+    if k == 0usize || k > xs.len() {
+        return None
+    }
+    for x in xs.iter() {
+        let mut less = 0usize
+        let mut equal = 0usize
+        for y in xs.iter() {
+            if *y < *x {
+                less = less + 1usize
+            } else if *y == *x {
+                equal = equal + 1usize
+            }
+        }
+        if less < k && k <= less + equal {
+            return Some(*x)
+        }
+    }
+    None
+end bench.kth_smallest

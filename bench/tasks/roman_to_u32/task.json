@@ -1,0 +1,10 @@
+{
+  "id": "roman_to_u32",
+  "title": "ローマ数字の値",
+  "order": 44,
+  "spec": "ローマ数字 (大文字の I V X L C D M。値は 1 5 10 50 100 500 1000) の文字列を数に直す。ある文字の右に、それより値の大きい文字が来るときは、その文字の値を引く (IV は 4、XC は 90)。それ以外は足す。表記が標準的かどうかは見ない (\"IIII\" は 4)。空文字列と、上の 7 文字以外を含む場合は None。",
+  "decl": "fn bench.roman_to_u32(s: &str) -> Option<u32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

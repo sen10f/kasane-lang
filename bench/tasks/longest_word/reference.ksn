@@ -1,0 +1,16 @@
+fn bench.longest_word(text: &str) -> usize uses [] panics may
+    let bytes = text.as_bytes()
+    let mut best = 0usize
+    let mut cur = 0usize
+    for c in bytes.iter() {
+        if *c == b' ' || *c == b'\n' || *c == b'\t' {
+            cur = 0usize
+        } else {
+            cur = cur + 1usize
+            if cur > best {
+                best = cur
+            }
+        }
+    }
+    best
+end bench.longest_word

@@ -1,0 +1,16 @@
+fn bench.rotated_min(xs: &[i32]) -> Option<i32> uses [] panics may
+    if xs.len() == 0usize {
+        return None
+    }
+    let mut lo = 0usize
+    let mut hi = xs.len() - 1usize
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2usize
+        if xs[mid] > xs[hi] {
+            lo = mid + 1usize
+        } else {
+            hi = mid
+        }
+    }
+    Some(xs[lo])
+end bench.rotated_min

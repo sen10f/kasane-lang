@@ -1,0 +1,10 @@
+{
+  "id": "classify_token",
+  "title": "トークンの種類の判定",
+  "order": 113,
+  "spec": "文字列を 1 つのトークンとして、種類を返す。空文字列は Empty。ASCII の数字だけなら Number。先頭が ASCII の英字か `_` で、残りが ASCII の英数字か `_` なら Ident。長さ 1 で ASCII の英数字でも空白でもない印字可能な文字 (0x21〜0x7E) なら Symbol。それ以外はすべて Other。種類の enum TokenKind (Empty, Number, Ident, Symbol, Other の順) は Debug と PartialEq を持たせて定義する。",
+  "decl": "enum bench.TokenKind derive [Debug, PartialEq]: variants Empty, Number, Ident, Symbol, Other\nfn bench.classify_token(s: &str) -> bench.TokenKind",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

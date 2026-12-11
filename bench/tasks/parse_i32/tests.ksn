@@ -1,0 +1,20 @@
+test bench.parse_i32.test_ok
+    core.check.eq(bench.parse_i32("123"), Ok(123i32))
+    core.check.eq(bench.parse_i32("-45"), Ok(-45i32))
+    core.check.eq(bench.parse_i32("+7"), Ok(7i32))
+    core.check.eq(bench.parse_i32("0"), Ok(0i32))
+    core.check.eq(bench.parse_i32("2147483647"), Ok(2_147_483_647i32))
+    core.check.eq(bench.parse_i32("-2147483648"), Ok(-2_147_483_648i32))
+end bench.parse_i32.test_ok
+
+test bench.parse_i32.test_err
+    core.check.eq(bench.parse_i32(""), Err(bench.ParseErr.Empty))
+    core.check.eq(bench.parse_i32("-"), Err(bench.ParseErr.Empty))
+    core.check.eq(bench.parse_i32("+"), Err(bench.ParseErr.Empty))
+    core.check.eq(bench.parse_i32("12x"), Err(bench.ParseErr.InvalidDigit))
+    core.check.eq(bench.parse_i32("--1"), Err(bench.ParseErr.InvalidDigit))
+    core.check.eq(bench.parse_i32("1 2"), Err(bench.ParseErr.InvalidDigit))
+    core.check.eq(bench.parse_i32("2147483648"), Err(bench.ParseErr.Overflow))
+    core.check.eq(bench.parse_i32("-2147483649"), Err(bench.ParseErr.Overflow))
+    core.check.eq(bench.parse_i32("99999999999999999999999"), Err(bench.ParseErr.Overflow))
+end bench.parse_i32.test_err

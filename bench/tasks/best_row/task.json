@@ -1,0 +1,10 @@
+{
+  "id": "best_row",
+  "title": "和が最大の行",
+  "order": 74,
+  "spec": "幅 w の行列を行ごとに並べた i32 のスライスで、行の和が最大の行の番号 (0 始まり、同点なら最初) を返す。w が 0、スライスが空、長さが w で割り切れないときは None。和は i32 に収まる。",
+  "decl": "fn bench.best_row(m: &[i32], w: usize) -> Option<usize>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

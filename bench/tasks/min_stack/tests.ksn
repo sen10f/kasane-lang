@@ -1,0 +1,32 @@
+test bench.MinStack.test_basic
+    let mut s = bench.MinStack.new()
+    core.check.eq(s.min(), None)
+    core.check.eq(s.push(5i32), true)
+    core.check.eq(s.push(3i32), true)
+    core.check.eq(s.push(7i32), true)
+    core.check.eq(s.min(), Some(3i32))
+    core.check.eq(s.len(), 3usize)
+end bench.MinStack.test_basic
+
+test bench.MinStack.test_pop
+    let mut s = bench.MinStack.new()
+    core.check.eq(s.push(2i32), true)
+    core.check.eq(s.push(1i32), true)
+    core.check.eq(s.push(4i32), true)
+    core.check.eq(s.pop(), Some(4i32))
+    core.check.eq(s.min(), Some(1i32))
+    core.check.eq(s.pop(), Some(1i32))
+    core.check.eq(s.min(), Some(2i32))
+    core.check.eq(s.pop(), Some(2i32))
+    core.check.eq(s.pop(), None)
+    core.check.eq(s.min(), None)
+    core.check.eq(s.len(), 0usize)
+end bench.MinStack.test_pop
+
+test bench.MinStack.test_dups
+    let mut s = bench.MinStack.new()
+    core.check.eq(s.push(-1i32), true)
+    core.check.eq(s.push(-1i32), true)
+    core.check.eq(s.pop(), Some(-1i32))
+    core.check.eq(s.min(), Some(-1i32))
+end bench.MinStack.test_dups

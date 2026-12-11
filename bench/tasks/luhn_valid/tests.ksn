@@ -1,0 +1,16 @@
+test bench.luhn_valid.test_valid
+    core.check.eq(bench.luhn_valid("4539 3195 0343 6467"), true)
+    core.check.eq(bench.luhn_valid("8273 1232 7352 0569"), false)
+    core.check.eq(bench.luhn_valid("059"), true)
+    core.check.eq(bench.luhn_valid("0 0"), true)
+    core.check.eq(bench.luhn_valid("79927398713"), true)
+end bench.luhn_valid.test_valid
+
+test bench.luhn_valid.test_invalid
+    core.check.eq(bench.luhn_valid(""), false)
+    core.check.eq(bench.luhn_valid("0"), false)
+    core.check.eq(bench.luhn_valid(" 0 "), false)
+    core.check.eq(bench.luhn_valid("79927398710"), false)
+    core.check.eq(bench.luhn_valid("1234-5678"), false)
+    core.check.eq(bench.luhn_valid("0a"), false)
+end bench.luhn_valid.test_invalid

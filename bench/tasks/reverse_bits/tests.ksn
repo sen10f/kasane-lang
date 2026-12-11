@@ -1,0 +1,12 @@
+test bench.reverse_bits.test_basic
+    core.check.eq(bench.reverse_bits(1u32), 2147483648u32)
+    core.check.eq(bench.reverse_bits(2147483648u32), 1u32)
+    core.check.eq(bench.reverse_bits(0u32), 0u32)
+    core.check.eq(bench.reverse_bits(4294967295u32), 4294967295u32)
+end bench.reverse_bits.test_basic
+
+test bench.reverse_bits.test_edges
+    core.check.eq(bench.reverse_bits(6u32), 1610612736u32)
+    core.check.eq(bench.reverse_bits(43261596u32), 964176192u32)
+    core.check.eq(bench.reverse_bits(255u32), 4278190080u32)
+end bench.reverse_bits.test_edges

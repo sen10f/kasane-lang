@@ -1,0 +1,10 @@
+{
+  "id": "life_next",
+  "title": "ライフゲームの次の世代 (1 マス)",
+  "order": 78,
+  "spec": "幅 w の格子を行ごとに並べた u8 のスライス (1 が生、0 が死。それ以外は来ない。長さは w の倍数で、(x, y) は格子の中) で、マス (x, y) の次の世代の状態を返す。周囲 8 マス (格子の外は死) の生きている数が、生のマスなら 2 か 3 のとき生、死のマスなら 3 のとき生、それ以外は死。",
+  "decl": "fn bench.life_next(grid: &[u8], w: usize, x: usize, y: usize) -> bool",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

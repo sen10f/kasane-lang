@@ -1,0 +1,14 @@
+test bench.count_islands.test_basic
+    core.check.eq(bench.count_islands(&[1u8, 1u8, 0u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 1u8], 4usize), 3usize)
+    core.check.eq(bench.count_islands(&[1u8, 0u8, 1u8, 0u8, 1u8, 0u8, 1u8, 0u8, 1u8], 3usize), 5usize)
+    core.check.eq(bench.count_islands(&[1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8], 3usize), 1usize)
+    core.check.eq(bench.count_islands(&[0u8, 0u8, 0u8, 0u8], 2usize), 0usize)
+    core.check.eq(bench.count_islands(&[], 3usize), 0usize)
+end bench.count_islands.test_basic
+
+test bench.count_islands.test_edges
+    core.check.eq(bench.count_islands(&[1u8, 1u8, 1u8], 0usize), 0usize)
+    core.check.eq(bench.count_islands(&[1u8, 1u8, 1u8], 2usize), 0usize)
+    core.check.eq(bench.count_islands(&[1u8, 0u8, 0u8, 1u8], 2usize), 2usize)
+    core.check.eq(bench.count_islands(&[1u8, 1u8, 0u8, 1u8, 0u8, 1u8, 1u8, 0u8, 1u8, 1u8], 2usize), 2usize)
+end bench.count_islands.test_edges

@@ -1,0 +1,15 @@
+test bench.reachable.test_basic
+    core.check.eq(bench.reachable(4usize, &[0u32, 1u32, 1u32, 2u32, 2u32, 3u32], 0u32, 3u32), true)
+    core.check.eq(bench.reachable(4usize, &[0u32, 1u32, 1u32, 2u32, 2u32, 3u32], 3u32, 0u32), false)
+    core.check.eq(bench.reachable(3usize, &[], 1u32, 1u32), true)
+    core.check.eq(bench.reachable(3usize, &[], 0u32, 2u32), false)
+    core.check.eq(bench.reachable(3usize, &[0u32, 1u32, 1u32, 0u32], 0u32, 0u32), true)
+end bench.reachable.test_basic
+
+test bench.reachable.test_edges
+    core.check.eq(bench.reachable(5usize, &[0u32, 1u32, 2u32, 3u32, 3u32, 4u32], 0u32, 4u32), false)
+    core.check.eq(bench.reachable(5usize, &[0u32, 1u32, 1u32, 0u32, 1u32, 2u32, 3u32, 4u32], 2u32, 0u32), false)
+    core.check.eq(bench.reachable(3usize, &[0u32, 1u32], 0u32, 3u32), false)
+    core.check.eq(bench.reachable(3usize, &[0u32, 1u32], 5u32, 1u32), false)
+    core.check.eq(bench.reachable(6usize, &[0u32, 1u32, 1u32, 2u32, 2u32, 0u32, 2u32, 3u32, 3u32, 4u32], 0u32, 4u32), true)
+end bench.reachable.test_edges

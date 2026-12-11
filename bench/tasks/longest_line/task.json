@@ -1,0 +1,10 @@
+{
+  "id": "longest_line",
+  "title": "最も長い行の長さ",
+  "order": 106,
+  "spec": "文字列を改行 (`\\n`) で行に分けたときの、最も長い行の長さ (バイト数、改行は含まない) を返す。空文字列は 0。",
+  "decl": "fn bench.longest_line(text: &str) -> usize",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

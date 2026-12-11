@@ -1,0 +1,16 @@
+test bench.check_password.test_basic
+    core.check.eq(bench.check_password("Abcdefg1"), Ok(()))
+    core.check.eq(bench.check_password("Passw0rdLong"), Ok(()))
+    core.check.eq(bench.check_password("Ab1"), Err(bench.PwErr.TooShort))
+    core.check.eq(bench.check_password("abcdefgh"), Err(bench.PwErr.NoDigit))
+    core.check.eq(bench.check_password("ABCDEFG"), Err(bench.PwErr.TooShort))
+    core.check.eq(bench.check_password("abcdefg1"), Err(bench.PwErr.NoUpper))
+end bench.check_password.test_basic
+
+test bench.check_password.test_edges
+    core.check.eq(bench.check_password("ABCDEFGH"), Err(bench.PwErr.NoDigit))
+    core.check.eq(bench.check_password(""), Err(bench.PwErr.TooShort))
+    core.check.eq(bench.check_password("1234567"), Err(bench.PwErr.TooShort))
+    core.check.eq(bench.check_password("12345678"), Err(bench.PwErr.NoUpper))
+    core.check.eq(bench.check_password("éééé1234"), Err(bench.PwErr.NoUpper))
+end bench.check_password.test_edges

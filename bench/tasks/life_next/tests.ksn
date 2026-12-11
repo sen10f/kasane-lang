@@ -1,0 +1,14 @@
+test bench.life_next.test_basic
+    core.check.eq(bench.life_next(&[0u8, 1u8, 0u8, 0u8, 1u8, 0u8, 0u8, 1u8, 0u8], 3usize, 1usize, 1usize), true)
+    core.check.eq(bench.life_next(&[0u8, 1u8, 0u8, 0u8, 1u8, 0u8, 0u8, 1u8, 0u8], 3usize, 0usize, 1usize), true)
+    core.check.eq(bench.life_next(&[0u8, 1u8, 0u8, 0u8, 1u8, 0u8, 0u8, 1u8, 0u8], 3usize, 1usize, 0usize), false)
+    core.check.eq(bench.life_next(&[0u8, 1u8, 0u8, 0u8, 1u8, 0u8, 0u8, 1u8, 0u8], 3usize, 0usize, 0usize), false)
+    core.check.eq(bench.life_next(&[1u8, 1u8, 1u8, 1u8], 2usize, 0usize, 0usize), true)
+end bench.life_next.test_basic
+
+test bench.life_next.test_edges
+    core.check.eq(bench.life_next(&[1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8], 3usize, 1usize, 1usize), false)
+    core.check.eq(bench.life_next(&[1u8, 0u8, 0u8, 0u8], 2usize, 0usize, 0usize), false)
+    core.check.eq(bench.life_next(&[1u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8], 3usize, 1usize, 1usize), false)
+    core.check.eq(bench.life_next(&[1u8, 1u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8], 3usize, 1usize, 1usize), true)
+end bench.life_next.test_edges

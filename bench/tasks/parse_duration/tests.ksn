@@ -1,0 +1,20 @@
+test bench.parse_duration.test_ok
+    core.check.eq(bench.parse_duration("1h30m15s"), Some(5415u32))
+    core.check.eq(bench.parse_duration("90s"), Some(90u32))
+    core.check.eq(bench.parse_duration("2h"), Some(7200u32))
+    core.check.eq(bench.parse_duration("5m"), Some(300u32))
+    core.check.eq(bench.parse_duration("1h5s"), Some(3605u32))
+    core.check.eq(bench.parse_duration("0s"), Some(0u32))
+end bench.parse_duration.test_ok
+
+test bench.parse_duration.test_none
+    core.check.eq(bench.parse_duration(""), None)
+    core.check.eq(bench.parse_duration("90"), None)
+    core.check.eq(bench.parse_duration("h"), None)
+    core.check.eq(bench.parse_duration("30m1h"), None)
+    core.check.eq(bench.parse_duration("1h1h"), None)
+    core.check.eq(bench.parse_duration("1h 5m"), None)
+    core.check.eq(bench.parse_duration("1d"), None)
+    core.check.eq(bench.parse_duration("1h30"), None)
+    core.check.eq(bench.parse_duration("4294967295h"), None)
+end bench.parse_duration.test_none
