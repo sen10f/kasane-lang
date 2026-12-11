@@ -1,0 +1,72 @@
+enum bench.RpnErr derive [Debug, PartialEq] pub
+    Underflow
+    BadToken
+    DivByZero
+    BadResult
+end bench.RpnErr
+
+fn bench.rpn_number(tok: &str) -> Option<i32> uses [] panics may
+    let bytes = tok.as_bytes()
+    if bytes.len() == 0usize {
+        return None
+    }
+    let mut acc = 0i32
+    for c in bytes.iter() {
+        if *c < b'0' || *c > b'9' {
+            return None
+        }
+        acc = acc * 10i32 + i32.from_u8(*c - b'0')
+    }
+    Some(acc)
+end bench.rpn_number
+
+fn bench.eval_rpn(expr: &str) -> Result<i32, bench.RpnErr> uses [alloc] panics may
+    let mut stack = std.vec.Vec.new()
+    for tok in expr.split(" ") {
+        if tok.len() == 0usize {
+            continue
+        }
+        match bench.rpn_number(tok) {
+            Some(n) => match stack.push(n) {
+                Ok(_) => ()
+                Err(_) => core.panic.panic("oom")
+            }
+            None => {
+                if tok != "+" && tok != "-" && tok != "*" && tok != "/" {
+                    return Err(bench.RpnErr.BadToken)
+                }
+                let b = match stack.pop() {
+                    Some(v) => v
+                    None => return Err(bench.RpnErr.Underflow)
+                }
+                let a = match stack.pop() {
+                    Some(v) => v
+                    None => return Err(bench.RpnErr.Underflow)
+                }
+                let r = if tok == "+" {
+                    a + b
+                } else if tok == "-" {
+                    a - b
+                } else if tok == "*" {
+                    a * b
+                } else {
+                    if b == 0i32 {
+                        return Err(bench.RpnErr.DivByZero)
+                    }
+                    a / b
+                }
+                match stack.push(r) {
+                    Ok(_) => ()
+                    Err(_) => core.panic.panic("oom")
+                }
+            }
+        }
+    }
+    if stack.len() != 1usize {
+        return Err(bench.RpnErr.BadResult)
+    }
+    match stack.pop() {
+        Some(v) => Ok(v)
+        None => Err(bench.RpnErr.BadResult)
+    }
+end bench.eval_rpn

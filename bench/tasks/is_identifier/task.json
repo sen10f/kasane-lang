@@ -1,0 +1,10 @@
+{
+  "id": "is_identifier",
+  "title": "識別子の判定",
+  "order": 37,
+  "spec": "文字列が識別子として正しいかを返す。先頭は ASCII の英字か `_`、2 文字目以降は ASCII の英数字か `_`。空文字列は正しくない。",
+  "decl": "fn bench.is_identifier(s: &str) -> bool",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

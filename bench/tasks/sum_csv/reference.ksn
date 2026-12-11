@@ -1,0 +1,45 @@
+enum bench.CsvErr derive [Debug, PartialEq] pub
+    EmptyField
+    BadNumber
+    Overflow
+end bench.CsvErr
+
+fn bench.parse_field(field: &str) -> Result<u32, bench.CsvErr> uses [] panics may
+    let bytes = field.as_bytes()
+    if bytes.len() == 0usize {
+        return Err(bench.CsvErr.EmptyField)
+    }
+    let mut acc = 0u32
+    for c in bytes.iter() {
+        if *c < b'0' || *c > b'9' {
+            return Err(bench.CsvErr.BadNumber)
+        }
+        match acc.checked_mul(10u32) {
+            Some(m) => match m.checked_add(u32.from_u8(*c - b'0')) {
+                Some(v) => {
+                    acc = v
+                }
+                None => return Err(bench.CsvErr.Overflow)
+            }
+            None => return Err(bench.CsvErr.Overflow)
+        }
+    }
+    Ok(acc)
+end bench.parse_field
+
+fn bench.sum_csv(line: &str) -> Result<u32, bench.CsvErr> uses [] panics may
+    if line.len() == 0usize {
+        return Ok(0u32)
+    }
+    let mut total = 0u32
+    for field in line.split(",") {
+        let v = bench.parse_field(field)?
+        match total.checked_add(v) {
+            Some(t) => {
+                total = t
+            }
+            None => return Err(bench.CsvErr.Overflow)
+        }
+    }
+    Ok(total)
+end bench.sum_csv

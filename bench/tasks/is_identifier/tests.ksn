@@ -1,0 +1,14 @@
+test bench.is_identifier.test_valid
+    core.check.eq(bench.is_identifier("foo"), true)
+    core.check.eq(bench.is_identifier("_x1"), true)
+    core.check.eq(bench.is_identifier("A"), true)
+    core.check.eq(bench.is_identifier("snake_case_9"), true)
+end bench.is_identifier.test_valid
+
+test bench.is_identifier.test_invalid
+    core.check.eq(bench.is_identifier(""), false)
+    core.check.eq(bench.is_identifier("9lives"), false)
+    core.check.eq(bench.is_identifier("a-b"), false)
+    core.check.eq(bench.is_identifier("a b"), false)
+    core.check.eq(bench.is_identifier("é"), false)
+end bench.is_identifier.test_invalid

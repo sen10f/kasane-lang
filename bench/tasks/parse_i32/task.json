@@ -1,0 +1,10 @@
+{
+  "id": "parse_i32",
+  "title": "符号つき整数の解析 (エラーの種類つき)",
+  "order": 38,
+  "spec": "文字列を 10 進数の i32 として解析する。先頭に `+` か `-` を 1 つ付けてよい。エラーは 3 種類で、数字が 1 つも無い (空文字列、符号だけ) なら Empty、数字以外の文字を含むなら InvalidDigit、i32 の範囲に収まらないなら Overflow。-2147483648 は正しい値。エラーの enum ParseErr (Empty, InvalidDigit, Overflow の順) は Debug と PartialEq を持たせて定義する。",
+  "decl": "enum bench.ParseErr derive [Debug, PartialEq]: variants Empty, InvalidDigit, Overflow\nfn bench.parse_i32(text: &str) -> Result<i32, bench.ParseErr>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

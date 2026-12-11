@@ -1,0 +1,10 @@
+{
+  "id": "sum_csv",
+  "title": "カンマ区切りの合計 (エラーつき)",
+  "order": 39,
+  "spec": "カンマ区切りの 10 進数 (u32) の並びを足した合計を返す。空文字列の合計は 0。欄が空 (\"1,,2\" や末尾のカンマ) なら EmptyField、欄に数字以外が含まれるなら BadNumber、1 つの欄が u32 に収まらない、または合計が u32 に収まらないなら Overflow を返す (先に見つかったエラーを返す)。エラーの enum CsvErr (EmptyField, BadNumber, Overflow の順) は Debug と PartialEq を持たせて定義する。",
+  "decl": "enum bench.CsvErr derive [Debug, PartialEq]: variants EmptyField, BadNumber, Overflow\nfn bench.sum_csv(line: &str) -> Result<u32, bench.CsvErr>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

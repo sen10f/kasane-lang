@@ -1,0 +1,10 @@
+{
+  "id": "eval_rpn",
+  "title": "逆ポーランド記法の計算",
+  "order": 40,
+  "spec": "空白 1 個以上で区切られた逆ポーランド記法の式を i32 で計算する。トークンは 10 進数の整数 (符号なし) と演算子 `+` `-` `*` `/` (`/` は 0 に向かって切り捨てる)。演算子は取り出した 2 つの値 (a が下、b が上) に a op b を適用する。エラー: 値が足りない演算子なら Underflow、整数でも演算子でもないトークンなら BadToken、除数 0 なら DivByZero、最後に値がちょうど 1 つ残らない (空の式も含む) なら BadResult。この順に最初に見つかったものを返す。算術のあふれは起きない入力だけが来る。エラーの enum RpnErr (Underflow, BadToken, DivByZero, BadResult の順) は Debug と PartialEq を持たせて定義する。",
+  "decl": "enum bench.RpnErr derive [Debug, PartialEq]: variants Underflow, BadToken, DivByZero, BadResult\nfn bench.eval_rpn(expr: &str) -> Result<i32, bench.RpnErr>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}
