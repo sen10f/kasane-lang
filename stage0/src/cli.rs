@@ -6368,6 +6368,7 @@ fn cert_ctx(l: &Loaded, target: &str, entry: &str, confine: Option<String>, g: &
         dep_sources: g.dep_sources,
         const_unchecked: g.const_unchecked,
         lock: g.lock.clone(),
+        frames: None,
     }
 }
 
@@ -6910,12 +6911,25 @@ fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: boo
     // 信頼のビルド: KIR の文面を印字して読み戻し、検算器が確かめた文面と kir_llvm が翻訳するものを同じにする (SOUND-9)。
     // 検算器が拒む形は証明書も下ろしも出さず止める (fail-closed、E9067)。
     let mut embed = None;
+    let mut want = None;
     let m = match cert {
         Some(j) => {
             j.ctx.sysroot = crate::lld::sysroot_id(tg.ir);
             let text = crate::kir::print_module(&m);
             let m2 = crate::kir::parse_module(&text).map_err(|e| BuildFail::Tool(format!("E9067: the KIR text does not read back (compiler bug, please report): {}", e)))?;
-            let c = crate::cert::make(&m2, &text, &j.ctx).map_err(|w| BuildFail::Tool(format!("E9067: the verifier rejected the final KIR, so no certificate is issued (compiler bug, please report): {}", w.join("; "))))?;
+            let rej = |w: Vec<String>| BuildFail::Tool(format!("E9067: the verifier rejected the final KIR, so no certificate is issued (compiler bug, please report): {}", w.join("; ")));
+            let mut c = crate::cert::make(&m2, &text, &j.ctx).map_err(rej)?;
+            // G12 の (s): 証明書の hash はバイナリに埋めるので、枠の表は証明書より前に要る。埋め込みの定数は枠を変えないので、
+            // 1 度目 (表なしの証明書) で枠を集め、表を載せた証明書を作り直し、最終のビルドで集め直して同じであることを確かめる (違えば止める)。
+            if frames_target(tg.ir) {
+                let ll0 = crate::kir_llvm::emit_program(&m2, entry, tg.ir, untrusted_reason(release, tg.ir).is_none()).map_err(BuildFail::Tool)? + &crate::provenance::embed_ir(&c, crate::kir_llvm::is_windows(tg.ir), crate::kir_llvm::is_macos(tg.ir));
+                let tab = capture_frames_of(&ll0, exe, release, tg, nat);
+                if !tab.is_empty() {
+                    j.ctx.frames = Some(tab);
+                    c = crate::cert::make(&m2, &text, &j.ctx).map_err(rej)?;
+                }
+            }
+            want = j.ctx.frames.clone();
             embed = Some(crate::provenance::embed_ir(&c, crate::kir_llvm::is_windows(tg.ir), crate::kir_llvm::is_macos(tg.ir)));
             j.out = Some(c);
             m2
@@ -6932,7 +6946,50 @@ fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: boo
     if let Some(t) = confine {
         crate::kir_llvm::embed_confine(&mut ll, t);
     }
-    clang_ll(&ll, exe, if release { "-O3" } else { "-O1" }, tg.clang, nat).map_err(|e| BuildFail::Tool(e))
+    // 最終のビルドで枠を集め直し、証明書に載せた表と同じであることを確かめる (違う表の上の S(r) を証明書が主張しないように)。
+    if want.is_some() {
+        capture_frames_start();
+    }
+    clang_ll(&ll, exe, if release { "-O3" } else { "-O1" }, tg.clang, nat).map_err(|e| BuildFail::Tool(e))?;
+    if let Some(w) = want {
+        if capture_frames_end() != w {
+            return Err(BuildFail::Tool("E9067: the stack frame table changed between the two code generation passes, so the certificate would not match the binary (compiler bug, please report)".into()));
+        }
+    }
+    Ok(())
+}
+
+/// G12 の (s) の枠の表が出せる対象: Linux x86_64 のネイティブ (ホスト向けか三つ組が x86_64-linux)。ほかは表なし (証明書は「未」のまま)。
+fn frames_target(t: Option<crate::kir_llvm::Target>) -> bool {
+    cfg!(feature = "embedded-llvm") && t.or_else(crate::kir_llvm::host_target).is_some_and(|t| t.triple.starts_with("x86_64") && t.triple.contains("linux"))
+}
+
+#[cfg(feature = "embedded-llvm")]
+fn capture_frames_start() {
+    crate::embed_llvm::capture_frames();
+}
+#[cfg(not(feature = "embedded-llvm"))]
+fn capture_frames_start() {}
+#[cfg(feature = "embedded-llvm")]
+fn capture_frames_end() -> Vec<(String, u64)> {
+    // S(r) が引くのは Kasane の関数 (`k.<鍵>`) と入口の補助だけ。C のランタイムの枠 (埋め込む表で変わる `ksn_rt_confine` など) は表に入れない。
+    let mut v = crate::embed_llvm::take_frames();
+    v.retain(|(n, _)| n.starts_with("k.") || n.starts_with("ksn.rt.entry"));
+    v
+}
+#[cfg(not(feature = "embedded-llvm"))]
+fn capture_frames_end() -> Vec<(String, u64)> {
+    vec![]
+}
+
+/// 捨てる出力にコンパイルして、関数ごとの枠の表を集める。組み込みでない経路 (clang の外部呼び出し) や失敗では空 (表なし)。
+fn capture_frames_of(ll: &str, exe: &Path, release: bool, tg: Tgt, nat: &[String]) -> Vec<(String, u64)> {
+    capture_frames_start();
+    let tmp = exe.with_extension("frames.tmp");
+    let ok = clang_ll(ll, &tmp, if release { "-O3" } else { "-O1" }, tg.clang, nat).is_ok();
+    let _ = fs::remove_file(&tmp);
+    let t = capture_frames_end();
+    if ok { t } else { vec![] }
 }
 
 /// `lo.unsupported` の `(関数FQN, 理由)` を、プログラムの定義からファイル・行を付けて

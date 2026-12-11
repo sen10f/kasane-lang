@@ -131,6 +131,22 @@ unsafe fn ir_to_object_in(ctx: LLVMContextRef, ll: &str, opt: &str, triple: &str
 }
 
 static FRAMES: std::sync::Mutex<Vec<(String, u64)>> = std::sync::Mutex::new(Vec::new());
+static CAPTURE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 信頼のビルドの証明書 (G12 の (s)) 用: 以降の目的ファイル生成で関数ごとの枠を集めはじめる (前に集めた分は捨てる)。`take_frames` で取り出して止める。
+pub fn capture_frames() {
+    FRAMES.lock().unwrap().clear();
+    CAPTURE.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// `capture_frames` から今までに集めた枠 (整列・重複なし) を返して集めるのを止める。
+pub fn take_frames() -> Vec<(String, u64)> {
+    CAPTURE.store(false, std::sync::atomic::Ordering::SeqCst);
+    let mut v = std::mem::take(&mut *FRAMES.lock().unwrap());
+    v.sort();
+    v.dedup();
+    v
+}
 
 /// G12 の (s) の計測: 診断 `stack frame size (N) exceeds limit (0) in function 'f'` から関数ごとの枠の大きさを集める。
 extern "C" fn frame_diag(d: llvm_sys::prelude::LLVMDiagnosticInfoRef, _: *mut std::os::raw::c_void) {
@@ -191,8 +207,10 @@ unsafe fn emit_module(module: LLVMModuleRef, opt: &str, triple: &str, obj: &std:
                 return Err(format!("LLVM の最適化が失敗した: {}", s));
             }
             // 隠しの計測 `KSN_FRAME_SIZES_OUT=<ファイル>`: 関数ごとの枠の大きさ (`名前\t バイト`) を追記する (kir_term の STACK が読む)。
+            let capture = CAPTURE.load(std::sync::atomic::Ordering::SeqCst);
             let frames_out = std::env::var_os("KSN_FRAME_SIZES_OUT");
-            if frames_out.is_some() {
+            let n0 = FRAMES.lock().unwrap().len();
+            if frames_out.is_some() || capture {
                 let ctx = LLVMGetModuleContext(module);
                 let a = LLVMCreateStringAttribute(ctx, c"warn-stack-size".as_ptr(), 15, c"0".as_ptr(), 1);
                 let mut f = LLVMGetFirstFunction(module);
@@ -212,8 +230,14 @@ unsafe fn emit_module(module: LLVMModuleRef, opt: &str, triple: &str, obj: &std:
             if let Some(p) = frames_out {
                 use std::io::Write;
                 let mut fh = std::fs::OpenOptions::new().create(true).append(true).open(p).map_err(|e| e.to_string())?;
-                for (n, b) in FRAMES.lock().unwrap().drain(..) {
+                let mut all = FRAMES.lock().unwrap();
+                // 集めている最中 (`capture_frames`) は消さずに、この目的ファイルの分だけ書く。
+                let from = if capture { n0.min(all.len()) } else { 0 };
+                for (n, b) in &all[from..] {
                     writeln!(fh, "{}\t{}", n, b).map_err(|e| e.to_string())?;
+                }
+                if !capture {
+                    all.clear();
                 }
             }
             Ok(())
