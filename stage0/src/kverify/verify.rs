@@ -820,7 +820,9 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         // 名前の接頭辞ではなく、表の鍵の完全一致と `origin = rt` の組で決める (F3d)。
                         let gen = m.is_gen(g);
                         // 公理の表の行の panic の前提の印 (スレッドの表の満杯・deadlock・null の検査) は呼び出し元の panics never を崩さない。
-                        if g.may_panic && !f_may && !gen && !premise_panic(g) {
+                        // static の初期化の関数 (`ksn.static.*`) の panic だけは呼び元に伝えない: 初期化式は検査のとき const として評価済みで (E2038・const_eval)、
+                        // `panics may` の const 関数を呼んでも (`x + 1`) 実行では起きない。効果 (uses) の免除は無い。
+                        if g.may_panic && !f_may && !gen && !premise_panic(g) && !callee.starts_with(STATIC_FN) {
                             return Err(format!("panics never の関数が panics may の {} を呼ぶ", callee));
                         }
                         let uses_premise = g.origin == Origin::Rt && crate::kir_axioms::uses_premise(callee);
@@ -1046,9 +1048,7 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
     let dv: Vec<(String, String)> = m.funcs.iter().filter_map(|f| crate::kverify::dom::check(f).err().map(|e| (f.key.clone(), e))).collect();
     out.extend(dv);
     // `panics never` の関数の trap 付きの `+` / `-` は、支配する分岐の条件から溢れないことが読み取れること (証明の段 A-1)。
-    // static の初期化の関数 (`ksn.static.*`) の添字・算術の証明だけは免除する: 初期化式は検査のときに const として評価され (E2038・const_eval)、
-    // 範囲外・溢れは検査で止まるので KIR に証拠が残らない形 (`[1, 2][1]`)。効果・panic の照合は免除しない。残る免除は証明書の前提に載せる (cert.rs)。
-    for f in m.funcs.iter().filter(|f| !f.may_panic && !f.key.starts_with(STATIC_FN)) {
+    for f in m.funcs.iter().filter(|f| !f.may_panic) {
         out.extend(crate::kverify::arith::unproven(m, f).into_iter().map(|e| (f.key.clone(), format!("{} {}", crate::kverify::arith::K12_MARK, e))));
     }
     // 範囲型の値を作る所 (`make` / `setfield` / `store`) は、区間に収まると言えること (どの関数にも。範囲型の欄の読み出しを区間の事実にする裏づけ)。

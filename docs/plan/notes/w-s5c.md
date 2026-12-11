@@ -2,18 +2,17 @@
 
 起点は dev の 86db9346。kasane.lock・CHANGELOG・設計書・規則の表 (spec/rules/*.toml・spec/guarantees.toml) は触っていない。
 
-## 1. STATIC_FN の免除の撤廃 (30)
+## 1. STATIC_FN の免除の撤廃 (30): 一部だけ (効果 uses の免除は撤廃、panic の免除は残る)
 
-- 検算器 `verify.rs` の呼び元・呼び先の 2 か所 (`callee.starts_with(STATIC_FN)`・`f.key.starts_with(STATIC_FN)`) の免除を消した。`cert.rs` の `stage5` は `attributed` だけで決め、前提 `exemption STATIC_FN` の行も消した。`kir_axioms.rs` の試験 `name_exemptions_are_static_fn_only` は `name_exemptions_are_none` に直し、許す前置きの一覧を空にした (CONST_FN は既に撤廃済みなので一覧からも消した)。`kir::STATIC_FN` の定数は鍵の命名として下ろしが使うので残す。
-- 下ろし (`kir_lower.rs` の 1 行): `ksn.static.*` の関数の `may_panic` を false にした。宣言に `panics` の欄が無いため従来は may になり、`panics never` の関数が static を読むと検算器が落ちた (名前の免除で隠れていた)。static の初期化式は const の関数しか呼べない (E2038) ので panic しない。初期化式の効果・panic は検算器が普通に照らす。
-- **残った免除 (正直に)**: 効果・panic の照合の免除は消えたが、`verify.rs` の K12 (添字・算術の証明、`arith::unproven`) だけは `ksn.static.*` を名前で外している。`static t.S: u32 = [1u32, 2u32][1usize]` のような初期化式は検査のとき const として評価済み (E2038・const_eval) で、通常の関数では E4003 で書けない添字が KIR に証拠なしで残るため (免除なしだと engine_compare の `check_ok/const_init_ok.ksn` が「下ろせない」に退避し、床の skip が 0 を超える)。この形を使う static があるモジュールだけ、証明書は前提 `exemption STATIC_FN` (K12 のみ) を載せ G2・G6 を段 3 の列に下げる (`cert.rs` の `static_k12`)。本当に消すには、下ろしが const 評価済みの添字を `index.check` なしの形で出すか、検算器が定数の配列リテラルの添字を示せるようにする (どちらも kir_lower*・arith.rs の別の仕事)。試験 `name_exemptions_are_static_k12_only`・`static_with_const_index_lists_the_k12_exemption`。
-- 試験: `certificate.rs` に `place_static_gets_no_name_exemption` (place static を持つプログラムの証明書に STATIC_FN の前提が無く、G2 が台帳の stage5 の列の強さ)。既存の `vm_lower_static` の 10 本は通る。
-- コーパス (examples・apps・ui・selfhost) で証明書が段 5 の強さを書けるモジュールの数: 場所の static (`ksn.static.*`) を使うパッケージは 0 本 (`examples/threads` の `static ... Mutex` は `kir_lower_sync` の領域で `ksn.static.*` を作らない)。したがって前 → 後は 0 → 0 の差 (動いた数は無し)。免除が効いていたのは place static を使う利用者のプログラムだけで、それは今後 stage5 の列で書ける。
+- 撤廃した: `verify.rs` の「呼び先の uses が呼び元に無い」の免除 (`f.key.starts_with(STATIC_FN)`)。初期化の関数 (`ksn.static.*`) も普通の関数として uses を照らされる。
+- 残る: 呼び先 `ksn.static.*` の `panics may` を呼び元の `panics never` に伝えない免除 (`callee.starts_with(STATIC_FN)`、1 か所)。撤廃を試みたが、static の初期化式は const の関数を呼べ、その `panics may` の const 関数 (`x + 1` など。`vm_lower_constinit`・`check_ok/const_init_ok.ksn`) は検査のとき const として評価済みなので実行では panic しない。KIR には評価済みの保証が残らず、(a) 初期化の関数を `panics never` にすると本体の呼び先 (`t.g` が may) と添字 (`[1, 2][1]`、K12 の証拠なし) で検算が落ち、床 (`vm_fallback_floor.json` の skip 0) を割って VM が木走査へ退避する、(b) `panics may` のままだと `panics never` の呼び元 (`t.main`) が E9072 になる。どちらも正しいプログラムで E9072 を新しく出すので戻した (kir_lower.rs は変更なしに戻した)。
+- 証明書: `exemption STATIC_FN` の前提と段 5 を落とす条件は残す (文面は「panic を呼び元に伝えない免除。効果の免除は撤廃済み」)。試験 `place_static_lists_only_the_panic_exemption`。`kir_axioms.rs` の名前の免除の試験は `name_exemptions_are_static_panic_only` (許す前置きは STATIC_FN だけ。CONST_FN は撤廃済みなので一覧から消した)。
+- 本当に消すには (別の仕事): 下ろしが const 評価済みの初期化を定数として畳み (初期化の関数に呼び先・添字を残さない)、検算器が初期化の関数を `panics never` の普通の関数として照らせる形にする。または KIR に「const 評価済みの保証」の印 (生成の補助の表のような鍵の表) を足し、名前でなく表で免除する。どちらも `kir_lower*` を広く触るので w/mlast2 との衝突を避けて見送った。
+- コーパス (examples・apps・ui・selfhost) で証明書が段 5 の強さを書けるモジュールの数: 前 → 後は変わらない (場所の `ksn.static.*` を作るパッケージは無く、`examples/threads` の `static ... Mutex` は `kir_lower_sync` の領域。免除の残りで段 5 を落とすのは place static を持つ利用者のプログラムだけ)。
 
 ### 取り込み側が書く規則の表の文面 (rules_hash が変わるので変えていない)
 
-- `spec/guarantees.toml` G1 (または名前に STATIC_FN を含む行) の `strength.now`・`strength.stage3` の「前提つき: CONST_FN・STATIC_FN の免除、」を、「前提つき: static の初期化の添字・算術の証明の免除 (STATIC_FN)」に直す (stage5 の列は元から無い。K12 の免除が残るので、文面に残すなら K12 に限ると書く)。同じ台帳の G2 の reason 末尾近くの「残る名前の免除は CONST_FN・STATIC_FN だけ (check_all.py が grep で見る)」は「名前による免除は無い (check_all.py の 7 と試験 name_exemptions_are_none が見る)」に。
-- 設計_契約への発展.md:117 の「STATIC_FN の免除」・stage3-audit.md の公理の項の「名前による免除は STATIC_FN と CONST_FN のみ」・w-s5ax.md の同旨は、免除なしと直す。改修計画 CONS-1 の「名前による免除は STATIC_FN だけ」も済に。
+- `spec/guarantees.toml` の G1・G2 の `strength.now`・`strength.stage3` の「前提つき: CONST_FN・STATIC_FN の免除」を「前提つき: STATIC_FN の免除 (static の初期化の panic を呼び元に伝えない。CONST_FN は撤廃済み)」に。G2 の reason の「残る名前の免除は CONST_FN・STATIC_FN だけ」も同様に STATIC_FN の panic だけと直す。設計_契約への発展.md:117・stage3-audit.md・w-s5ax.md の「STATIC_FN と CONST_FN」も同旨に。
 
 ## 2. 標準ライブラリの KIR の hash の固定 (31)
 
@@ -29,5 +28,5 @@
 
 ## lock・公開関数の KIR の hash (E9071) への影響
 
-- 利用者の公開関数の KIR は変えていない (変えたのは static の初期化の関数 `ksn.static.*` の `may_panic` だけで、`api.kir` は公開の fn の hash)。標準ライブラリの KIR の hash も、固定の一覧を作った時点のものからは動いていない。影響するパッケージは無し。
+- 下ろし (kir_lower*) は変更なしなので、利用者の公開関数の KIR は変わらない。標準ライブラリの KIR の hash も、固定の一覧を作った時点のものからは動いていない。影響するパッケージは無し。
 - 規則の表を変えていないので `ruleset` は動かない。`stage0/src/` の hash は変わる (build_id)。
