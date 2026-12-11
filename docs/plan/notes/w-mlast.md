@@ -83,3 +83,16 @@ CHANGELOG・設計書・日英の文書には手を付けていない。取り�
 - cargo check --release / --release --no-default-features --bins: error 0。
 - engine_compare 全群 (test-hooks 版 ksn、floor 付き): mismatch 0。
 - fast 層: 1612 passed, 0 failed (193 バイナリ)。slow 層: 852 passed、初回 1 失敗 (kir_lower3 の move 取り込みの変更の拒否の試験。下ろせるようになったので外して通した)。fast 層の初回 2 失敗 (user_drop の Result 欄をネイティブで、vm_lower_refs の move 取り込みの持ち越し) は、LLVM の Result の欄と試験の直しで通した。
+
+## 続きの続き: 配列の欄のメソッドと Option<MutexGuard> (w/mlast2)
+
+### 下ろした形 (検算器 `kverify/ptrcheck.rs` は変えていない。DENY_UNTYPED_IN_USER = true のまま)
+- 参照の先・添字の要素の配列の欄を受け手にするメソッド (`self.arr.sort()`、`self.inner.arr.reverse()`、`ss[i].arr.reverse()`、`&self` の `contains` など)。前: 参照から作る要素の列 (`fat`) は検算器の規則で作れず、型なしの Ptr の命令が 2 個残って E9040。後: 受け手の欄を枠の領域 (大きさの分かる `frame.bytes`。区域の検算が範囲の内と言う) へ写してそこから `fat` を作り、欄が `&mut` なら呼び出しのあとに書き戻す (`kir_lower_coll.rs` の `place` と `try_mcall`、`CollCx::arr_ref` / `arr_wb`)。`&mut` の受け手は排他なので、呼び出しの間に欄を見る者はいない。
+  - 制限 (shortcut): 結果が写しを指しうる形 (参照・スライス・集成体) のメソッド (`first()` など) は従来どおり下ろさない (理由つき E9040)。呼び出しの途中の panic では書き戻さない (`panics never` の `sort` / `reverse` では起きない)。要素が型つきにできない配列 (配列の配列など) の欄は従来どおり下ろさない。
+  - 検算器に「固定長の列 (`Fixed`) から `Elems` の `fat` を作る規則」を足す案 (notes の元の見積もり) は、「検算器を緩めない」の指示と、欄の先頭の型づけが参照からの番地に及ぶ検算の変更になるので採らなかった。写す方式は余分な欄の写しが入るが、検算器は変わらない。
+- `Option<MutexGuard<T>>`・`Result<MutexGuard<T>, E>` を返す呼び出し (`try_lock` 相当) と、ガードを値で渡す呼び出し (`t.take(g)`)。前: ガードは `lock()` の結果の `&mut T` (束縛や文の終わりの印で外す追跡) で、集成体の欄に置けず、宣言だけの `std.sync.MutexGuard.drop` が単相化の候補に来て E9040。後: ガードを構造体 `std.sync.MutexGuard<T>` `{ r: ptr#One(T), m: ptr, $live }` にする (`kir_lower_agg.rs` の `build_def_with`。T は 64 ビット以下のスカラーか構造体)。
+  - 作る: `Some(t.M.lock())`・`Ok(..)`・束縛したガード `Some(g)`・値渡しの引数が `coerce_fn` を通るとき `guard_wrap` が `lock()` の結果から構造体を作り、元の印 (`stmt_guards` の登録・束縛の印) は落とす (持ち主が構造体の値に移る)。
+  - 捨てる: 既存の手書き `Drop` の追跡 (移動の印 `Owned::Val`・束縛しなかった部分の解放・`Option` / `Result` の枝ごとの解放) にそのまま乗せる。`drop_value` が `m` に `ksn.thr.munlock` を 1 度だけ呼ぶ (本体の無い `drop` は呼ばない)。`if let Some(g)` / `match` / `let o = ..; core.mem.drop(o)` / 早い `return` / ループの中で、外れ漏れ・二重の外しは起きない。
+  - 使う: 構造体のガード `g` の `get()` / `get_mut()` は `r` から参照にする (`kir_lower_sync.rs` の `guard_field`)。
+  - 試験: `drop_owner.rs` の `option_and_result_of_a_guard_run_and_unlock_exactly_once` (各形のあとに `lock` し直す。漏れは deadlock になる。VM・ネイティブ)・`a_returned_guard_stays_held_by_the_caller` (返したガードは受け取った側で保たれる)・`a_guard_passed_by_value_runs_and_unlocks_in_the_callee` (前は E9040 と確かめていた P5)。`check_diag.rs` の `returning_an_option_of_a_mutex_guard_does_not_panic_the_checker` は `mg_option`・`mg_result` が実行・ネイティブとも通る形に直した (`mg_borrow` = static の Mutex の参照を返す形だけ E9040)。
+  - 残り (E9040): ガードを `move` で取り込むクロージャ (`drop_owner` の P6・P9)・RwLock のガード (`read` / `write` の結果は従来どおり `&T` / `&mut T` の追跡)・局所の `Mutex` を返す関数のガード・欄にガードを持つ型 (言語が E3060 で拒む)。
