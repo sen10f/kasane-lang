@@ -4044,6 +4044,15 @@ impl<'a> Fe<'a> {
 
 #[cfg(test)]
 mod tests {
+    /// 検算器 (G12 の (s)) が持つ定数は、下ろしの実際のスタックの大きさ・余白と同じ。
+    #[test]
+    fn verifier_stack_constants_match_codegen() {
+        assert_eq!(ksn_verify::depth::ENTRY_STACK_MIN, NATIVE_STACK_BYTES);
+        assert_eq!(ksn_verify::depth::STACK_MARGIN, STACK_MARGIN);
+        assert!(main_stack_bytes(0) >= ksn_verify::depth::ENTRY_STACK_MIN && main_stack_bytes(1) >= ksn_verify::depth::ENTRY_STACK_MIN);
+        assert_eq!(crate::kir_exec::depth_limit(0), 100_000);
+    }
+
     use super::*;
     use crate::kir_exec::{overflow_msg, DIV_ZERO, REM_ZERO};
 

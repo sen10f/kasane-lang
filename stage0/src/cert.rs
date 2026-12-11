@@ -85,6 +85,8 @@ pub struct Ctx {
     pub dep_sources: (usize, usize),
     /// G7: 検査のときの const の評価の照合の外 (集成体・下ろせない・extern/unsafe/process に届く) の数。
     pub const_unchecked: usize,
+    /// G12 の (s): LLVM の関数ごとの枠の表 (`(名前, バイト)`。Linux x86_64 のネイティブで、組み込みの LLVM が出せたときだけ。`None` は表なし = 「未」)。
+    pub frames: Option<Vec<(String, u64)>>,
     /// G9: lock の照合の結果 (cli が kasane.lock を照らした結果の 1 行)。
     pub lock: String,
 }
@@ -149,6 +151,24 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
         Err(w) => format!("unbounded {}", w.join(",")),
     };
     let entry_depth = dstr(&dbound[0]);
+    // G12 の (s) と、G4 の 102 の除外 (G5): 入口で深さ・バイト数の両方が示せたとき、そこだけから届く関数は 102 が起きない。
+    // spawn の根は深さの上限が実行時の値 (`spawn_deep`) なので示せず、そこから届く関数は除外のまま。
+    let entry_fit = depth::entry_fits(m, &c.entry, &builtin, c.frames.as_deref());
+    let fits: Vec<bool> = roots.iter().enumerate().map(|(i, _)| i == 0 && entry_fit.is_ok()).collect();
+    let free = depth::overflow_free(m, &roots, &fits);
+    let never = |(_, f): &(usize, &crate::kir::Func)| f.origin == Origin::User && !f.may_panic;
+    let (n_never, n_free) = (m.funcs.iter().enumerate().filter(never).count(), m.funcs.iter().enumerate().filter(never).filter(|(i, _)| free[*i]).count());
+    let bytes_str = match &entry_fit {
+        Ok(s) => format!("bytes {}", s),
+        Err(w) if w[0] == "frames:none" => "未 (枠の表なし)".to_string(),
+        Err(w) => format!("unbounded {}", w.join(",")),
+    };
+    let frames_hash = c.frames.as_ref().map(|t| {
+        let mut rows: Vec<String> = t.iter().map(|(n, b)| format!("{}\t{}", n, b)).collect();
+        rows.sort();
+        rows.dedup();
+        (rows.len(), sha(&rows.join("\n")))
+    });
     let bounded = dbound.iter().filter(|b| b.is_ok()).count();
     // 帰属の照合 (信頼の変換 2.2 の 2): `[trusted]` の項目を持つ依存がすべて信頼の表に行を持つとき、その依存の総称でない関数は hash の一覧と
     // 照らされ、一覧に無いものは trust = none に格下げされている。総称のインスタンスだけが前段の帰属を信じる前提に残る。
@@ -182,6 +202,7 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
             "G4" => vec![
                 format!("利用者の関数 {} のうち panics never は {} (範囲は宣言した関数だけ)", user, user_never),
                 format!("panics may の利用者の関数に残る panic の点 (panic・index.check・abort・溢れで止まる算術の命令): {}", may_points),
+                format!("深さの上限の 102 (G5) の除外: panics never の利用者の関数 {} のうち、深さとバイト数の上界が示せた根 (入口) だけから届く {} は 102 が起きないので除外から外れる。残り {} は除外のまま (再帰・間接呼び出し・extern・spawn の根から届くもの、枠の表なし、どの根からも届かないもの)", n_never, n_free, n_never - n_free),
                 "確かめた段: 構文 (台帳の G4 の強さ。証明ではない)。参考: panics never の関数の `+` / `-` は検算器が確かめた分だけ通り、確かめられない形は受理しないので、panics never の関数に示せない点は残らない。上の panic の点の数は panics may の関数のもので、示せない点の数ではない。添字・`*`・`/`・`%`・単項 `-` は構文で、示せない形は拒む".to_string(),
             ],
             "G6" => vec![format!("利用者の関数 {} のうち uses が alloc だけ以下のもの {}", user, pure_user)],
@@ -195,7 +216,14 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
                 format!("パッケージ {} 本の package_hash を [[package]] に記録 (path・git・registry とも同じ扱い)", c.packages.len()),
             ],
             "G8" => vec![format!("下ろしきり: 根 {} 本から届く未下ろし 0・印と本体の食い違い 0 (全体の未下ろしの印 {})", roots.len(), m.unlowered.len())],
-            "G12" => vec![format!("上界のある根 {}/{}。入口 {}。バイト数 (s) は未", bounded, roots.len(), entry_depth)],
+            "G12" => vec![
+                format!("深さ (d): 上界のある根 {}/{}。入口 {}", bounded, roots.len(), entry_depth),
+                format!("バイト数 (s) の入口: {} (示せた = 深さ + 2 が上限以内で、S(r) + 余白 {} が主スレッドのスタックの下限 {} 以内)。spawn の根は深さの上限が実行時の値なので示せない", bytes_str, depth::STACK_MARGIN, depth::ENTRY_STACK_MIN),
+                match &frames_hash {
+                    Some((n, h)) => format!("枠の表 (LLVM の診断から集めた関数ごとの枠。申告の前提): {} 行、hash sha256:{}", n, h),
+                    None => "枠の表なし (Linux x86_64 のネイティブで組み込みの LLVM を使うときだけ出る)".to_string(),
+                },
+            ],
             "G13" => vec![format!("total と判定した関数: 利用者 {}/{}、全体 {}/{}", user_total, user, all_total, m.funcs.len())],
             "G14" => vec![match &c.confine {
                 Some(h) => format!("強制の表: hash sha256:{}、confine_abi {}、confine_version {} (`.ksn-trust` の confine の行と同じ値)", h, crate::confine::CONFINE_ABI, crate::confine::CONFINE_VERSION),
@@ -284,10 +312,13 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
         ),
     );
     asm("stdlib_certificate", "未整備".into(), "標準ライブラリの関数ごとの KIR の hash を持つ証明書 (origin = stdlib の照合) は段 5 の残り (4.3)".into());
+    if let Some((n, h)) = &frames_hash {
+        asm("frame_table", format!("{} 行", n), format!("関数ごとの枠の大きさの表 sha256:{} (LLVM の診断から集めた申告。表に無い関数は枠 0、C のランタイム・libc が余白 {} の外で使う分は含まない。最終のビルドでもう 1 度集めて同じであることを確かめ済み)", h, depth::STACK_MARGIN));
+    }
     asm("toolchain", "C ランタイム・LLVM・lld・glibc".into(), "版の記録は build_id に含まれるだけ。個別の版は未記録".into());
 
     for ((k, b), kind) in roots.iter().zip(&dbound).zip(std::iter::once("entry").chain(site.iter().map(|_| "spawn"))) {
-        let _ = writeln!(w, "\n[[root]]\nkey = {}\nkind = {}\nlowered = \"ok\"\ndepth = {}\nstack_bytes = \"未\"", q(k), q(kind), q(&dstr(b)));
+        let _ = writeln!(w, "\n[[root]]\nkey = {}\nkind = {}\nlowered = \"ok\"\ndepth = {}\nstack_bytes = {}", q(k), q(kind), q(&dstr(b)), q(&if kind == "entry" { bytes_str.clone() } else { "未 (spawn の深さの上限は実行時の値)".to_string() }));
     }
 
     let _ = writeln!(w, "\n[not_verified]\nfixed = {}", qs([

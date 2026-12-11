@@ -127,6 +127,58 @@ fn certificate_facts_agree_with_the_verifier() {
     assert!(f("G12").contains("上界のある根 1/1"), "{}", f("G12"));
 }
 
+/// 根の `stack_bytes` と G4 の 102 の除外の行の数 (panics never の数, 外れる数)。
+fn stack_facts(c: &str) -> (String, (u64, u64), Vec<String>) {
+    let v = parsed(c);
+    let root = v["root"][0]["stack_bytes"].as_str().unwrap().to_string();
+    let g4 = facts(&v, "G4");
+    let line = g4.iter().find(|f| f.contains("102 (G5) の除外")).unwrap_or_else(|| panic!("G4 の除外の行が無い: {:?}", g4));
+    let n = |after: &str, before: &str| line.split(after).nth(1).unwrap().split(before).next().unwrap().trim().parse::<u64>().unwrap();
+    (root, (n("利用者の関数 ", " のうち"), n("だけから届く ", " は")), facts(&v, "G12"))
+}
+
+#[test]
+fn stack_bound_is_a_certificate_fact_and_lifts_the_102_exclusion_for_bounded_roots() {
+    let (_t, c) = release("cert_stack_bounded");
+    let (root, (never, free), g12) = stack_facts(&c);
+    let s: u64 = root.strip_prefix("bytes ").unwrap_or_else(|| panic!("上界が示せるはず: {}", root)).parse().unwrap();
+    assert!(s > 0 && s < 1 << 20, "{}", s);
+    assert!(g12.iter().any(|f| f.contains("枠の表") && f.contains("sha256:")), "{:?}", g12);
+    assert!(parsed(&c)["assumption"].as_array().unwrap().iter().any(|a| a["kind"].as_str() == Some("frame_table")));
+    // 入口 1 本だけで上界が示せるので、panics never の関数 (t.b・t.c は入口から届く) はみな除外から外れる。
+    assert!(never > 0 && free == never, "{} / {}", free, never);
+}
+
+#[test]
+fn unbounded_roots_keep_the_102_exclusion() {
+    // 再帰: 上界なし → 外れない (fail-closed)。
+    let rec = "fn t.down(n: u64) -> u64 uses [] panics never stack 4096\n    if n == 0u64 {\n        return 0u64\n    }\n    let w20 = (core.num.Wrapping.new(n) - core.num.Wrapping.new(1u64)).get()\n    (core.num.Wrapping.new(t.down(w20)) + core.num.Wrapping.new(1u64)).get()\nend t.down\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.down(3u64))\n    Ok(())\nend t.main\n";
+    // 間接呼び出し: 上界なし。
+    let ind = "type t.Op pub\n    f: fn(i32) -> i32 uses [] panics never\nend t.Op\n\nfn t.add(x: i32) -> i32 uses [] panics never\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(7i32)).get()\nend t.add\n\nfn t.apply(o: t.Op, x: i32) -> i32 uses [] panics never\n    let f = o.f\n    f(x)\nend t.apply\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    let o = t.Op {\n        f: t.add\n    }\n    core.mem.drop(t.apply(o, 3i32))\n    Ok(())\nend t.main\n";
+    for (name, src, why) in [("cert_stack_rec", rec, "recursion:"), ("cert_stack_ind", ind, "indirect:")] {
+        let t = Tmp::new(name, src);
+        let o = build(&t.0, &t.0.join("cache"), &["--release"]);
+        assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+        let (root, (never, free), _) = stack_facts(&cert(&t.0).unwrap());
+        assert!(root.starts_with("unbounded ") && root.contains(why), "{}: {}", name, root);
+        assert!(never > 0 && free == 0, "{}: {} / {}", name, free, never);
+    }
+}
+
+#[test]
+fn functions_reached_from_a_spawn_root_keep_the_102_exclusion() {
+    // spawn の根は深さの上限が実行時の値で示せない。t.shared は入口とスレッドの両方から、t.only は入口だけから届く。
+    let src = "fn t.shared(x: u64) -> u64 uses [] panics never\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(1u64)).get()\nend t.shared\n\nfn t.only(x: u64) -> u64 uses [] panics never\n    (core.num.Wrapping.new(x) + core.num.Wrapping.new(2u64)).get()\nend t.only\n\nfn t.main() -> Result<(), std.io.Error> uses [alloc, thread] panics may\n    let spawned = std.thread.spawn(\n        std.alloc.SYSTEM,\n        fn() -> u64 capture [] {\n            t.shared(3u64)\n        },\n    )\n    let h = spawned\n    core.mem.drop(t.shared(1u64))\n    core.mem.drop(t.only(1u64))\n    core.mem.drop(h.join())\n    Ok(())\nend t.main\n";
+    let t = Tmp::new("cert_stack_spawn", src);
+    let o = build(&t.0, &t.0.join("cache"), &["--release"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    let c = cert(&t.0).unwrap();
+    let (root, (never, free), _) = stack_facts(&c);
+    assert!(root.starts_with("bytes "), "{}", root);
+    assert!(parsed(&c)["root"].as_array().unwrap().iter().any(|r| r["kind"].as_str() == Some("spawn") && r["stack_bytes"].as_str().is_some_and(|s| s.starts_with('未'))));
+    assert!(free < never, "spawn から届く関数は外れない: {} / {}", free, never);
+}
+
 #[test]
 fn untrusted_builds_issue_no_certificate_and_drop_a_stale_one() {
     let t = Tmp::new("cert_untrusted", SRC);
