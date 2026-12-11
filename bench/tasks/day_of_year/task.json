@@ -1,0 +1,10 @@
+{
+  "id": "day_of_year",
+  "title": "年内の通し日",
+  "order": 68,
+  "spec": "西暦 year の month 月 day 日が、その年の何日目か (1 月 1 日が 1) を返す。グレゴリオ暦。存在しない日付 (月が 1〜12 の外、day が 0 か その月の日数を超える) は None。",
+  "decl": "fn bench.day_of_year(year: u32, month: u32, day: u32) -> Option<u32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

@@ -1,0 +1,10 @@
+{
+  "id": "minutes_until",
+  "title": "次の時刻までの分",
+  "order": 71,
+  "spec": "\"HH:MM\" の形 (各部ちょうど 2 桁、時は 00〜23、分は 00〜59) の時刻 a から、時刻 b まで時計を進めたときに経つ分を返す。b が a より前なら翌日の b までとする。同じ時刻なら 0。形や範囲が違えば None。",
+  "decl": "fn bench.minutes_until(a: &str, b: &str) -> Option<u32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

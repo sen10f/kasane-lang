@@ -1,0 +1,14 @@
+test bench.weekday.test_basic
+    core.check.eq(bench.weekday(1u32, 1u32, 1u32), 0u32)
+    core.check.eq(bench.weekday(2024u32, 1u32, 1u32), 0u32)
+    core.check.eq(bench.weekday(2000u32, 1u32, 1u32), 5u32)
+    core.check.eq(bench.weekday(1999u32, 12u32, 31u32), 4u32)
+    core.check.eq(bench.weekday(2024u32, 2u32, 29u32), 3u32)
+end bench.weekday.test_basic
+
+test bench.weekday.test_edges
+    core.check.eq(bench.weekday(2023u32, 7u32, 16u32), 6u32)
+    core.check.eq(bench.weekday(1970u32, 1u32, 1u32), 3u32)
+    core.check.eq(bench.weekday(2100u32, 3u32, 1u32), 0u32)
+    core.check.eq(bench.weekday(1900u32, 3u32, 1u32), 3u32)
+end bench.weekday.test_edges

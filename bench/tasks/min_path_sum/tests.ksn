@@ -1,0 +1,14 @@
+test bench.min_path_sum.test_basic
+    core.check.eq(bench.min_path_sum(&[1u32, 3u32, 1u32, 1u32, 5u32, 1u32, 4u32, 2u32, 1u32], 3usize), Some(7u32))
+    core.check.eq(bench.min_path_sum(&[1u32, 2u32, 3u32, 4u32, 5u32, 6u32], 3usize), Some(12u32))
+    core.check.eq(bench.min_path_sum(&[5u32], 1usize), Some(5u32))
+    core.check.eq(bench.min_path_sum(&[1u32, 2u32, 3u32], 3usize), Some(6u32))
+    core.check.eq(bench.min_path_sum(&[1u32, 2u32, 3u32], 1usize), Some(6u32))
+end bench.min_path_sum.test_basic
+
+test bench.min_path_sum.test_edges
+    core.check.eq(bench.min_path_sum(&[1u32, 100u32, 1u32, 1u32], 2usize), Some(3u32))
+    core.check.eq(bench.min_path_sum(&[], 2usize), None)
+    core.check.eq(bench.min_path_sum(&[1u32, 2u32, 3u32], 2usize), None)
+    core.check.eq(bench.min_path_sum(&[1u32], 0usize), None)
+end bench.min_path_sum.test_edges

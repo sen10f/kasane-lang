@@ -1,0 +1,24 @@
+fn bench.dim(year: u32, month: u32) -> u32 uses [] panics may
+    if month == 2u32 {
+        if year % 4u32 == 0u32 && (year % 100u32 != 0u32 || year % 400u32 == 0u32) {
+            29u32
+        } else {
+            28u32
+        }
+    } else if month == 4u32 || month == 6u32 || month == 9u32 || month == 11u32 {
+        30u32
+    } else {
+        31u32
+    }
+end bench.dim
+
+fn bench.day_of_year(year: u32, month: u32, day: u32) -> Option<u32> uses [] panics may
+    if month < 1u32 || month > 12u32 || day < 1u32 || day > bench.dim(year, month) {
+        return None
+    }
+    let mut total = day
+    for m in core.iter.range(1u32, month) {
+        total = total + bench.dim(year, m)
+    }
+    Some(total)
+end bench.day_of_year

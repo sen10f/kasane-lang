@@ -1,0 +1,13 @@
+fn bench.is_symmetric(m: &[i32], n: usize) -> bool uses [] panics may
+    if m.len() != n * n {
+        return false
+    }
+    for i in core.iter.range(0usize, n) {
+        for j in core.iter.range(0usize, n) {
+            if m[i * n + j] != m[j * n + i] {
+                return false
+            }
+        }
+    }
+    true
+end bench.is_symmetric

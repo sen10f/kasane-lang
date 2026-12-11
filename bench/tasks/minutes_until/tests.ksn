@@ -1,0 +1,15 @@
+test bench.minutes_until.test_basic
+    core.check.eq(bench.minutes_until("09:00", "10:30"), Some(90u32))
+    core.check.eq(bench.minutes_until("23:30", "00:15"), Some(45u32))
+    core.check.eq(bench.minutes_until("12:00", "12:00"), Some(0u32))
+    core.check.eq(bench.minutes_until("00:00", "23:59"), Some(1439u32))
+    core.check.eq(bench.minutes_until("23:59", "00:00"), Some(1u32))
+end bench.minutes_until.test_basic
+
+test bench.minutes_until.test_edges
+    core.check.eq(bench.minutes_until("10:30", "09:00"), Some(1350u32))
+    core.check.eq(bench.minutes_until("24:00", "01:00"), None)
+    core.check.eq(bench.minutes_until("01:00", "1:00"), None)
+    core.check.eq(bench.minutes_until("01:60", "02:00"), None)
+    core.check.eq(bench.minutes_until("01:00", "02:00 "), None)
+end bench.minutes_until.test_edges

@@ -1,0 +1,18 @@
+test bench.parse_hms.test_basic
+    core.check.eq(bench.parse_hms("00:00:00"), Some(0u32))
+    core.check.eq(bench.parse_hms("01:02:03"), Some(3723u32))
+    core.check.eq(bench.parse_hms("23:59:59"), Some(86399u32))
+    core.check.eq(bench.parse_hms("12:00:00"), Some(43200u32))
+    core.check.eq(bench.parse_hms("24:00:00"), None)
+    core.check.eq(bench.parse_hms("12:60:00"), None)
+    core.check.eq(bench.parse_hms("12:00:60"), None)
+end bench.parse_hms.test_basic
+
+test bench.parse_hms.test_edges
+    core.check.eq(bench.parse_hms("1:02:03"), None)
+    core.check.eq(bench.parse_hms("01:02"), None)
+    core.check.eq(bench.parse_hms("01-02-03"), None)
+    core.check.eq(bench.parse_hms("01:02:0x"), None)
+    core.check.eq(bench.parse_hms("001:02:03"), None)
+    core.check.eq(bench.parse_hms(""), None)
+end bench.parse_hms.test_edges

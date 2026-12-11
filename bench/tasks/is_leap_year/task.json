@@ -1,0 +1,10 @@
+{
+  "id": "is_leap_year",
+  "title": "うるう年の判定",
+  "order": 66,
+  "spec": "西暦 year (1 以上) がグレゴリオ暦のうるう年かを返す。4 で割り切れ、ただし 100 で割り切れる年は 400 でも割り切れるときだけうるう年。",
+  "decl": "fn bench.is_leap_year(year: u32) -> bool",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

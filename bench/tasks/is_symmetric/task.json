@@ -1,0 +1,10 @@
+{
+  "id": "is_symmetric",
+  "title": "対称行列の判定",
+  "order": 73,
+  "spec": "n × n の正方行列を行ごとに並べた i32 のスライス m が対称行列 (m[i][j] == m[j][i]) かを返す。m の長さが n×n でなければ false。n が 0 なら true。",
+  "decl": "fn bench.is_symmetric(m: &[i32], n: usize) -> bool",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

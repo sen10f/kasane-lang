@@ -1,0 +1,10 @@
+{
+  "id": "matrix_trace",
+  "title": "正方行列のトレース",
+  "order": 72,
+  "spec": "n × n の正方行列を行ごとに並べた i32 のスライス m の、対角成分の和 (トレース) を返す。m の長さが n×n でなければ None。n が 0 なら Some(0)。和は i32 に収まる。",
+  "decl": "fn bench.matrix_trace(m: &[i32], n: usize) -> Option<i32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

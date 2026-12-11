@@ -1,0 +1,69 @@
+fn bench.count_islands(grid: &[u8], w: usize) -> usize uses [alloc] panics may
+    if w == 0usize || grid.len() % w != 0usize {
+        return 0usize
+    }
+    let h = grid.len() / w
+    let mut seen = std.vec.Vec.new()
+    for _ in core.iter.range(0usize, grid.len()) {
+        match seen.push(false) {
+            Ok(_) => ()
+            Err(_) => core.panic.panic("oom")
+        }
+    }
+    let mut count = 0usize
+    for start in core.iter.range(0usize, grid.len()) {
+        if grid[start] != 1u8 || seen[start] {
+            continue
+        }
+        count = count + 1usize
+        let mut stack = std.vec.Vec.new()
+        match stack.push(start) {
+            Ok(_) => ()
+            Err(_) => core.panic.panic("oom")
+        }
+        seen[start] = true
+        while stack.len() > 0usize {
+            let cur = match stack.pop() {
+                Some(c) => c
+                None => break
+            }
+            let x = cur % w
+            let y = cur / w
+            let mut next = std.vec.Vec.new()
+            if x > 0usize {
+                match next.push(cur - 1usize) {
+                    Ok(_) => ()
+                    Err(_) => core.panic.panic("oom")
+                }
+            }
+            if x + 1usize < w {
+                match next.push(cur + 1usize) {
+                    Ok(_) => ()
+                    Err(_) => core.panic.panic("oom")
+                }
+            }
+            if y > 0usize {
+                match next.push(cur - w) {
+                    Ok(_) => ()
+                    Err(_) => core.panic.panic("oom")
+                }
+            }
+            if y + 1usize < h {
+                match next.push(cur + w) {
+                    Ok(_) => ()
+                    Err(_) => core.panic.panic("oom")
+                }
+            }
+            for n in next.iter() {
+                if grid[*n] == 1u8 && !seen[*n] {
+                    seen[*n] = true
+                    match stack.push(*n) {
+                        Ok(_) => ()
+                        Err(_) => core.panic.panic("oom")
+                    }
+                }
+            }
+        }
+    }
+    count
+end bench.count_islands

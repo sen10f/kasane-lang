@@ -1,0 +1,10 @@
+{
+  "id": "days_in_month",
+  "title": "月の日数",
+  "order": 67,
+  "spec": "西暦 year の month 月 (1〜12) の日数を返す。グレゴリオ暦で、うるう年の 2 月は 29 日。month が 1〜12 の外なら None。",
+  "decl": "fn bench.days_in_month(year: u32, month: u32) -> Option<u32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

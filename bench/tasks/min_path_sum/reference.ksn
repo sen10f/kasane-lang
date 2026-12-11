@@ -1,0 +1,35 @@
+fn bench.min_path_sum(grid: &[u32], w: usize) -> Option<u32> uses [alloc] panics may
+    if w == 0usize || grid.len() == 0usize || grid.len() % w != 0usize {
+        return None
+    }
+    let h = grid.len() / w
+    let mut best = std.vec.Vec.new()
+    for _ in core.iter.range(0usize, grid.len()) {
+        match best.push(0u32) {
+            Ok(_) => ()
+            Err(_) => core.panic.panic("oom")
+        }
+    }
+    for y in core.iter.range(0usize, h) {
+        for x in core.iter.range(0usize, w) {
+            let i = y * w + x
+            let cost = grid[i]
+            if x == 0usize && y == 0usize {
+                best[i] = cost
+            } else if y == 0usize {
+                best[i] = best[i - 1usize] + cost
+            } else if x == 0usize {
+                best[i] = best[i - w] + cost
+            } else {
+                let a = best[i - 1usize]
+                let b = best[i - w]
+                best[i] = if a < b {
+                    a + cost
+                } else {
+                    b + cost
+                }
+            }
+        }
+    }
+    Some(best[grid.len() - 1usize])
+end bench.min_path_sum

@@ -1,0 +1,13 @@
+test bench.count_components.test_basic
+    core.check.eq(bench.count_components(5usize, &[0u32, 1u32, 1u32, 2u32, 3u32, 4u32]), 2usize)
+    core.check.eq(bench.count_components(4usize, &[]), 4usize)
+    core.check.eq(bench.count_components(0usize, &[]), 0usize)
+    core.check.eq(bench.count_components(3usize, &[0u32, 1u32, 1u32, 2u32, 0u32, 2u32]), 1usize)
+end bench.count_components.test_basic
+
+test bench.count_components.test_edges
+    core.check.eq(bench.count_components(6usize, &[0u32, 1u32, 2u32, 3u32, 4u32, 5u32]), 3usize)
+    core.check.eq(bench.count_components(3usize, &[1u32, 1u32]), 3usize)
+    core.check.eq(bench.count_components(7usize, &[0u32, 1u32, 2u32, 3u32, 1u32, 2u32, 5u32, 6u32]), 3usize)
+    core.check.eq(bench.count_components(4usize, &[3u32, 0u32, 2u32, 1u32, 1u32, 0u32]), 1usize)
+end bench.count_components.test_edges

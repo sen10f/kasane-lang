@@ -1,0 +1,19 @@
+fn bench.neighbor_sum(grid: &[u32], w: usize, h: usize, x: usize, y: usize) -> Option<u32> uses [] panics may
+    if grid.len() != w * h || x >= w || y >= h {
+        return None
+    }
+    let mut sum = 0u32
+    if x > 0usize {
+        sum = sum + grid[y * w + x - 1usize]
+    }
+    if x + 1usize < w {
+        sum = sum + grid[y * w + x + 1usize]
+    }
+    if y > 0usize {
+        sum = sum + grid[(y - 1usize) * w + x]
+    }
+    if y + 1usize < h {
+        sum = sum + grid[(y + 1usize) * w + x]
+    }
+    Some(sum)
+end bench.neighbor_sum

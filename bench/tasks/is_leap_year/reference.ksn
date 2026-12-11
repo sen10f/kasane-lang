@@ -1,0 +1,3 @@
+fn bench.is_leap_year(year: u32) -> bool uses [] panics may
+    year % 4u32 == 0u32 && (year % 100u32 != 0u32 || year % 400u32 == 0u32)
+end bench.is_leap_year

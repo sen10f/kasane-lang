@@ -1,0 +1,10 @@
+{
+  "id": "min_path_sum",
+  "title": "格子の最小経路和",
+  "order": 77,
+  "spec": "幅 w の格子を行ごとに並べた u32 のスライスで、左上から右下まで、右か下にだけ進んだときに通るマスの値の和の最小値を返す (始点と終点のマスも足す)。w が 0、スライスが空、長さが w で割り切れないときは None。和は u32 に収まる。",
+  "decl": "fn bench.min_path_sum(grid: &[u32], w: usize) -> Option<u32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

@@ -1,0 +1,10 @@
+{
+  "id": "count_islands",
+  "title": "島の数",
+  "order": 76,
+  "spec": "幅 w の格子を行ごとに並べた u8 のスライス (1 が陸、0 が水。それ以外は来ない) で、上下左右に隣り合う陸のまとまり (島) の数を返す。w が 0、または長さが w で割り切れなければ 0。",
+  "decl": "fn bench.count_islands(grid: &[u8], w: usize) -> usize",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}
