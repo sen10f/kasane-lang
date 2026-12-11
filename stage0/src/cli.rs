@@ -6515,7 +6515,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         }
         let roots: Vec<&str> = vec![&entry, crate::kir_lower::debug::ENTRY_DEBUG];
         let m = lo.module.reachable_from(&roots);
-        let ll = match crate::kir_llvm::emit_program(&m, &entry, tgt, untrusted_reason(release, tgt).is_none()) {
+        let ll = match crate::kir_llvm::emit_program(&m, &entry, tgt, Some(&crate::kverify::depth::facts(&m, &entry, untrusted_reason(release, tgt).is_some()))) {
             Ok(ll) => ll,
             Err(e) => {
                 eprintln!("ksn: E9040: `--emit-llvm`: {}", e);
@@ -6552,7 +6552,7 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
         }
         let roots: Vec<&str> = vec![&entry, crate::kir_lower::debug::ENTRY_DEBUG];
         let m = lo.module.reachable_from(&roots);
-        let ll = match crate::kir_llvm::emit_program(&m, &entry, tgt, untrusted_reason(release, tgt).is_none()) {
+        let ll = match crate::kir_llvm::emit_program(&m, &entry, tgt, Some(&crate::kverify::depth::facts(&m, &entry, untrusted_reason(release, tgt).is_some()))) {
             Ok(ll) => ll,
             Err(e) => {
                 eprintln!("ksn: E9040: `--emit obj`: {}", e);
@@ -6833,7 +6833,7 @@ fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: boo
             // G12 の (s): 証明書の hash はバイナリに埋めるので、枠の表は証明書より前に要る。埋め込みの定数は枠を変えないので、
             // 1 度目 (表なしの証明書) で枠を集め、表を載せた証明書を作り直し、最終のビルドで集め直して同じであることを確かめる (違えば止める)。
             if frames_target(tg.ir) {
-                let ll0 = crate::kir_llvm::emit_program(&m2, entry, tg.ir, untrusted_reason(release, tg.ir).is_none()).map_err(BuildFail::Tool)? + &crate::provenance::embed_ir(&c, crate::kir_llvm::is_windows(tg.ir), crate::kir_llvm::is_macos(tg.ir));
+                let ll0 = crate::kir_llvm::emit_program(&m2, entry, tg.ir, Some(&crate::kverify::depth::facts(&m2, entry, untrusted_reason(release, tg.ir).is_some()))).map_err(BuildFail::Tool)? + &crate::provenance::embed_ir(&c, crate::kir_llvm::is_windows(tg.ir), crate::kir_llvm::is_macos(tg.ir));
                 let tab = capture_frames_of(&ll0, exe, release, tg, nat);
                 if !tab.is_empty() {
                     j.ctx.frames = Some(tab);
@@ -6848,7 +6848,7 @@ fn llvm_exe(lo: crate::kir_lower::Lowered, entry: &str, exe: &Path, release: boo
         None => m,
     };
     // 信頼のビルドは深さの検査の省略を使わない (段 3・SOUND-9)。
-    let mut ll = crate::kir_llvm::emit_program(&m, entry, tg.ir, untrusted_reason(release, tg.ir).is_none()).map_err(|e| BuildFail::Tool(e))?;
+    let mut ll = crate::kir_llvm::emit_program(&m, entry, tg.ir, Some(&crate::kverify::depth::facts(&m, entry, untrusted_reason(release, tg.ir).is_some()))).map_err(|e| BuildFail::Tool(e))?;
     // G10: 証明書の hash・ksn・sysroot の識別子をバイナリに埋める (証明書の本文は埋めない)。
     if let Some(e) = embed {
         ll.push_str(&e);
