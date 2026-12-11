@@ -78,3 +78,8 @@ CHANGELOG・設計書・日英の文書には手を付けていない。取り�
 
 ### 試験を元の厳しい形に戻したもの
 - `run_ok_or_gap`・`run_vm_or_gap` を廃止 (E9040 を許さず、走って期待値と一致を見る)。kir_native の構造体の HashMap の鍵、user_drop の Result 欄、check_borrow の static 読み、tast_side、suspend、vm_lower_constinit、depth_explicit の spawn_deep (VM・ネイティブとも 150000 が通る)、vm_lower_arrays の配列の欄、check_diag の派生 Ord の max・クロージャ内の `?`、run_interp の派生の比較。
+
+### 続きの検証の結果 (dev-fast, slot3)
+- cargo check --release / --release --no-default-features --bins: error 0。
+- engine_compare 全群 (test-hooks 版 ksn、floor 付き): mismatch 0。
+- fast 層: 1612 passed, 0 failed (193 バイナリ)。slow 層: 852 passed、初回 1 失敗 (kir_lower3 の move 取り込みの変更の拒否の試験。下ろせるようになったので外して通した)。fast 層の初回 2 失敗 (user_drop の Result 欄をネイティブで、vm_lower_refs の move 取り込みの持ち越し) は、LLVM の Result の欄と試験の直しで通した。
