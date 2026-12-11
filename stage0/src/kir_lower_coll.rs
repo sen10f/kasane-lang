@@ -864,14 +864,21 @@ pub(crate) fn drop_value(lw: &mut Lw, v: VId, t: Ty) {
                     lw.cur = Some(yes);
                     ud_join = Some(join);
                 }
-                let slot = emit_alloca(lw, d.size.max(8));
-                let pt = Pointee::of(t).expect("集成体は参照できる");
-                let r = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: slot });
-                lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
-                let fname = if fname == super::agg::GENERIC_DROP { generic_drop_fn(lw, i) } else { fname };
-                lw.callees.insert(fname.clone());
-                lw.emit(Ty::Unit, Op::Call { callee: fname, args: vec![r] });
-                v = lw.emit(t, Op::Load(r));
+                if let (true, AggKind::Struct(fs)) = (d.name.starts_with(super::agg::MUTEX_GUARD) && d.name.contains('<'), &d.kind) {
+                    // ロックのガード: mutex を外す (本体を持たない宣言の `drop` は呼ばず、`release_guard` と同じ `munlock`)。
+                    let mf = fs.iter().find(|f| f.name == "m").unwrap_or_else(|| panic!("MutexGuard は m を持つ: {} {:?}", d.name, fs.iter().map(|f| f.name.clone()).collect::<Vec<_>>()));
+                    let m = lw.emit(Ty::Ptr(0), Op::Field { a: v, off: mf.off });
+                    super::thread_lower::rt_call(lw, super::thread_lower::MUNLOCK, vec![m], Ty::Unit);
+                } else {
+                    let slot = emit_alloca(lw, d.size.max(8));
+                    let pt = Pointee::of(t).expect("集成体は参照できる");
+                    let r = lw.emit(Ty::Ref(true, pt), Op::Bitcast { src: Ty::Ptr(0), a: slot });
+                    lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
+                    let fname = if fname == super::agg::GENERIC_DROP { generic_drop_fn(lw, i) } else { fname };
+                    lw.callees.insert(fname.clone());
+                    lw.emit(Ty::Unit, Op::Call { callee: fname, args: vec![r] });
+                    v = lw.emit(t, Op::Load(r));
+                }
             }
             match d.kind {
                 AggKind::Struct(fs) | AggKind::Tuple(fs) => {
@@ -1079,6 +1086,39 @@ pub(crate) fn end_guards(lw: &mut Lw, mark: usize) {
     for (_, m, flag) in ended {
         release_guard(lw, m, flag);
     }
+}
+
+/// `lock()` の結果 (`&mut T`。未束縛の一時か、束縛したガードの変数) `v` を、ガードの構造体 `want` (`Option<MutexGuard>` のペイロードなど) にする。
+/// ガードの持ち主が移るので、元の印を落として (文の終わり・スコープの終わりで外さない)、構造体の値が外す責めを持つ。
+pub(crate) fn guard_wrap(lw: &mut Lw, v: VId, want: Ty) -> Option<VId> {
+    let Ty::Agg(ai) = want else { return None };
+    let d = lw.agg_def(ai);
+    if !d.name.starts_with(super::agg::MUTEX_GUARD) || !d.name.contains('<') {
+        return None;
+    }
+    let Ty::Ref(true, _) = lw.vty(v) else { return None };
+    let AggKind::Struct(fs) = d.kind else { return None };
+    let (m, flag) = match lw.coll.stmt_guards.iter().position(|(x, _, _)| *x == v) {
+        Some(pos) => {
+            let (_, m, flag) = lw.coll.stmt_guards.remove(pos);
+            (m, flag)
+        }
+        // 束縛したガードの変数 (`Some(g)`): 束縛の時の (mutex, 印)。
+        None => *lw.coll.guard_slots.iter().find(|(sl, _)| lw.slots[**sl].0 == v)?.1,
+    };
+    set_flag(lw, flag, false);
+    let k = fs.iter().position(|f| f.name == "r")?;
+    let Ty::Ptr(rk) = fs[k].ty else { return None };
+    let r = lw.emit(Ty::Ptr(rk), Op::Bitcast { src: lw.vty(v), a: v });
+    let fields: Vec<VId> = fs
+        .iter()
+        .map(|f| match f.name.as_str() {
+            "r" => r,
+            "m" => m,
+            _ => lw.emit(Ty::Bool, Op::Const(1)),
+        })
+        .collect();
+    Some(lw.emit(want, Op::Make { variant: None, fields }))
 }
 
 /// `let g = M.lock()` の束縛: 値 `v` が未束縛のガードなら、その変数のスロットに結び付けて文の終わりで外さないようにする。

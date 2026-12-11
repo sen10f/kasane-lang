@@ -112,6 +112,16 @@ pub(super) fn sync_call(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
                     let r = if meth == "get" { lw.ref_value(g, p, true) } else { lw.ref_value(g, p, false) };
                     return Some(Ok(Some(r)));
                 }
+                // `Option<MutexGuard>` から束縛したガード (構造体): 値の場所の番地の欄 `r` から参照にする。
+                if let Some((off, k)) = guard_field(lw, t) {
+                    if let Some(p) = lw.aggs.borrow().areas.get(k as usize - 1).and_then(|a| if let crate::kir::Area::One(t) = a { Pointee::of(*t) } else { None }) {
+                        let g = lw.read_slot(s);
+                        let pr = lw.emit(Ty::Ptr(k), Op::Field { a: g, off });
+                        let rr = lw.emit(Ty::Ref(true, p), Op::Bitcast { src: Ty::Ptr(k), a: pr });
+                        let r = lw.ref_value(rr, p, meth == "get");
+                        return Some(Ok(Some(r)));
+                    }
+                }
             }
             if meth == "next_u64" && is_rng(lw, t) {
                 return Some(next_u64(lw, s, &args, line));
@@ -142,6 +152,19 @@ pub(super) fn sync_call(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
         }
     }
     None
+}
+
+/// ロックのガードの構造体 `t` の値の場所の番地の欄 (位置, 区域の番号)。
+fn guard_field(lw: &Lw, t: Ty) -> Option<(u32, u32)> {
+    let Ty::Agg(ai) = t else { return None };
+    let d = lw.agg_def(ai);
+    if !d.name.starts_with(super::agg::MUTEX_GUARD) || !d.name.contains('<') {
+        return None;
+    }
+    let crate::kir::AggKind::Struct(fs) = &d.kind else { return None };
+    let f = fs.iter().find(|f| f.name == "r")?;
+    let Ty::Ptr(k) = f.ty else { return None };
+    Some((f.off, k))
 }
 
 /// 集成体 `t` の欄の並び `names` をたどった型。構造体でない・欄がなければ `None`。

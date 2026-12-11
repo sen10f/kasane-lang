@@ -112,14 +112,134 @@ fn forwarded_or_maybe_called_closure_with_drop_capture_is_refused() {
     }
 }
 
-/// ガードを move で取り込むクロージャ・ガードを値で渡す呼び出しは、VM に下ろさず E9040 で止める (外す時点を合わせられない形。
+/// `Option<MutexGuard>` / `Result<MutexGuard, _>` を返す関数 (`try_lock` 相当): ガードは構造体の値になり、持ち主が移る。
+/// 受け取った側が `if let` / `match` / 束縛 / `core.mem.drop` / 早い `return` のどの形で手放しても、ちょうど 1 度だけ外れる
+/// (外れ漏れは次の `lock` が deadlock になるので、各形の後に `lock` し直して見る)。木走査の退避は無い。
+const OG: &str = r#"static t.M: std.sync.Mutex<u32> = std.sync.Mutex.new(1u32) pub
+
+fn t.try_it(c: bool) -> Option<std.sync.MutexGuard<'static, u32>> uses [state] panics never
+    if c {
+        Some(t.M.lock())
+    } else {
+        None
+    }
+end t.try_it
+
+fn t.held() -> Option<std.sync.MutexGuard<'static, u32>> uses [state] panics never
+    let g = t.M.lock()
+    Some(g)
+end t.held
+
+fn t.res(c: bool) -> Result<std.sync.MutexGuard<'static, u32>, u32> uses [state] panics never
+    if c {
+        Ok(t.M.lock())
+    } else {
+        Err(7u32)
+    }
+end t.res
+
+fn t.early(c: bool) -> u64 uses [state] panics never
+    if let Some(g) = t.try_it(true) {
+        if c {
+            return 1u64
+        }
+        core.mem.drop(g)
+    }
+    2u64
+end t.early
+
+fn t.relock() -> () uses [state] panics never
+    let l = t.M.lock()
+    core.mem.drop(l)
+end t.relock
+
+fn t.main() -> () uses [io.console.out, state] panics never
+    if let Some(g) = t.try_it(true) {
+        core.mem.drop(g)
+    }
+    t.relock()
+    core.mem.drop(t.try_it(true))
+    t.relock()
+    let o = t.try_it(true)
+    core.mem.drop(o)
+    t.relock()
+    if let Some(g) = t.try_it(false) {
+        core.mem.drop(g)
+    }
+    t.relock()
+    match t.held() {
+        Some(_) => core.mem.drop(1u8)
+        None => core.mem.drop(0u8)
+    }
+    t.relock()
+    if let Ok(_) = t.res(true) {
+        core.mem.drop(1u8)
+    }
+    t.relock()
+    if let Err(e) = t.res(false) {
+        core.mem.drop(e)
+    }
+    t.relock()
+    let o2 = t.try_it(true)
+    if let Some(_) = o2 {
+        core.mem.drop(1u8)
+    }
+    core.mem.drop(o2)
+    t.relock()
+    let a = t.early(true)
+    let b = t.early(false)
+    if a != 1u64 || b != 2u64 {
+        core.mem.drop(std.io.print_line("bad early"))
+    }
+    t.relock()
+    if let Some(g0) = t.try_it(true) {
+        let mut g = g0
+        *g.get_mut() = 9u32
+    }
+    if let Some(g) = t.try_it(true) {
+        if *g.get() == 9u32 {
+            core.mem.drop(std.io.print_line("ok"))
+        }
+    }
+end t.main
+"#;
+
+#[test]
+fn option_and_result_of_a_guard_run_and_unlock_exactly_once() {
+    all_ok("opt_guard", OG, &["--engine=vm"], true);
+}
+
+/// 返ってきたガードは受け取った側が持つ間ずっと保たれる (呼んだ関数の終わりで外れない): 保つ間の `lock` は deadlock になる (VM)。
+#[test]
+fn a_returned_guard_stays_held_by_the_caller() {
+    let src = OG.split("fn t.main()").next().unwrap().to_string() + r#"
+fn t.main() -> () uses [state] panics never
+    if let Some(g) = t.try_it(true) {
+        let l = t.M.lock()
+        core.mem.drop(l)
+        core.mem.drop(g)
+    }
+end t.main
+"#;
+    let t = Tmp::new("opt_guard_held", &src);
+    let o = run(&["run", "--engine=vm"], &t.0);
+    let out = text(&o.stdout) + &text(&o.stderr);
+    assert!(!out.contains("E9040") && out.contains("deadlock"), "{}", out);
+}
+
+/// ガードを値で渡す呼び出し (`t.take(g)`) は、ガードを構造体の値にして呼び先へ移す (呼び先の終わりで 1 度だけ外れる)。VM・ネイティブとも走る。
+#[test]
+fn a_guard_passed_by_value_runs_and_unlocks_in_the_callee() {
+    all_ok("guard_arg", P5, &["--engine=vm"], true);
+}
+
+/// ガードを move で取り込むクロージャは、VM に下ろさず E9040 で止める (外す時点を合わせられない形。
 /// 木走査の退避先は廃止したので、走らせずに止まる)。
 #[test]
-fn guard_capture_and_guard_by_value_forms_stop_with_e9040() {
+fn guard_capture_forms_stop_with_e9040() {
     for (n, p) in [
         ("guard_cap_scope", P9.to_string()),
         ("guard_cap_moved", P9.replace("        c()\n", "        let d = c\n        d()\n")),
-        ("guard_arg", P5.to_string()),
         ("guard_cap", P6.to_string()),
     ] {
         let t = Tmp::new(n, &p);

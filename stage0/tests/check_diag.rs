@@ -5798,7 +5798,7 @@ fn explain_of_stage1b_codes() {
 #[test]
 fn returning_an_option_of_a_mutex_guard_does_not_panic_the_checker() {
     // 段 1c の MG: Option<MutexGuard> を返す関数は、捨て方の単相化の候補に宣言だけの `std.sync.MutexGuard.drop` が来て、
-    // `ksn check` が内部 panic していた (kir_lower.rs の「候補は本体を持つ」)。今は下ろせない理由になり、検査と実行は通る。
+    // `ksn check` が内部 panic していた (kir_lower.rs の「候補は本体を持つ」)。今は Option / Result のガードを構造体の値にして下ろし、検査・実行・ネイティブとも通る。
     let forms = [
         ("mg_option", "Option<std.sync.MutexGuard<'static, u32>>", "Some(t.M.lock())", "if let Some(g) = t.f() {\n        core.mem.drop(g)\n    }"),
         ("mg_result", "Result<std.sync.MutexGuard<'static, u32>, u32>", "Ok(t.M.lock())", "if let Ok(g) = t.f() {\n        core.mem.drop(g)\n    }"),
@@ -5815,19 +5815,23 @@ fn returning_an_option_of_a_mutex_guard_does_not_panic_the_checker() {
             let o = run(args, &t.0);
             let err = text(&o.stderr);
             assert!(!err.contains("panicked"), "{} {:?}: {}", name, args, err);
-            if args[0] == "run" && o.status.code() == Some(1) && err.contains("E9040") {
-                continue; // VM が下ろせない既知の形 (Option<MutexGuard> を返す呼び出し)。検査器が panic しないことだけを見た
+            if args[0] == "run" && name == "mg_borrow" && o.status.code() == Some(1) && err.contains("E9040") {
+                continue; // static の Mutex の参照を返す形は VM が下ろせない。検査器が panic しないことだけを見た
             }
             assert_eq!(o.status.code(), Some(0), "{} {:?}: {}{}", name, args, text(&o.stdout), err);
             if args[0] == "run" {
                 assert_eq!(text(&o.stdout), "ok\n", "{}", name);
             }
         }
-        // build も内部 panic していた。--release は退避せず E9040 で止まる (下ろせない理由つき)。
+        // build も内部 panic していた。Option / Result のガードは下ろせる (ネイティブも通る)。static の Mutex の参照を返す形は E9040 で止まる (下ろせない理由つき)。
         let o = run(&["build", "--release"], &t.0);
         let out = text(&o.stdout) + &text(&o.stderr);
         assert!(!out.contains("panicked"), "{}: {}", name, out);
-        assert!(o.status.code() == Some(1) && out.contains("E9040"), "{}: {}", name, out);
+        if name == "mg_borrow" {
+            assert!(o.status.code() == Some(1) && out.contains("E9040"), "{}: {}", name, out);
+        } else {
+            assert_eq!(o.status.code(), Some(0), "{}: {}", name, out);
+        }
     }
 }
 

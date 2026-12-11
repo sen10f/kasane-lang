@@ -83,6 +83,8 @@ pub fn is_vec_name(n: &str) -> bool {
 pub const GENERIC_DROP: &str = "<generic>";
 
 pub const LIVE: &str = "$live";
+/// 標準ライブラリのロックのガード (`lock()` は値の場所への `&mut T` で、集成体の欄・Option のペイロードに置くときだけこの構造体にする)。
+pub const MUTEX_GUARD: &str = "std.sync.MutexGuard";
 
 /// 集成体の型表。`lower_user` が 1 つ作り、全関数で共有する。
 #[derive(Default)]
@@ -1088,6 +1090,19 @@ impl AggTab {
                 }
                 let t = self.field_ty(p, &d.file, &sv)?;
                 fs.push((fname.clone(), t));
+            }
+            // `std.sync.MutexGuard<T>`: 値の場所の型つきの番地 `r` と、mutex の番地 `m` (外すとき `munlock` する) を持つ。`lock()` の結果 (`&mut T`) からは `guard_wrap` が作る。
+            if d.name == MUTEX_GUARD {
+                fs.clear();
+                let Some(t) = bind.get("T").map(|x| self.field_ty(p, &d.file, x)).transpose()? else {
+                    return Err("MutexGuard の値の型が分からない".to_string());
+                };
+                if !matches!(t, Ty::Agg(_)) && !(t.is_scalar() && t != Ty::Unit && !matches!(t, Ty::I128 | Ty::U128)) {
+                    return Err(format!("MutexGuard の値の型 {} は 64 ビット以下のスカラーか構造体だけ対象", t.name()));
+                }
+                let k = self.area(crate::kir::Area::One(t));
+                fs.push(("r".to_string(), Ty::Ptr(k)));
+                fs.push(("m".to_string(), Ty::Ptr(0)));
             }
             if p.impls.contains(&("core.ops.Drop".to_string(), d.name.clone())) && !d.derive.iter().any(|x| x == "Drop") {
                 fs.push((LIVE.to_string(), Ty::Bool));
