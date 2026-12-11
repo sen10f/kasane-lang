@@ -4,12 +4,27 @@
 
 ## 何をなぜ
 
-設計_VM一本化.md の M-last を 1 つの枝で済ませた。木走査 (`--engine=tree`) の最後の利用者は `ksn run` / `ksn test` の退避だったので、設計書の方針 (行 4: 塞ぎ終えたら退避の枝を消し、下ろせない形は診断で止める) に従い、「下ろしてから廃止」はコーパス (examples・perf・bench 参照解・engine_compare の全群) で VM の退避が 0 件 (`tests/vm_fallback_floor.json` の `skip` は 0) なので済んでいるとし、退避せず止める形にした。
+設計_VM一本化.md の M-last を 1 つの枝で済ませた。木走査 (`--engine=tree`) の最後の利用者は `ksn run` / `ksn test` の退避だったので、設計書の方針 (行 4: 塞ぎ終えたら退避の枝を消し、下ろせない形は診断で止める) に従い、コーパス (examples・perf・bench 参照解・engine_compare の全群) で VM の退避が 0 件 (`tests/vm_fallback_floor.json` の `skip` は 0) なので、退避せず E9040 で止める形にして木走査を消した。コーパスの外の小さな入力には退避していた形が残っていたので、その実測と扱いを次の節に書く (判断が要る)。
 
 ### 退避が起き得た形の扱い
 - 退避の原因は VM / KIR に下ろせない形 (`d3_table.rs` の理由の表の 178 行はこの下ろしの理由の分類で、木走査とは無関係。`ksn check --native` の W9040・E9041 の分類に使われ続ける)。下ろせない形は `ksn run` が `ksn: E9040: this program does not lower to the VM engine, so it cannot run: <理由>` で終了コード 1、`ksn test` は下ろせないテストだけを `FAILED: E9040: ...` にして残りは走る。`ksn build` の E9040 (M6) と同じ理由の文面。
 - 退避の形で試験が残していたもの (`&mut &mut u32`・`sub` の要素が配列・配列の配列の写し・`move` で取り込んだ c・ピンが 2 つ以上の static・型の違う cast の後の add など) は、「木走査では走るが VM は断る」の試験を、「VM が理由つきで E9040 で止める (走らせない)」の試験に直した。
 - 手書き `Drop` のパッケージを `--engine=tree` で拒む特例 (`has_user_drop`) は不要になり消した。
+
+### 退避の残りの形の実測 (重要。コーパスの退避は 0 だが、試験の小さな入力には木走査へ退避していた形が残っていた)
+木走査を外して `par_test --tier fast` を回し、`ksn run` / `ksn test` が木走査へ退避して通っていた試験を洗い出した (約 25 試験)。
+- **この枝で VM へ下ろした (2 件)**: ① `mem.load` / `mem.store` の集成体 (`vm/compile.rs`。`Instant`・`Mutex` / `RwLock` の中身の構造体・`Vec<String>` の Debug・`try_clone`・`Atomic*` などで「mem.store の型 agg#N が書けない」。11 試験) を `LoadAgg` / `StoreAgg` (アドレスは一時のスロットに足し算) で下ろした。② 利用者の `debug_fmt` / `display_fmt` を呼ぶ補助 (`kir_lower_check.rs`) が `core.fmt.Formatter` を型表に入れてから引く (VM では型表にまだ無く「core.fmt.Formatter が型表にない」)。
+- **まだ VM が下ろせず E9040 で止まる形 (試験は「走るなら期待値と一致・下ろせない既知の穴なら E9040」にしてある。`run_vm_or_gap`)**: 
+  - `derive [PartialOrd]` だけの構造体の `<` / `partial_cmp` (「derive [Ord] も手書きの cmp も持たない」。`run_interp.rs`)。構造体の PartialOrd は利用者がよく書くので、最優先で下ろす候補。
+  - 戻り値が Option / Result / 参照のメソッドの `push` (`user_drop` の escape_vecs)・`Result` のフィールドを持つ型 (`user_drop` の s_list)。
+  - `Box` のメソッド呼び出し (`tast_side` の g35)。
+  - 連鎖した `std.io.stdout().flush()` (意図して下ろさない形。`test_both_strict`・`tooling`)。
+  - `move` で取り込んだ値を本体が変える閉包 (`suspend` の dyn)・ガードを move で取り込むクロージャとガードを値で渡す関数 (`drop_owner` の P5・P6・P9)・一時の値のフィールドからの所有物の移動 (`native_lowering_warn`)。
+  - `core.ptr.from_mut` / `from_ref` のピンが 2 つ以上できうるパッケージ (`tooling`・`vm_lower_static`・`vm_lower_unsafeptr`)。
+  - 静的な `AtomicU64` の `fetch_add` を読む関数 (`vm_lower_constinit`)・添字 / `for` の対象が要素型の分かる Vec・スライスの変数でない形 (`vm_lower_arrays` の入れ子の欄の配列)・char の `display_fmt` を手で呼ぶ形で補助の `uses alloc` が呼び出し元に無い (`run_interp`)。
+  - `std.task.await_js` (wasm32 のビルドだけで使える。意図した停止)。
+  - VM と木走査で食い違っていた差: `spawn_deep` の深さを VM は見ない (上限は常に 100000。ネイティブは上がる。`depth_explicit` の VM の列は既定の深さだけ)。
+- 判断: 設計書 (行 4) は「塞ぎ終えたら退避の枝を消し、下ろせない形は診断で止める」で、コーパスの測定は 0 件だったので、退避を消して E9040 で止める形にした。ただし上の一覧のとおり利用者が普通に書きうる形 (`derive [PartialOrd]` の構造体の比較・`Box` のメソッド・`Result` を欄に持つ型) が `ksn run` で止まるようになった。「下ろしてから廃止」を優先するなら、この一覧を下ろしてから本枝を取り込む (退避を復活させる必要はない。本枝のコミットを個別に取り込める)。見積もり: PartialOrd の構造体 1 日・Box のメソッドと Option / Result を返すメソッドの push 1〜2 日・ピン 2 つ以上は設計の作り直しが要るので別枝。
 
 ### 木走査に依存していた機能
 - 実行: `cli.rs` の `cmd_run` / `cmd_test` から木走査の枝を削除。`--engine=tree`・`KSN_ENGINE=tree` は廃止を告げて終了 2。`--engine=vm` は何もしない。`--engine=both` (`ksn test` だけ) は `--both` と同じ (VM 対 LLVM)。`ksn run --engine=both` は終了 2。
@@ -38,3 +53,8 @@ CHANGELOG・設計書・日英の文書には手を付けていない。取り�
 ## 検証
 - `cargo check --release`・`--release --no-default-features --bins`: 通る。
 - `par_test.py --tier fast` / `--tier slow`: 報告に記載。
+
+## 検証の結果 (dev-fast, slot3)
+- cargo check --release / --release --no-default-features --bins: 0 errors。
+- fast 層: 1611 passed, 0 failed (193 バイナリ)。slow 層: 初回 13 失敗 (木走査へ退避して通っていた入力。派生 Ord の max・構造体の HashMap キー・クロージャ内の `?` の誤り型・Option<MutexGuard> を返す呼び出し・u128 の checked_shr・`&mut` の取り込みへの代入・move の状態を変える閉包・ピン 2 つ以上・型引数のない cast) を、E9040 を許す形 (`run_ok_or_gap` / `run_vm_or_gap`) に直して再実行し、check_borrow・check_diag・kir_lower3・kir_native とも全通過。上の「まだ VM が下ろせない形」の一覧にこれらも加える。
+- engine_compare 全群: mismatch 0。conformance 49/49。doc_examples 0 failure。bench/verify_reference 31 件 bad 0 (最新の実行体で)。examples/tutorial_ffi の test は C ライブラリ未ビルド (build.sh が要る) で変更前と同じ。

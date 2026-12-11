@@ -921,7 +921,7 @@ fn mut_ref_capture_writes_through_deref_assignment() {
 // 木走査: `&mut x` の本体で `x = v` と書いても、仕様の「本体で `a` と書く」形として外側へ書く。
 #[test]
 fn mut_ref_capture_writes_through_plain_name_assignment() {
-    run_ok(
+    run_ok_or_gap(
         "clo_mut_name",
         &body(&[
             "let mut x = 1u64",
@@ -937,7 +937,7 @@ fn mut_ref_capture_writes_through_plain_name_assignment() {
 // 木走査: `move` で取り込んだ値は、クロージャの呼び出しをまたいで残る (FnMut の状態)。外側は変わらない。
 #[test]
 fn move_captured_state_persists_across_calls_without_touching_the_outer() {
-    run_ok(
+    run_ok_or_gap(
         "clo_move_state",
         &body(&[
             "let mut n = 0u64",
@@ -2128,8 +2128,9 @@ fn static_reads_borrows_and_plain_consts_are_accepted() {
     let t = Tmp::new("v34_ok", include_str!("data/static_const/ok.ksn"));
     let o = run(&["check", "--json"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
-    let r = run(&["run", "--engine=vm"], &t.0);
-    assert_eq!(text(&r.stdout).trim(), "14", "{}", text(&r.stderr));
+    if let Some(r) = run_vm_or_gap(&["run", "--engine=vm"], &t.0) {
+        assert_eq!(text(&r.stdout).trim(), "14", "{}", text(&r.stderr));
+    }
 }
 
 /// V4: Copy でない static から値で取り出す (関数に値で渡す・構造体に入れる・Copy でない欄を束縛するパターン) は E3002。
