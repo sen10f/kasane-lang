@@ -108,7 +108,9 @@ KIR は関数単位の表で、鍵は単相化インスタンス (FQN + 型引�
 - モジュールは型表 `types: Vec<TyDef>` を持ち、命令は `TyId(u32)` で参照する。型は単相である (型変数と `Param` を含まない)。
 - 型の種類: 整数 (`i8`〜`i128`、`u8`〜`u128`、`isize` / `usize` は 64 ビット)、`f32` / `f64`、`bool`、`char`、`unit`、`never`、`ptr<T>` (生ポインタ)、`ref<T>` / `mutref<T>` (スカラーは値 / アドレス、集成体はアドレス。clif の規約と同じ)、`agg` (構造体・タプル・列挙型。フィールド型の列を持つ)、`slice<T>` (16 バイト)、`vec<T>` (24 バイト)、`str`。
 - レイアウトは型表から一度だけ計算し、VM・clif・LLVM が共有する。第一候補は、clif.rs の `layout` / `enum_layout` を KIR 側に移すこと。
-- 128 ビット整数: Rust の `i128` / `u128` を使う。`u128` は値をビットパターンで持つ (value.rs の `tmax` と同じ約束)。VM では 2 スロットを使う。
+- 128 ビット整数: Rust の `i128` / `u128` を使う。`u128` は値をビットパターンで持つ (value.rs の `tmax` と同じ約束)。VM では 2 スロットを使う。`Option` / `Result` のペイロードには 128 ビットを直に入れない (`Pay` は 64 ビットの枠 + タグ 1 ビット)。ペイロードを 16 バイトの包み集成体 `{ v: i128 }` (`i128w`) / `{ v: u128 }` (`u128w`) に写し、`Some` / `Ok` / `Err` の前で `Make`、`Payload` の後で `Field` を自動で入れる。値の表現を広げないので、kir_exec・VM・検算器の値はそのまま扱える (`checked_*` の溢れは `Op::Checked` でなく折り返しと比較で判定する)。
+- 型つきの `Ptr` (信頼の変換 2.1、段 5): `Ty::Ptr(u32)`。0 は型なし (文面 `ptr`)、k ≥ 1 は区域つき (文面 `ptr#k`)。`==` は区域の番号まで比べ、型の流れ (`Ty::flows_to`) は同じ型か `ptr#k` から `ptr` へ忘れる向きだけ (型なしから型つきへは流れない)。`Module.areas` (k の行は `areas[k-1]`) が区域の表で、`Rec { size, fields: [(位置, 型)] }` (見出し `{ptr, len, cap}`・集成体の置き場)・`Elems { elem, len_off }` (`Buf` の要素の列。`len_off` はこの番地を読んだ入れ物の ptr の欄から長さの欄までのバイト)・`One(ty)` (型 ty の値 1 つ)・`Fixed { elem, n }` (`frame.bytes`・`static.bytes` の先頭の n 個) のどれか。文面は `sig#` の後ろの行 `area#k rec <大きさ> <位置>:<型>,..` / `area#k elems <型> <len_off>` / `area#k one <型>` / `area#k fixed <型> <個数>` (k は 1 から連番)。検算は `kverify/ptrcheck.rs` (規則 K14)。型なしの Ptr の命令は公理と全権の印の関数の中にしか置けない (利用者の関数に残ると E9073)。
+- 信頼の表 (信頼の変換 2.2 の 2、段 5): `Module.trust` (パッケージ → その依存だけを下ろしたときの総称でない関数の hash の一覧) と `Module.owners` (前段が付けた鍵 → パッケージ)。文面は gen の行の後・scope の行の前の `trust <パッケージ> <hash>,..` (空は `-`) と `owner <鍵> <パッケージ>`。検算は `kverify/trust.rs` (規則 K15)。
 
 ### 2.4 型付けを KIR 生成の前に行うための前提
 
@@ -391,7 +393,7 @@ end demo.fib
 | 14 | 実スレッド | 段階 5 以降に後回し。ただし値表現は並列化を妨げない形にする |
 | 16 | perf ハーネス | `perf/` を新設 (ブランチ perf/bench-harness で作業中) |
 | 17 | VM を既定にする条件 | cargo test・examples の `test --both`・bench/reference がすべて一致し、perf の中央値で 5 倍以上 |
-| 18 | テキスト形式の互換 | `kir 1` は段階 5 まで後方互換を約束しない (版が違えば読み込みを拒否) |
+| 18 | テキスト形式の互換 | `kir 1` は段階 5 まで後方互換を約束しない (版が違えば読み込みを拒否)。信頼の変換の段 5 で型つきの Ptr を入れたとき `kir 2` に上げ、`kir 1` は読まずに拒む (2.3 の追記) |
 | 19 | Cranelift | (2026-11-13) 最終形から外す。**完了 (2026-11-14、kir/llvm-default)**: `ksn build` の既定を LLVM にし、`clif.rs` (10180 行)・`rt.c`・`strrt.c`・`thrrt.c`・`cranelift*` の依存を削除した。`--backend clif` は廃止を告げて失敗する。`test --both` の比較相手は LLVM → バンドル。LLVM に下ろせないプログラムは、理由を出してバンドルへ退避する |
 | 20 | LLM の組み込み先 | (2026-11-13) KIR 上の判断 (層 (a)) と、LLVM のパスの中の判断 (層 (b)) の両方。どちらも性能の判断だけで、検証と記録の仕組みは共通 (第 3 章) |
 | 21 | 段取りの順 | (2026-11-13) 段階 4 (KIR → LLVM) を段階 2 (VM) より先にする。既存の `test --both` とテスト一式を、そのまま LLVM 版の受け入れ基準に使えるため |
@@ -677,7 +679,7 @@ spec/stdlib の 55 式 (8.2 で 100% 確定) は今回は再計測していな�
 - 浮動小数のメソッド: `abs` `sqrt` `floor` `ceil` `trunc` `round_ties_even` `sin` `cos` `tan` `exp` `ln` (自前の `fmath` を木走査と同じ式で使う)、`is_nan` `is_finite`、`min` `max` `rem` `atan2` `powi`、`to_bits` / `from_bits`。
 - 変換: `from_<int>` (値を保つ組だけ)、`from_<int>_nearest` と `to_f64` / `nearest_to_f64`、`nearest_to_f32` / `to_f64` (`f32` と `f64` の間)。`from_<int>_nearest` の `f32` は木走査と同じく `f64` を経由して丸める。
 - 効果: `panics never` の関数には trap の命令が現れない (`verify_module` が検査する)。`uses` は宣言の値をそのまま写す。段階 1 の式には副作用を起こす組み込みが無いので、対象の関数は実質的に `uses []` だけになる。
-- テキスト形式: `kir 1` の版行。版が違えば読み込みを拒否する (7 章 18)。関数は FQN の順に出す。
+- テキスト形式: 版行。版が違えば読み込みを拒否する (7 章 18。今の版は `kir 2`)。関数は FQN の順に出す。
 
 ### 10.3 検査と未対応の扱い
 

@@ -118,7 +118,7 @@ ksn build --release
 - `std.net` の非同期（`accept_async` / `read_async` / `write_async`）は Linux のみです。
 - `std.process` の子には、親の環境のうち基本の組（PATH・HOME・LANG・LC_ALL・LC_CTYPE・TZ・TMPDIR・TERM。Windows では SYSTEMROOT・SYSTEMDRIVE・WINDIR・COMSPEC・PATHEXT・TEMP・TMP・USERPROFILE も）と、根の `kasane.toml` の `[scope]` の `"env.vars"` に書いた名前と前置きの変数だけが渡ります。ほかの変数（API キーなど）を子に渡すには `Command.env` で明示してください。`env_clear()` は基本の組も消します。
 - `std.tls.connect` は系の CA の束を固定パス（`/etc/ssl/certs/ca-certificates.crt`・`/etc/pki/tls/certs/ca-bundle.crt`・`/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`・`/etc/ssl/ca-bundle.pem`・`/etc/ssl/cert.pem`）の最初にあるものから読みます。`SSL_CERT_FILE`・`SSL_CERT_DIR` で CA を差し替える使い方は効きません。別の CA で検証するには `std.tls.connect_with` の `ca_file` に PEM を渡してください。
-- ネイティブ生成に下ろせない機能（一部の `std.tls`・FFI など）はインタプリタ同梱バンドルに退避し、`ksn build --release` では E9040 で失敗します（`--release --allow-bundle` で退避を許可）。下ろせない形は `ksn check` が先に指し、同じ意味で下ろせる書き方のある形は誤り E9041（書き換え先つき）、それ以外は警告 W9040 です。
+- ネイティブ生成に下ろせない形（一部の `std.tls`・FFI など）や必要なコンパイラが無い場合、`ksn build`（デバッグも `--release` も）は理由つきの E9040 で失敗します（インタプリタ同梱バンドルへの退避は廃止しました。`--allow-bundle`・`--native-required` も廃止）。`ksn test --both` は下ろせないテストだけを E9040 で失敗にします。下ろせない形は `ksn check` が先に指し、同じ意味で下ろせる書き方のある形は誤り E9041（書き換え先つき）、それ以外は警告 W9040 です。まだ下ろせない主な形は、スレッドへ渡す局所の `Mutex`、128 ビット整数の `checked_neg`・`checked_abs`・`checked_shl`・`checked_shr`・宛先が 128 ビットの `try_from_*`・`parse`、wasm32 専用の関数を使うパッケージのホスト向けのビルドです（[既知の制限](docs/known-limitations.md)）。
 - 配列は Copy の値で、`let`・代入・`capture [move x]`・`for v in x`・`*r` の写しは元と記憶を共有しません（3 実行系で同じ）。局所の配列の配列の丸ごとの写しは KIR に下ろせず、`ksn build --release` は E9040 で失敗します（`docs/known-limitations.md`）。
 - 手書きの `impl core.ops.Drop` の `drop` は、スコープの終わり（宣言の逆順）・再代入・`core.mem.drop`・文の終わりの一時値で呼ばれます（`ksn run` / `ksn test` / ネイティブで同じ。実行は KIR で、手書きの `Drop` を持つパッケージは木走査へ退避せず、KIR に下ろせなければ理由付きで失敗します）。KIR に下ろせない形が含まれる場合の失敗は `docs/known-limitations.md` を参照してください。`ksn debug` / `ksn dap` も VM で走るので、手書きの `Drop` を持つパッケージもデバッグできます。
 - `ksn fix` が自動修正できるのは一部の診断（E1108 / E1020 / E2041 / E2042）のみです。
@@ -127,10 +127,11 @@ ksn build --release
 - VM の `block_on_threads` で、ロックを持ったまま `std.thread.sleep` するタスクがあると、ほかのタスクがそのロックを待つ間に誤って deadlock（101）と判断されることがあります。ネイティブ（`ksn build`）では正しく動きます。
 - `dyn` 型・クロージャの C 関数ポインタ渡し（`core.ffi.trampoline` が必要）など、一部は未対応または制限あり。
 
-- 区別型・範囲型の基の型は整数 12 型だけです。範囲型の `T.new(..)` は整数リテラルだけで、範囲を使う算術の証明は未実装です。契約 `pre` / `post` の静的な証明は限られた形だけです (示せない形は E4043・E4044)。
+- 区別型・範囲型の基の型は整数 12 型だけです。範囲型の `T.new(..)` は整数リテラルだけです。範囲型を使う証明は、`x.get() ± k` の溢れ・下端が 1 以上の範囲型 (`core.num.NonZeroU8` ほか) の `n.get()` による `/` `%`・上端が N 未満の範囲型による固定長配列の添字だけで、`Vec`・スライスの添字は `panics never` で書けません。契約 `pre` / `post` の静的な証明は限られた形だけです (示せない形は E4043・E4044)。
 - 環境を持つクロージャを型を消した関数値として持ち運ぶには `alloc.closure.pack(f)?` で包みます (E4040)。包んだ値は所有の `alloc.closure.Closure` (Copy / Clone でない。複製は `try_clone`) で、取り込める型はスカラー・`&str`・`move` した `Vec` / `String` です。`ksn fix` の E4040 の直しは限られた形だけです。参照を要素に持つ配列と、参照を取り込む閉包を総称の型引数に通して外へ出す形は E3060 です。
 - `std.secret.Secret<T>` は `expose` が `&T` を返す形で、0 消しと定数時間比較の保証はありません。`HashMap.with_seed` の種は反復順を変えません。
 - G14 の socket: 範囲つきの網の葉だけを持つ実行体は AF_UNIX (`io.display` が無いとき) と、範囲がすべて IP・CIDR のときの UDP などを拒みます (宛先は見ません。名前の範囲では UDP を通します)。`io.display` だけの実行体は AF_INET・AF_INET6 を拒むので TCP 経由の X11 は使えません。
+- `[scope]` の `io.net.connect` / `io.net.listen` には `unix:/絶対パス` (UNIX ソケット) も書けます。字面の完全一致で、OS の層は宛先のパスを絞れません。入口の `heap M` が数えるのは `alloc.raw.Buf` の確保だけです。検算器の型つきの Ptr の確かめは空間の安全 (型と範囲) だけで、借用の時間の安全とデータ競合は前段の判定です (前提と範囲は [既知の制限](docs/known-limitations.md))。
 - 再現可能ビルド: sysroot の識別子は中身の hash で、musl の静的リンク・`--verify-reproducible`・`ksn audit` は未です。`ksn verify-bin --rebuild` は同じ ksn・同じ sysroot の hash のときだけ一致を確かめます。
 - Option / Result のコンビネータ (E2076)・`core.iter` のアダプタ (E2077)・`let _名前 = e` (E2078) は利用者のコードで禁止です。詳しくは [既知の制限](docs/known-limitations.md)。
 

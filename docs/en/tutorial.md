@@ -470,7 +470,7 @@ tutorial_bindgen ok
 
 ## 6. Cross builds (`x86_64-windows-gnu` / `aarch64-linux-gnu` / `wasm32-wasi`)
 
-With `ksn build --target <triple>` you can build a native executable for a target different from the host. The output goes to `target/<triple>/<debug|release>/`, and no bundle is created.
+With `ksn build --target <triple>` you can build a native executable for a target different from the host. The output goes to `target/<triple>/<debug|release>/`.
 
 The real package is in `examples/tutorial_cross/` (a simple program that prints "tutorial_cross ok").
 

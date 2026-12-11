@@ -33,10 +33,10 @@
 - M0 本書。
 - M1 デバッガ (`ksn debug` / DAP) を VM に。木走査版は `--engine=tree` の裏に残す。
 - M2 `--watch` を VM 既定で通す。
-- M3 クロージャ・大きな値の下ろし (退避理由の最大のもの)。
-- M4 spawn 失敗・`block_on_threads`・`std.tls`・`mem.load` 型。
-- M5 extern の値渡し・アドレス、`ksn test --both` の退避なし。
-- M6 ビルドのバンドルを VM 同梱にし、さらに退避ごと捨てる。Windows の扱い。
+- M3 クロージャ・大きな値の下ろし (退避理由の最大のもの)。済 (取り込みのある閉包の値は `alloc.closure.pack`、const パラメータの単相化 `t.fill::<2>`、配列の戻り値。枝 w/s5clo・w/s5d3・w/s5m56)。
+- M4 spawn 失敗・`block_on_threads`・`std.tls`・`mem.load` 型。済 (`spawn` は `JoinHandle` をそのまま返し、失敗は全実行系で panic 101。枝 w/s5m4)。
+- M5 extern の値渡し・アドレス、`ksn test --both` の退避なし。済 (extern の値渡しは `vm/cabi.rs`、関数のアドレスは検査器が E5003 で拒むので届かない。`--both` の退避は M6 で無くなった)。
+- M6 ビルドのバンドルを VM 同梱にし、さらに退避ごと捨てる。Windows の扱い。**済 (2026-12-11、枝 w/s5m6・w/m6lower)。** VM を同梱するバンドルへの差し替えはせず、退避ごと捨てた: `ksn build` は下ろせない形を E9040 で止め、`ksn test --both` は下ろせないテストだけを E9040 で失敗にする。`--allow-bundle`・`--native-required`・`.ksn-artifact`・信頼の印の理由 `bundle` / `allow-bundle` は消えた。E9040 になる形を減らすために、`Result` / `Option` で終わるテスト・`cmp`・反復子の値・局所の `Mutex`・`Vec<Box<dyn Trait>>`・128 ビットの `Option` / `Result` のペイロードなどを LLVM に下ろし、`VecDeque` は `alloc.vec.Vec` の上に Kasane で書いた。Windows の VM の `std.process` は実行時の `Unsupported` のままで、診断にはしていない (ホスト開発は対象外)。
 - M-last 木走査 (`interp.rs`・`natives.rs`・`value.rs` の木走査固有部・`ffi_interp.rs`・デバッガの木走査版)・`--engine=tree`・バンドルを削除。`engine_compare.py` を VM 対 LLVM に。
 各段は「VM が受け持つ範囲を広げ、木走査との出力が一致」を条件に進め、木走査側は M-last まで消さない。
 
@@ -57,12 +57,12 @@
 
 ## 5. M1 のデバッガの制限 (M-later)
 
-VM 版デバッガ (M1) は次を後回しにしている。木走査版を消す (M-last) 前に埋める。
-- 式の評価でメソッド呼び出し (`x.len()` など) が使えない。純粋な関数の呼び出し (`t.add(1i32, 2i32)`) は使える。
-- `Vec` / `String` / `HashMap` の中身は `<vec>` と出す (ヘッダの配置を読んで要素を出す表示が要る)。
-- `unsafe` ブロックを含むパッケージは VM でデバッグできない (`vm::has_unsafe_block` の退避と同じ理由。生ポインタの検査を VM に移すとき一緒に解く)。
-- スレッドは main だけ (`threads` は 1 本)。複数スレッドの実行器・`std.thread.spawn` の停止は未対応。
-- DAP の `column` は字下げ幅 + 1 の近似 (1 行 1 文の正規形に依存)。
+VM 版デバッガ (M1) の後回しは、2026-12-11 に次のとおり埋めた (枝 w/s5dbg)。木走査版を消す (M-last) 前に残るのは最後の 2 項目だけ。
+- 式の評価でメソッド呼び出しが使える: 組み込み (`len` など) と、利用者のメソッド (`p.sum()`)。値渡しの `self`・構造体の引数も使え、`&mut self` は写しの上で走る (元の値は変わらない)。プログラムが呼ばないメソッドも、デバッグ時は下ろしの根に足すので使える (総称は不可)。
+- `Vec<スカラー>` は `[7, 8]`、`HashMap` は `{k: v}` (どちらも最大 64 個)。`String` の中身は従来どおり。
+- `unsafe` を含むパッケージもデバッグできる (VM の意味で止める。`ksn run` が木走査へ退避する形では結果が割れうるので、stderr に注記を出す。ピンの判定が割れる形は `Ins::PtrCheck` が内部エラーで止まる)。
+- スレッド一覧は `block_on_threads` の協調ワーカーを出し、`stopped` に止まったワーカーの番号を載せる。`std.thread.spawn` は協調実行 (join まで走る) なのでスレッドは増えない。端末版は止まっているワーカー以外のスタックを読めない (未対応)。
+- DAP の `column` は構文木の桁 (記さない行だけ字下げ + 1)。クロージャの本体の関数にも行表を登録するので、`std.thread.spawn` の閉包の中にもブレークが付く。`std.task` の閉包の中にもブレークが付く。
 
 ## 6. 線 3: 閉包値と関数値 (`vm/lane-closure`)
 

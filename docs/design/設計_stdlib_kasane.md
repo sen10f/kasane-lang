@@ -20,7 +20,7 @@
 ### 検証 (Kasane 版が既定)
 
 - `cargo test --release` 全件が通る。`tests/native_ratio.py`: linear_ok 105/105、examples 14/14、perf 8/8 (下がっていない)。
-- `examples/` 全パッケージの `ksn test --both` が通り (LLVM 比較、バンドル退避 0)、`ksn run` と `ksn build` の出力が一致する (demo / tour / more_coll / features / more_str / plugins / json)。
+- `examples/` 全パッケージの `ksn test --both` が通り (LLVM 比較。下ろせない形は E9040)、`ksn run` と `ksn build` の出力が一致する (demo / tour / more_coll / features / more_str / plugins / json)。
 - `stage0/tests/raw_buf.rs` の `vec_methods_written_in_kasane_match_the_builtin_ones_natively`: 木走査 (組み込み) と Kasane 版のネイティブの出力が一致し、`alloc.vec.Vec.push<..>` が KIR に現れる。
 
 ### 性能 (ネイティブ、`perf/run_perf.py --repeat 5`、LLVM の列、ミリ秒。切り替え前後)
@@ -35,7 +35,8 @@
 
 ### まだ外せないもの (d)
 
-- **木走査の `Val::Vec`**: 2026-11-15 に `Vec` の値を構造体 `{ buf }` にして外した (下の「木走査の Vec」の節)。`Val::Vec` は `Buf` の格納 (`items`) と `VecDeque` に残る。
+- **木走査の `Val::Vec`**: 2026-11-15 に `Vec` の値を構造体 `{ buf }` にして外した (下の「木走査の Vec」の節)。`Val::Vec` は `Buf` の格納 (`items`) に残る (`VecDeque` は 2026-12-10 に Kasane へ移した。次の項)。
+- **`VecDeque`**: 2026-12-10 (枝 w/m6lower) に `alloc.vec.Vec` の上に Kasane で書いた (`spec/stdlib/alloc/collections.ksn` / `.ksnr`。型の欄は `items: Vec<T, A>` 1 つで、sig の関数宣言を本体へ移し、`natives.rs` の `VecDeque.new` と `kverify/kir_intrinsics.rs` の行を外した)。先頭の出し入れは O(n) で、木走査の組み込みと同じ。リングバッファ化は性能の話で、必要になってからにする。これで `VecDeque` を使う入力もバンドルへ退避せず LLVM に下りる (バンドルの退避自体も M6 で廃止した)。
 - **KIR の `Kind::Vec` (24 バイトのヘッダ)**: `Vec` の局所変数・フィールド・`v[i]`・`for`・`v.get(i)`・drop はヘッダの専用経路のまま。`Buf` の下ろし (`kir_lower_buf.rs`) と `pop` / `remove` / `clear` / `get` / `as_slice` の組み込みの操作がその上にあるので、
   外すには `Vec` を単相化した構造体にして `v.get(i)` → `v.as_slice().get(i)` の読み替えと、`Buf` のヘッダ操作を `Kind::Buf` として独立させる必要がある。
 - `String` の基本メソッドは段 1〜3 を済ませた (下の「String」の節)。整形・比較・`from_str` / `join` / `replace` は組み込みのまま。`try_clone` と `with_capacity` の Kasane 版は、木走査が `Val::Vec` を作る組み込みと衝突するため入れていない。
@@ -148,7 +149,7 @@ hashmap 基準 6.0 ms / 新 1.3 ms、vecops 4.5 / 2.9、structs 2.6 / 1.6。入�
 ### 段 2・段 3 の検証
 
 - `tests/native_ratio.py`: 下限を下回らない (下の数字)。`ksn check-stdlib`: 0 件。examples・`selfhost/parse`・`apps/todo` の `check` は 0 件。
-- examples の全パッケージで `ksn build --backend llvm` が下り (バンドルの退避 0)、ネイティブと `ksn run` の出力が一致 (`kvlib` は library のため対象外)。
+- examples の全パッケージで `ksn build --backend llvm` が下り (下ろせない形は E9040)、ネイティブと `ksn run` の出力が一致 (`kvlib` は library のため対象外)。
 - 新しいテスト `stage0/tests/kir_map_kasane.rs`: 構造体のフィールドに置いた `HashMap<String, 構造体>` を `self.map.insert` / `get` / `get_mut` で使う (記号表の必須形)、
   `get_mut` が書いた値が残る、`for (k, v) in m.iter()` の挿入順 (削除後も相対順を保つ)、`BtreeMap<u32, _>` の操作。すべて木走査とネイティブ (退避なし) の出力が一致。
 - 既存のテストの期待の変更 (理由つき): `kir_lower3.rs` の `kir_map_reports_unsupported_methods_with_a_reason` は、`get_mut` が下りるようになったので

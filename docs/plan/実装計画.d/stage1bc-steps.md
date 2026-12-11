@@ -553,6 +553,7 @@
 - 当たりうる止まる条件: Q6。
 
 **T1 退避の成果物の `trusted = false` (S。U1 の後)**
+- (2026-12-11 の注記: バンドルの廃止で `.ksn-artifact` と、`.ksn-trust` の理由 `bundle` / `allow-bundle` は消えた。残る理由は `wasm`・`untrusted-toolchain`・`debug`。)
 - `.ksn-artifact` は残す。隣に `.ksn-trust` (`trusted` と `reason = bundle|debug|allow-bundle|untrusted-toolchain|wasm|external-tool`) を書く。
 - trusted = true は、release・native・埋め込みの道具だけ・wasm でない・旗なし、のときだけ。KSN_SYSROOT を使うクロスビルド (release.sh の aarch64) は常に false。
 - `untrusted output: <reason>` の 1 行を出す。キャッシュを再利用したときも同じ値になる。
