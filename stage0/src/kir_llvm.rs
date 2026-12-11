@@ -2341,9 +2341,9 @@ impl<'a> Fe<'a> {
 
     fn field_w(&self, t: Ty) -> R<u32> {
         match t {
-            Ty::Unit | Ty::Res(..) => Err(format!("型 {} は集成体のフィールドにできない", t.name())),
-            // `Option<P>` の幅はバイト単位に広げた枠 (kir.rs の `size_of` と同じ)。
-            Ty::Opt(_) => Ok(size_of(self.aggs, t) * 8),
+            Ty::Unit => Err(format!("型 {} は集成体のフィールドにできない", t.name())),
+            // `Option<P>` / `Result<T, E>` の幅はバイト単位に広げた枠 (kir.rs の `size_of` と同じ)。
+            Ty::Opt(_) | Ty::Res(..) => Ok(size_of(self.aggs, t) * 8),
             t => Ok(size_of(self.aggs, t) * 8),
         }
     }
@@ -2356,7 +2356,7 @@ impl<'a> Fe<'a> {
                 self.canon_i(t, v)
             }
             Ty::Ptr(_) | Ty::FnPtr(_) | Ty::Ref(..) => self.t(format!("ptrtoint ptr {} to {}", v, pty())),
-            Ty::Opt(_) => {
+            Ty::Opt(_) | Ty::Res(..) => {
                 let w = self.field_w(t)?;
                 let src = self.lt(t);
                 self.t(format!("zext {} {} to i{}", src, v, w))
@@ -2374,7 +2374,7 @@ impl<'a> Fe<'a> {
             Ty::F32 => self.line(format!("{} = bitcast i32 {} to float", dst, b)),
             Ty::F64 => self.line(format!("{} = bitcast i64 {} to double", dst, b)),
             Ty::Ptr(_) | Ty::FnPtr(_) | Ty::Ref(..) => self.line(format!("{} = inttoptr {} {} to ptr", dst, pty(), b)),
-            Ty::Opt(_) => {
+            Ty::Opt(_) | Ty::Res(..) => {
                 // フィールドの幅 (上のバイトは 0) から、枠とタグの幅 (`1 + 枠`) へ切り詰める。
                 let ty = self.lt(t);
                 let w = self.field_w(t).unwrap_or_else(|_| self.opt_bits_of(t));

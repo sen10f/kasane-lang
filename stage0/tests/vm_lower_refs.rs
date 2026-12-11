@@ -45,10 +45,9 @@ fn check_eq_ref_against_value() {
 }
 
 /// move で取り込んだ局所を `&mut self` で参照を返すメソッドの受け手にすると、返った参照を通した書き込みが
-/// 呼び出しをまたいで残る必要がある (取り込みは呼び出しごとに値で渡す)。黙って状態を失わず、下ろせないとする:
-/// VM は理由を出して止まり (退避なし)、ネイティブのリリースは E9040。木走査は状態を持ち越す。
+/// 呼び出しをまたいで残る必要がある (取り込みは枠の状態の置き場の番地で渡す)。VM・ネイティブとも状態を持ち越す。
 #[test]
-fn move_capture_mut_self_ref_receiver_refused() {
+fn move_capture_mut_self_ref_receiver_keeps_state_across_calls() {
     let src = "type t.Cell
     n: u64
 end t.Cell
@@ -73,15 +72,8 @@ fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics may
     std.io.print_line(\"ok\")
 end t.main
 ";
-    let t = Tmp::new("vlr_move_recv", src);
-    let vm = run(&["run", "--engine=vm"], &t.0);
-    let vm_err = text(&vm.stderr);
-    assert_eq!(vm.status.code(), Some(1), "{}{}", text(&vm.stdout), vm_err);
-    assert!(vm_err.contains("E9040") && vm_err.contains("move で取り込んだ c"), "{}", vm_err);
-    let nat = Command::new(exe()).args(["build", "--release"]).current_dir(&t.0).env("KSN_CACHE_DIR", t.0.join("ksn_cache")).output().unwrap();
-    let err = text(&nat.stderr);
-    assert_eq!(nat.status.code(), Some(1), "{}{}", text(&nat.stdout), err);
-    assert!(err.contains("E9040") && err.contains("move で取り込んだ c"), "{}", err);
+    let out = three_way("vlr_move_recv", src);
+    assert_eq!(out, "ok\n");
 }
 
 /// `&mut self` のメソッドが返す `Option<&mut u32>` (`Some(&mut self.a)`) を通した書き込みが、受け手の局所に届く
