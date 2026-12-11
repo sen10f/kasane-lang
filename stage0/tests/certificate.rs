@@ -90,6 +90,21 @@ fn certificate_never_claims_more_than_the_ledger() {
     assert!(prop(&v, "G10")["strength"].as_str().unwrap().starts_with('未'));
 }
 
+/// static の場所の初期化 (`ksn.static.*`) は uses の免除を持たず、panic だけ呼び元に伝えない免除が前提 STATIC_FN に載り、G2・G6 は段 3 の列 (w/s5c)。
+#[test]
+fn place_static_lists_only_the_panic_exemption() {
+    let src = "static t.A: (u64, u64) = t.mk()\n\nfn t.mk() -> (u64, u64) const uses [] panics never\n    (1u64, 2u64)\nend t.mk\n\nfn t.get() -> &'static (u64, u64) uses [] panics never\n    &t.A\nend t.get\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"hi\")?\n    core.mem.drop(t.get())\n    Ok(())\nend t.main\n";
+    let t = Tmp::new("cert_static", src);
+    let o = build(&t.0, &t.0.join("cache"), &["--release"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    let v = parsed(&cert(&t.0).unwrap());
+    let a = v["assumption"].as_array().unwrap().iter().find(|a| a["name"].as_str() == Some("STATIC_FN")).expect("STATIC_FN の前提");
+    assert!(a["detail"].as_str().unwrap().contains("panic"));
+    let ledger: toml::Value = toml::from_str(&fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../spec/guarantees.toml")).unwrap()).unwrap();
+    let g2 = ledger["guarantee"].as_array().unwrap().iter().find(|g| g["id"].as_str() == Some("G2")).unwrap();
+    assert_eq!(prop(&v, "G2")["strength"], g2["strength"]["stage3"]);
+}
+
 #[test]
 fn assumptions_are_listed_by_name() {
     let (_t, c) = release("cert_assume");

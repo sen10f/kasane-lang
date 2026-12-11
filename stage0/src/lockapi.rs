@@ -669,6 +669,21 @@ pub fn add_stage3(r: &mut Recs, dp: &Package, m: Option<&crate::kir::Module>, wh
     ));
 }
 
+/// 標準ライブラリの公開の関数 (総称でないもの) の KIR の hash を `鍵<TAB>hash` の行で並べた文面 (鍵の順)。取り方は `api.kir` と同じ `func_hash`
+/// (利用者の lock と同じ仕組み)。固定の置き場は `spec/stdlib/kir.pins`、照合は試験 `stdlib_kir_pins`。下ろせない関数は載せない。
+pub fn std_kir_pins(p: &crate::program::Program, m: &crate::kir::Module) -> String {
+    let mut rows: Vec<String> = p
+        .defs
+        .iter()
+        .filter(|d| crate::project::is_stdlib_file(&d.file) && d.kw == "fn" && d.body.is_some() && (d.header.split_whitespace().last() == Some("pub") || d.has_impls) && d.generics.iter().all(|g| g.0 == "life"))
+        .filter_map(|d| m.funcs.iter().find(|f| f.key == d.name && f.origin == crate::kir::Origin::Stdlib))
+        .map(|f| format!("{}\t{}\n", f.key, crate::kverify::trust::func_hash(f)))
+        .collect();
+    rows.sort();
+    rows.dedup();
+    rows.concat()
+}
+
 /// 信頼の表と `origin = user X` の帰属を `m` に付ける (信頼の変換 2.2 の 2、段 5。前段の仕事)。`rows` は `[trusted]` の項目を持つパッケージ X と、
 /// X だけを下ろした KIR (`None` は下ろせなかった。一覧が空になり X の関数はすべて trust = none に格下げされる)。帰属はソースの定義の FQN
 /// (総称のインスタンスは `<` の前) で決め、一覧は X だけを下ろした KIR の総称でない関数の hash から作る。検算器 (`kverify::trust`) が

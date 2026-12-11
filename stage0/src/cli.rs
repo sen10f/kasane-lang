@@ -2403,6 +2403,11 @@ fn cmd_kir(rest: &[String]) -> i32 {
         return 101;
     }
     let lo = crate::kir_lower::lower_user(&prog, &user);
+    // 標準ライブラリの公開関数の KIR の hash の一覧 (spec/stdlib/kir.pins。試験 stdlib_kir_pins が照らす。更新は人が走らせる)。
+    if fqn == "--std-pins" {
+        print!("{}", crate::lockapi::std_kir_pins(&prog, &lo.module));
+        return 0;
+    }
     if lo.module.find(fqn).is_none() {
         match lo.unsupported.iter().find(|(k, _)| k == fqn) {
             Some((_, why)) => eprintln!("ksn kir: {} は未対応: {}", fqn, why),
