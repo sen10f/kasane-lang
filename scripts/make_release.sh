@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # make_release.sh VERSION [OUTDIR]
 # 配布用 tarball ksn-<版>-x86_64-linux-gnu.tar.gz を作る。glibc 2.31 を対象に cargo-zigbuild でビルドするので、
-# Debian 12 (2.36)・Debian 13・Arch の現行で動く。標準ライブラリは実行体に埋め込み済み (stdlib ディレクトリは同梱しない)。
+# `ksn` 本体は Debian 12 (2.36)・Debian 13・Arch の現行で動く (release の実行体を動かすには Linux 6.7 以降が別に要る)。標準ライブラリは実行体に埋め込み済み (stdlib ディレクトリは同梱しない)。
 # 前提 (利用者領域に入れる): zig 0.15.x (PATH か ZIG_DIR)、`cargo install cargo-zigbuild`、LLVM 20 の静的ライブラリ
 # (scripts/build_llvm.sh の成果、KSN_LLVM_PREFIX、既定 ~/llvm-ksn/install)、PATH に clang (実行時の C のビットコード用)。
 # 既にビルド済みの実行体を使うなら KSN=<パス> を渡す (版の確認だけして詰める)。

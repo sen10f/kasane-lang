@@ -29,6 +29,8 @@ To build the alpha from source, you need the following.
 | Python | 3.10 or later (for spec verification and integration tests) |
 | Git | To fetch the source, and for `git`-type dependency packages |
 
+An executable built with `ksn build --release` needs Landlock ABI 4 at start-up and so runs only on Linux 6.7 or later (otherwise it stops with exit code 101; it does not start on Debian 12 or Ubuntu 22.04, although `ksn` itself runs there).
+
 Running on a macOS host is not supported. Windows binaries can be cross-compiled from Linux, but a development environment on a Windows host is not supported either. See [Known limitations](docs/en/known-limitations.md) for details.
 
 ## Installation

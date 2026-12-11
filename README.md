@@ -29,6 +29,8 @@ Rustの構文をベースにKokaからエフェクトシステムとAdaから型
 | Python | 3.10 以上（仕様検証と統合試験用） |
 | Git | ソースの取得と、`git` 型の依存パッケージ用 |
 
+`ksn build --release` で作った実行体は、起動時に Landlock ABI 4 を要るので Linux 6.7 以降でだけ動きます (満たさないと終了コード 101 で止まり、Debian 12・Ubuntu 22.04 では起動しません。`ksn` 本体はそれらでも動きます)。
+
 macOS でのホスト実行は未対応です。Windows バイナリは Linux からクロスコンパイルできますが、Windows 上のホスト開発環境も未対応です。詳細は [既知の制限](docs/known-limitations.md) を参照してください。
 
 ## 導入

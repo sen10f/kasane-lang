@@ -11,8 +11,9 @@ Kasane is "a contract-oriented systems language in which an LLM writes and a mac
 ## 2. Requirements
 
 - Host OS: Linux (x86_64). macOS is not supported. Development on a Windows host is not supported either, but cross-compiling from Linux to Windows is possible.
-- This binary release (`ksn-<version>-x86_64-linux-gnu.tar.gz`): runs on x86_64 Linux with glibc 2.30 or later (the targets checked are current Debian 12, Debian 13 and Arch; the required glibc version is written in `REQUIRES.txt` in the tarball). LLVM and the linker (lld) are inside the executable, so clang, ld and LLVM are not needed. The only shared libraries are glibc's `libc` / `libm` / `libpthread` / `libdl`.
+- This binary release (`ksn-<version>-x86_64-linux-gnu.tar.gz`): runs on x86_64 Linux with glibc 2.30 or later (for `ksn` itself, the targets checked are current Debian 12, Debian 13 and Arch; the required glibc version is written in `REQUIRES.txt` in the tarball). LLVM and the linker (lld) are inside the executable, so clang, ld and LLVM are not needed. The only shared libraries are glibc's `libc` / `libm` / `libpthread` / `libdl`.
 - C development files on the user's machine (the crt object files and libgcc), which `ksn build` (native generation) uses:
+- Environments that can run an executable built with `ksn build --release` are limited to Linux 6.7 or later. Just before start-up the executable applies Landlock ABI 4 (which narrows TCP ports; introduced in Linux 6.7) and seccomp to itself, and on a kernel without ABI 4 it stops with exit code 101 (the sandbox is not weakened). On Debian 12 (kernel 6.1) and Ubuntu 22.04 (5.15) `ksn` itself runs but the release executables it produces do not start (Debian 13 and Ubuntu 24.04 or later are fine). `ksn check` / `test` / `run` (VM) are not affected.
   - Debian / Ubuntu: `sudo apt install libc6-dev libgcc-12-dev` (Debian 12. On Debian 13 it is `libgcc-14-dev`. Installing `gcc` brings in everything.)
   - Arch: `sudo pacman -S gcc glibc` (`gcc` provides crtbeginS.o and libgcc in `/usr/lib/gcc/x86_64-pc-linux-gnu/<version>/`)
   - If something is missing, `ksn build` fails and shows the missing file and the package to install. `ksn check` / `test` / `run` do not need these.
@@ -20,7 +21,7 @@ Kasane is "a contract-oriented systems language in which an LLM writes and a mac
 
 ## 3. Installation (steps we actually verified)
 
-Download the tarball (`ksn-<version>-x86_64-linux-gnu.tar.gz`) from the GitHub Release and extract it. The targets are Arch Linux and Debian 12 or later (the required glibc is 2.30 or later).
+Download the tarball (`ksn-<version>-x86_64-linux-gnu.tar.gz`) from the GitHub Release and extract it. `ksn` itself runs on Arch Linux and Debian 12 or later (the required glibc is 2.30 or later). Executables built with `ksn build --release` run only on Linux 6.7 or later (section 2).
 Extract the tarball and put `ksn` on your PATH. The licenses are `LICENSE-MIT` / `LICENSE-APACHE`, the bundled third-party licenses are in `THIRD_PARTY_LICENSES`, and integrity is checked with `SHA256SUMS`.
 
 ```bash
@@ -115,7 +116,7 @@ Output: `double: 4`. At the end of the build, `built: target/release/hello (nati
 
 - The default execution engine for `ksn run` / `ksn test` is the VM (KIR → bytecode). A form that cannot be lowered to the VM falls back to the tree walker, and then one line `vm engine skipped: <reason>; falling back to the tree walker` is written to stderr (with `--engine=vm` / `KSN_ENGINE=vm` it does not fall back: it prints the reason and fails). If the output looks wrong, compare with `--engine=tree` (or `KSN_ENGINE=tree`) and let us know. `--watch` uses the tree walker. The VM reserves a large virtual region at startup, so if you set `ulimit -v`, use 8 GB or more (with a smaller limit, large I/O causes an `AllocError` panic or a fallback to the tree walker). Standard output is written line by line in the tree walker, the VM and native alike (when printing a lot, it is faster to gather the text into one string and print it once).
 - Running and building on a macOS host is not supported. Development on a Windows host is not supported either (cross-building from Linux is possible).
-- Distributions are for x86_64 Linux only (Arch, Debian 12 or later). The license is MIT or Apache-2.0 (`LICENSE-MIT` / `LICENSE-APACHE`; the bundled LLVM and others are in `THIRD_PARTY_LICENSES`).
+- Distributions are for x86_64 Linux only (`ksn` itself on Arch and Debian 12 or later; release executables need Linux 6.7 or later). The license is MIT or Apache-2.0 (`LICENSE-MIT` / `LICENSE-APACHE`; the bundled LLVM and others are in `THIRD_PARTY_LICENSES`).
 - The checker (`ksn check`) aims to reject code that must not pass, but holes are still being found in hole-hunting (fixed ones are in `stage0/tests/data/unsound/`). For code where safety matters, also verify native builds with ASan or similar. If you find a wrong acceptance, please tell us.
 - A package that uses `[native]` in `kasane.toml` (linking C libraries), including through its dependencies, must write `native = true` in `[unsafe]` (otherwise E9024). This is because a C library can run code at startup; you can list them with `ksn unsafe`.
 - There is no central public package registry. You can publish to a registry (or a path) with `ksn publish --registry <URL>`. Dependencies are specified in `kasane.toml` by a local path or a Git URL + commit hash.

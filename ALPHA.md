@@ -11,16 +11,17 @@ Kasane は「LLM が書き、機械が検証する、契約重視のシステム
 ## 2. 動作要件
 
 - ホスト OS: Linux（x86_64）。macOS は未対応です。Windows ホストでの開発も未対応ですが、Linux から Windows 向けへのクロスコンパイルは可能です。
-- このバイナリ版 (`ksn-<版>-x86_64-linux-gnu.tar.gz`): glibc 2.30 以上の x86_64 Linux で動きます (Debian 12・Debian 13・Arch の現行で確認する対象。tarball の `REQUIRES.txt` に要る glibc の版を書いてあります)。LLVM とリンカ (lld) は実行体に入っているので、clang・ld・LLVM は要りません。共有ライブラリは glibc の `libc` / `libm` / `libpthread` / `libdl` だけです。
+- このバイナリ版 (`ksn-<版>-x86_64-linux-gnu.tar.gz`): glibc 2.30 以上の x86_64 Linux で動きます (`ksn` 本体は Debian 12・Debian 13・Arch の現行で確認する対象。tarball の `REQUIRES.txt` に要る glibc の版を書いてあります)。LLVM とリンカ (lld) は実行体に入っているので、clang・ld・LLVM は要りません。共有ライブラリは glibc の `libc` / `libm` / `libpthread` / `libdl` だけです。
 - `ksn build` (ネイティブ生成) が使う、利用者のマシン側の C の開発ファイル (crt 目的ファイルと libgcc):
   - Debian / Ubuntu: `sudo apt install libc6-dev libgcc-12-dev` (Debian 12。Debian 13 は `libgcc-14-dev`。`gcc` を入れれば一式入ります)
   - Arch: `sudo pacman -S gcc glibc` (`gcc` が `/usr/lib/gcc/x86_64-pc-linux-gnu/<版>/` の crtbeginS.o・libgcc を持ちます)
+- `ksn build --release` で作った実行体を動かす環境は Linux 6.7 以降に限ります。実行体は起動の直前に Landlock ABI 4 (TCP のポートを絞る。Linux 6.7 で入る) と seccomp を自分に掛け、ABI 4 が無いカーネルでは終了コード 101 で止まります (サンドボックスは弱めません)。Debian 12 (カーネル 6.1)・Ubuntu 22.04 (5.15) では `ksn` 本体は動きますが、生成した release の実行体は起動しません (Debian 13・Ubuntu 24.04 以降は可)。`ksn check` / `test` / `run` (VM) は影響を受けません。
   - 足りないとき `ksn build` は見つからないファイルと入れる package を示して失敗します。`ksn check` / `test` / `run` はこれらを要しません。
 - ソースから自分でビルドするだけなら: Rust（cargo）、clang か gcc、Python 3.10 以上、git。ネイティブ生成の既定ビルドには LLVM 20 開発ファイル・zlib/zstd 開発ファイルも必要です（README の「必要な環境」）。
 
 ## 3. 導入（実際に確認した手順）
 
-配布用の tarball（`ksn-<版>-x86_64-linux-gnu.tar.gz`）を GitHub の Release から取得して展開します。Arch Linux と Debian 12 以降を対象にしています（要る glibc は 2.30 以上）。
+配布用の tarball（`ksn-<版>-x86_64-linux-gnu.tar.gz`）を GitHub の Release から取得して展開します。`ksn` 本体は Arch Linux と Debian 12 以降で動きます（要る glibc は 2.30 以上）。`ksn build --release` の実行体を動かせるのは Linux 6.7 以降です（2 章）。
 配布用の tarball を展開し、`ksn` を PATH に置きます。ライセンスは `LICENSE-MIT` / `LICENSE-APACHE`、同梱の第三者のライセンスは `THIRD_PARTY_LICENSES`、整合の確認は `SHA256SUMS` で行います。
 
 ```bash
@@ -111,7 +112,7 @@ ksn build --release
 
 - `ksn run` / `ksn test` の既定の実行系は VM（KIR → バイトコード）です。VM に下ろせない形は木走査へ退避し、そのときは stderr に `vm engine skipped: <理由>; falling back to the tree walker` を 1 行出します（`--engine=vm` / `KSN_ENGINE=vm` を指定したときは退避せず、理由を出して失敗します）。出力がおかしいときは `--engine=tree`（または `KSN_ENGINE=tree`）と比べて知らせてください。`--watch` は木走査です。VM は起動時に大きな仮想領域を予約するので、`ulimit -v` を付けるなら 8 GB 以上にしてください（それより小さいと、大きな入出力で `AllocError` の panic や木走査への退避になります）。標準出力は木走査・VM・ネイティブのどれも、1 行ごとに書き出します（大量に出すときは文字列にまとめてから 1 回で出すと速い）。
 - macOS でのホスト実行・ビルドは未対応。Windows ホストでの開発も未対応（Linux からのクロスビルドは可能）。
-- 配布物は x86_64 Linux（Arch、Debian 12 以降）だけです。ライセンスは MIT または Apache-2.0（`LICENSE-MIT` / `LICENSE-APACHE`、同梱の LLVM などは `THIRD_PARTY_LICENSES`）。
+- 配布物は x86_64 Linux（`ksn` 本体は Arch、Debian 12 以降。release の実行体を動かす環境は Linux 6.7 以降）だけです。ライセンスは MIT または Apache-2.0（`LICENSE-MIT` / `LICENSE-APACHE`、同梱の LLVM などは `THIRD_PARTY_LICENSES`）。
 - 検査器（`ksn check`）は、通ってはいけないコードを拒むことを目指していますが、穴探しでまだ穴が見つかり続けています（直したものは `stage0/tests/data/unsound/` にあります）。安全性が要るコードでは、ネイティブのビルドを ASan などでも確かめてください。おかしな受理を見つけたら、ぜひ知らせてください。
 - `kasane.toml` の `[native]`（C のライブラリのリンク）を使うパッケージは、依存も含めて `[unsafe]` に `native = true` を書く必要があります（無ければ E9024）。C のライブラリは起動時にコードを実行できるためで、`ksn unsafe` で一覧できます。
 - 中央の公共パッケージレジストリはありません。`ksn publish --registry <URL>` でレジストリ（またはパス）へ公開できます。依存は `kasane.toml` のローカルパスまたは Git URL + コミットハッシュで指定します。
