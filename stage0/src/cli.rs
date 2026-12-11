@@ -1976,10 +1976,10 @@ fn kir_borrowck_union(rep: &mut Report, prog: Option<&Program>, user: &[usize]) 
     let lo = crate::kir_lower::lower_user_lazy(p, user);
     crate::vm::tick("lower_user");
     if probe {
-        let rejected = lo.unsupported.iter().filter(|(_, w)| w.contains(crate::kverify::borrow::BORROW_MARK)).count();
+        let rejected = lo.borrow_rejects.len();
         let (_, st) = crate::kverify::borrow::check_stats(&lo.module);
         eprintln!("borrow-verify: rejected={} checked={} no_note={} arity_mismatch={} ret_lost={}", rejected, st.checked, st.no_note, st.arity_mismatch, st.ret_lost);
-        for (_, w) in lo.unsupported.iter().filter(|(_, w)| w.contains(crate::kverify::borrow::BORROW_MARK)) {
+        for (_, w) in lo.borrow_rejects.iter() {
             eprintln!("borrow-verify-msg: {}", w);
         }
     }
@@ -2086,6 +2086,16 @@ fn lowering_report(rep: &mut Report, p: &Program, user: &[usize], lo: &crate::ki
                 continue;
             }
             rep.add(code, &text, Some(&file), line.max(1), 1, code == "E9041");
+        }
+        // 検算器の借用の検算が拒んだ形 (関数は落とさない)。前段の借用検査が通した形なので処理系の不具合 (E9072)。
+        for (k, why) in &lo.borrow_rejects {
+            if *k != d.name && !k.starts_with(&pre) {
+                continue;
+            }
+            let text = format!("下ろしの検査に失敗: {} (処理系の不具合: 前段の借用検査が通した形を、検算器が署名の注記から確かめて誤りと判断した。報告してください)", why);
+            if !rep.items.iter().any(|x| x.code == "E9072" && x.file.as_deref() == Some(file.as_str()) && x.message == text) {
+                rep.add("E9072", &text, Some(&file), d.line.max(1), 1, true);
+            }
         }
         // 総称の関数は、呼び出しごとの単相インスタンス (`名前<型>`) だけが下りる。インスタンスの無いものは確かめていない。
         if !seen && d.kw == "fn" && d.body.is_some() && d.generics.iter().any(|g| g.0 != "life") && !lo.module.funcs.iter().any(|f| f.key.starts_with(&pre)) {

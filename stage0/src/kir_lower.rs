@@ -126,6 +126,8 @@ pub mod debug;
 /// 下ろしの結果: 対象になった関数と、未対応の関数 (鍵, 理由)。
 pub struct Lowered {
     pub module: Module,
+    /// 検算器の借用の検算 (`kverify::borrow`) が拒んだ関数 (鍵, 理由)。関数は落とさない (`module` に残る)。
+    pub borrow_rejects: Vec<(String, String)>,
     pub unsupported: Vec<(String, String)>,
     /// 関数の鍵 → 命令ごとの行 (VM の行表の元。設計_KIR.md 7 章 13)。下ろした関数だけ (合成した補助関数にはない)。
     pub lines: HashMap<String, FnLines>,
@@ -213,6 +215,10 @@ pub(crate) fn carry_lines(orig: &str, poll: &Func, rn: &[HashMap<VId, VId>], ali
         }
         l.insert(format!("{}.poll", orig), p);
     });
+}
+
+thread_local! {
+    static BORROW_REJ: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
 }
 
 thread_local! {
@@ -3461,7 +3467,13 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
             crate::kir_ptrtype::legalize(&mut m, &aggs);
             // 署名の注記は、中断する関数の変換 (関数を足す・落とす) の後に作る: 変換が落とした関数の注記を残すと形の検査で落ちる。
             m.own = crate::kir_borrowck::signature_notes(p, &m);
+            // 借用の検算 (所有の注記) の拒否は関数を落とさず別に持つ (落とすと前段の `kir_borrowck` が Unknown になり、診断が消える)。呼び手が E9072 にする。
+            let mut borrow_rej: Vec<(String, String)> = vec![];
             for (key, msg) in kir::verify_module(&m) {
+                if msg.contains(crate::kverify::borrow::BORROW_MARK) {
+                    borrow_rej.push((key, msg));
+                    continue;
+                }
                 if std::env::var_os("KSN_DUMP_BAD").is_some() {
                     if let Some(f) = m.funcs.iter().find(|f| f.key == key) {
                         eprintln!("{}", kir::print_func(f));
@@ -3470,6 +3482,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
                 drop.push((key, format!("下ろしの検査に失敗: {}", msg)));
             }
             crate::vm::tick("ll_verify");
+            BORROW_REJ.with(|r| *r.borrow_mut() = borrow_rej);
             if drop.is_empty() {
                 break (m.funcs, m.aggs, m.gen);
             }
@@ -3539,7 +3552,7 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
     module.own = crate::kir_borrowck::signature_notes(p, &module);
     link_effects(p, &module, entry);
     kir::prune_aggs(&mut module);
-    Lowered { module, unsupported: bad, lines: LINES.with(|l| std::mem::take(&mut *l.borrow_mut())) }
+    Lowered { module, borrow_rejects: BORROW_REJ.with(|r| std::mem::take(&mut *r.borrow_mut())), unsupported: bad, lines: LINES.with(|l| std::mem::take(&mut *l.borrow_mut())) }
 }
 
 /// 下ろせなかった関数の一覧を KIR の `unlowered` の形 (鍵の順・重複なし・理由は 1 行で空でない・鍵に空白なし) にする。
