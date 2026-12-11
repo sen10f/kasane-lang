@@ -2628,7 +2628,8 @@ fn place(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         if let Some((Seq::Ptr(mut pp, n), et)) = found {
             // 参照の先の欄: 番地のまま要素の列にすると型つきの Ptr の検算を通らない (参照から要素の列は作れない)。欄を枠の領域へ写して受け手にし、
             // 呼び出しのあとに書き戻す (`&mut` の受け手は排他なので、呼び出しの間に誰も欄を見ない)。
-            if let Some(c) = lw.coll.arr_ref.take() {
+            // 標準ライブラリ・補助の関数は型なしの Ptr の命令を置いてよいので、従来の番地のままの `fat` (写しを指さない結果も返せる)。
+            if let Some(c) = lw.coll.arr_ref.take().filter(|_| super::origin_of(&lw.def.file) == crate::kir::Origin::User) {
                 if let (Ty::Ref(m, Pointee::Agg(ai)), true) = (lw.vty(c), lw.aggs.borrow().typable_elem(et)) {
                     let buf = lw.emit(Ty::Ptr(0), Op::FrameBytes { size: lw.agg_def(ai).size.max(1) });
                     let r = lw.emit(Ty::Ref(true, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: buf });
