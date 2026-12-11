@@ -243,11 +243,8 @@ impl Hdr {
 }
 
 fn parse_hdr(d: &Def) -> Option<Hdr> {
-    // 関数自身の `uses` は最後の ` uses ` (引数の関数型 `fn(..) -> () uses [] panics never` も ` uses ` を持つ)。
-    let head = match d.header.rsplit_once(" uses ") {
-        Some((h, _)) => h,
-        None => d.header.split(" panics ").next()?,
-    };
+    let head = d.header.split(" uses ").next()?;
+    let head = head.split(" panics ").next()?;
     let mut i = head.find(|c| c == '(' || c == '[')?;
     if head.as_bytes()[i] == b'[' {
         i = match_close(head, i)? + 1;
