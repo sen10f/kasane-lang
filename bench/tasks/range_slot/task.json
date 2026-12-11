@@ -1,0 +1,9 @@
+{
+  "id": "range_slot",
+  "title": "範囲型の添字で配列を引く (panic しない)",
+  "order": 33,
+  "spec": "添字を範囲型 `type bench.Slot = usize range 0..=7` で表す (この型の宣言も答案に書く)。bench.slot_at は長さ 8 の配列の i 番目を返す。範囲型の添字なら a[i.get()] が panic しないと検査器が証明できる。bench.pick は usize の x が 0..=7 なら配列の x 番目、8 以上なら 0 を返す。範囲型の値は `bench.Slot.try_from_usize(x)` (Result) で作る。どちらも panics never で宣言すること。",
+  "decl": "type bench.Slot = usize range 0..=7\nfn bench.slot_at(a: &[u8; 8], i: bench.Slot) -> u8\nfn bench.pick(a: &[u8; 8], x: usize) -> u8",
+  "level": "basic",
+  "opt_in": true
+}

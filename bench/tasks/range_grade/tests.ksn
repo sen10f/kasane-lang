@@ -1,0 +1,21 @@
+test bench.grade.test_basic
+    core.check.eq(bench.grade(bench.Percent.new(0u8)), 0u8)
+    core.check.eq(bench.grade(bench.Percent.new(49u8)), 0u8)
+    core.check.eq(bench.grade(bench.Percent.new(50u8)), 1u8)
+    core.check.eq(bench.grade(bench.Percent.new(89u8)), 1u8)
+    core.check.eq(bench.grade(bench.Percent.new(90u8)), 2u8)
+    core.check.eq(bench.grade(bench.Percent.new(100u8)), 2u8)
+end bench.grade.test_basic
+
+test bench.make_percent.test_basic
+    match bench.make_percent(100u8) {
+        Some(p) => core.check.eq(p.get(), 100u8)
+        None => core.panic.panic("100 は範囲内")
+    }
+    match bench.make_percent(0u8) {
+        Some(p) => core.check.eq(p.get(), 0u8)
+        None => core.panic.panic("0 は範囲内")
+    }
+    core.check.eq(bench.make_percent(101u8).is_none(), true)
+    core.check.eq(bench.make_percent(255u8).is_none(), true)
+end bench.make_percent.test_basic
