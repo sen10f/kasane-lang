@@ -6,12 +6,13 @@
 
 - 検算器 `verify.rs` の呼び元・呼び先の 2 か所 (`callee.starts_with(STATIC_FN)`・`f.key.starts_with(STATIC_FN)`) の免除を消した。`cert.rs` の `stage5` は `attributed` だけで決め、前提 `exemption STATIC_FN` の行も消した。`kir_axioms.rs` の試験 `name_exemptions_are_static_fn_only` は `name_exemptions_are_none` に直し、許す前置きの一覧を空にした (CONST_FN は既に撤廃済みなので一覧からも消した)。`kir::STATIC_FN` の定数は鍵の命名として下ろしが使うので残す。
 - 下ろし (`kir_lower.rs` の 1 行): `ksn.static.*` の関数の `may_panic` を false にした。宣言に `panics` の欄が無いため従来は may になり、`panics never` の関数が static を読むと検算器が落ちた (名前の免除で隠れていた)。static の初期化式は const の関数しか呼べない (E2038) ので panic しない。初期化式の効果・panic は検算器が普通に照らす。
+- **残った免除 (正直に)**: 効果・panic の照合の免除は消えたが、`verify.rs` の K12 (添字・算術の証明、`arith::unproven`) だけは `ksn.static.*` を名前で外している。`static t.S: u32 = [1u32, 2u32][1usize]` のような初期化式は検査のとき const として評価済み (E2038・const_eval) で、通常の関数では E4003 で書けない添字が KIR に証拠なしで残るため (免除なしだと engine_compare の `check_ok/const_init_ok.ksn` が「下ろせない」に退避し、床の skip が 0 を超える)。この形を使う static があるモジュールだけ、証明書は前提 `exemption STATIC_FN` (K12 のみ) を載せ G2・G6 を段 3 の列に下げる (`cert.rs` の `static_k12`)。本当に消すには、下ろしが const 評価済みの添字を `index.check` なしの形で出すか、検算器が定数の配列リテラルの添字を示せるようにする (どちらも kir_lower*・arith.rs の別の仕事)。試験 `name_exemptions_are_static_k12_only`・`static_with_const_index_lists_the_k12_exemption`。
 - 試験: `certificate.rs` に `place_static_gets_no_name_exemption` (place static を持つプログラムの証明書に STATIC_FN の前提が無く、G2 が台帳の stage5 の列の強さ)。既存の `vm_lower_static` の 10 本は通る。
 - コーパス (examples・apps・ui・selfhost) で証明書が段 5 の強さを書けるモジュールの数: 場所の static (`ksn.static.*`) を使うパッケージは 0 本 (`examples/threads` の `static ... Mutex` は `kir_lower_sync` の領域で `ksn.static.*` を作らない)。したがって前 → 後は 0 → 0 の差 (動いた数は無し)。免除が効いていたのは place static を使う利用者のプログラムだけで、それは今後 stage5 の列で書ける。
 
 ### 取り込み側が書く規則の表の文面 (rules_hash が変わるので変えていない)
 
-- `spec/guarantees.toml` G1 (または名前に STATIC_FN を含む行) の `strength.now`・`strength.stage3` の「前提つき: CONST_FN・STATIC_FN の免除、」を削る (stage5 の列は元から無い)。同じ台帳の G2 の reason 末尾近くの「残る名前の免除は CONST_FN・STATIC_FN だけ (check_all.py が grep で見る)」は「名前による免除は無い (check_all.py の 7 と試験 name_exemptions_are_none が見る)」に。
+- `spec/guarantees.toml` G1 (または名前に STATIC_FN を含む行) の `strength.now`・`strength.stage3` の「前提つき: CONST_FN・STATIC_FN の免除、」を、「前提つき: static の初期化の添字・算術の証明の免除 (STATIC_FN)」に直す (stage5 の列は元から無い。K12 の免除が残るので、文面に残すなら K12 に限ると書く)。同じ台帳の G2 の reason 末尾近くの「残る名前の免除は CONST_FN・STATIC_FN だけ (check_all.py が grep で見る)」は「名前による免除は無い (check_all.py の 7 と試験 name_exemptions_are_none が見る)」に。
 - 設計_契約への発展.md:117 の「STATIC_FN の免除」・stage3-audit.md の公理の項の「名前による免除は STATIC_FN と CONST_FN のみ」・w-s5ax.md の同旨は、免除なしと直す。改修計画 CONS-1 の「名前による免除は STATIC_FN だけ」も済に。
 
 ## 2. 標準ライブラリの KIR の hash の固定 (31)

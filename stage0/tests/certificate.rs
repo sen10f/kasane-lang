@@ -103,6 +103,20 @@ fn place_static_gets_no_name_exemption() {
     assert_eq!(prop(&v, "G2")["strength"], g2["strength"]["stage5"]);
 }
 
+/// const 評価に頼る添字を持つ static の初期化 (`[1, 2][1]`) は、K12 の証明の免除を前提に載せ、G2・G6 は段 3 の列に下げる (w/s5c)。
+#[test]
+fn static_with_const_index_lists_the_k12_exemption() {
+    let src = "static t.S: u32 = [1u32, 2u32][1usize]\n\nfn t.main() -> Result<(), std.io.Error> uses [] panics never\n    core.mem.drop(t.S)\n    Ok(())\nend t.main\n";
+    let t = Tmp::new("cert_static_k12", src);
+    let o = build(&t.0, &t.0.join("cache"), &["--release"]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    let v = parsed(&cert(&t.0).unwrap());
+    assert!(v["assumption"].as_array().unwrap().iter().any(|a| a["name"].as_str() == Some("STATIC_FN")));
+    let ledger: toml::Value = toml::from_str(&fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../spec/guarantees.toml")).unwrap()).unwrap();
+    let g2 = ledger["guarantee"].as_array().unwrap().iter().find(|g| g["id"].as_str() == Some("G2")).unwrap();
+    assert_eq!(prop(&v, "G2")["strength"], g2["strength"]["stage3"]);
+}
+
 #[test]
 fn assumptions_are_listed_by_name() {
     let (_t, c) = release("cert_assume");

@@ -177,8 +177,10 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
     let attributed = c.trusted.iter().all(|t| m.trust.iter().any(|r| r.0 == t.0));
     let count = |s: Standing| standing.values().filter(|x| **x == s).count();
     let (n_listed, n_inst, n_demoted) = (count(Standing::Trusted), count(Standing::Instance), count(Standing::Demoted));
-    // 段 5 の列の強さで書けるのは、帰属が照合済みのモジュールだけ (G2・G6。名前による免除は無い)。
-    let stage5 = attributed;
+    // 段 5 の列の強さで書けるのは、帰属が照合済みで、static の初期化の関数が添字・算術の証明の免除 (const 評価に頼る形) を使わないモジュールだけ (G2・G6)。
+    // 効果・panic の照合の名前による免除は無い。
+    let static_k12 = m.funcs.iter().any(|f| f.key.starts_with(crate::kir::STATIC_FN) && !f.may_panic && !crate::kverify::arith::unproven(m, f).is_empty());
+    let stage5 = attributed && !static_k12;
     let full: BTreeSet<&str> =c.trusted.iter().map(|t| t.0.as_str()).chain(c.unsafe_modules.iter().map(|u| u.0.as_str())).collect();
 
     // 保証ごとの、検算器の事実 (文字列の行)。台帳に無い事実は書かない。
@@ -301,6 +303,9 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
     asm("generated_helper", format!("{} 本", m.gen.len()), "下ろしが作る生成の補助の効果の注釈 (前段)".into());
     asm("std_instance_origin", format!("{} 本", inst), "総称の std のインスタンスの origin は照らせない".into());
     asm("const_unchecked", format!("{} 本", c.const_unchecked), "検査のときの const の評価を KIR の参照実行と照らせなかった初期化式 (集成体・下ろせない・extern/unsafe/process に届く)".into());
+    if static_k12 {
+        asm("exemption", "STATIC_FN".into(), "static の初期化の関数の添字・算術の証明の免除 (初期化式は検査のとき const として評価済み。効果・panic の照合は免除しない)".into());
+    }
     if attributed {
         asm("user_generic_instance_origin", format!("{} 本", n_inst), "[trusted] の依存の総称のインスタンスの帰属は hash で照らせず前段の単相化を信じる (総称でない関数は信頼の表の hash の一覧と照合済み)".into());
     } else {
