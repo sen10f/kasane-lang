@@ -20,14 +20,14 @@ props = { assumptions = [], strength = { G1 = "前段 (検算は型・SSA・支�
 fqn = "kvlib.lookup.count"
 sig = "fn kvlib.lookup.count(text: &str) -> usize uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:3adf918e1f0ecdaae5e9d1f615f3d593a639da81895e264604900bc6336b6a80"
+kir = "sha256:43b032606fbadd15b59b165e4e1ab263bd6f5dcbf1071a500325c473f3be081e"
 [[package.api]]
 fqn = "kvlib.lookup.find"
 sig = "fn kvlib.lookup.find['a](text: &'a str, key: &str) -> Option<&'a str> uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:d1b7770230d52d900dad3113e46e554e1470a2f74b61abe4b882b4f8add2ad20"
+kir = "sha256:ff0ad38abe25850103f842cbc1e475963568187a87e4e7ba6d8c77f138ba953e"
 [[package.api]]
 fqn = "kvlib.parse.split_line"
 sig = "fn kvlib.parse.split_line(line: &str) -> Option<(&str, &str)> uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:bbc1a5d571389d0cfd0a05c6c2aa97183f0238a2ca7c7050e8115d6f21aeec5f"
+kir = "sha256:32b54a79fe231f53f0d408307a486ca8cc6ddaa9fe46222ae5c7b1ffdc67332b"

@@ -9,7 +9,6 @@ ruleset = "edition=1;rules=1;effect_table=2;rules_hash=bc6aaa2089febf36e8096ae3e
 name = "ui_event"
 source = "path+../../ui/kasane/event"
 hash = "sha256:3d4212caca62d6203e4d0fe27306b3482e87eb2988e32035bc181aaba470c949"
-recorded_from = "sha256:ffff1dfb04b69bfd09b65b07c2ac772d7b6bfc249daede6d0e339e02aba108e9"
 deps = ["ui_tree"]
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -45,12 +44,12 @@ kir = "sha256:0f44cc15425f3ff36bbe5d3cf2d2033aadff2775b541ef5fc07561048c1436cc"
 fqn = "ui.event.Ctx.focus_next"
 sig = "fn ui.event.Ctx.focus_next(self: &mut ui.event.Ctx) -> () uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:ab6bd36d51310b0399b364ae144416f4ba28bf691d192a9e366fdbeae55c5395"
+kir = "sha256:4688c4776df0e0fea3da2678306df7b43a84070582abab82b1236a91f00fb535"
 [[package.api]]
 fqn = "ui.event.Ctx.focus_previous"
 sig = "fn ui.event.Ctx.focus_previous(self: &mut ui.event.Ctx) -> () uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:d79288d8ecaba5a7c4100d0c2d774303ae7feb14991765ac1ceba0df00a02c3e"
+kir = "sha256:b0dbb984884fc49169dd1efcbd8b1c010f6b9294c8edd143ebff7c7e7785640e"
 [[package.api]]
 fqn = "ui.event.Ctx.get_capture"
 sig = "fn ui.event.Ctx.get_capture(self: &ui.event.Ctx) -> Option<usize> uses [] panics never pub"
@@ -65,7 +64,7 @@ kir = "sha256:785ea31c435e95bbfd14bba630c4dcea7f500571fb31c0d224671993fbf7220f"
 fqn = "ui.event.Ctx.new"
 sig = "fn ui.event.Ctx.new() -> ui.event.Ctx uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:894fd9dbaa1b737cecc5195fb915b0bab62446bce63c222b1125805020344553"
+kir = "sha256:cb947f99f4091fe4934ba9b5cbb57e1ef76b216675069c41a1362dd89d8113cc"
 [[package.api]]
 fqn = "ui.event.Ctx.release_capture"
 sig = "fn ui.event.Ctx.release_capture(self: &mut ui.event.Ctx) -> () uses [] panics never pub"
@@ -85,24 +84,49 @@ kir = "sha256:de379f2b4580bd399e696381afe1f83f0e47b35c0565f252f18ddd07ab87dc37"
 fqn = "ui.event.Ctx.tab_push"
 sig = "fn ui.event.Ctx.tab_push(self: &mut ui.event.Ctx, node: usize) -> () uses [alloc] panics never pub"
 term = "may_diverge"
-kir = "sha256:61f5c9866e6ce1fcbcc491f64bd6dd6766ffcf9086f07e0c6296e87722809535"
+kir = "sha256:f00b417f187cc9b0086d9f9d8a55ec15b5c04d6e2c6fd68ffb5e6de77e4a5535"
 [[package.api]]
 fqn = "ui.event.Event"
 sig = """
 enum ui.event.Event derive [Debug] pub
-    PointerMove(f32, f32)
-    PointerDown(f32, f32, u8)
-    PointerUp(f32, f32, u8)
-    Wheel(f32, f32, f32, f32)
-    KeyDown(u32, ui.event.Modifiers)
-    KeyUp(u32, ui.event.Modifiers)
+    PointerMove {
+        x: f32
+        y: f32
+    }
+    PointerDown {
+        x: f32
+        y: f32
+        button: u8
+    }
+    PointerUp {
+        x: f32
+        y: f32
+        button: u8
+    }
+    Wheel {
+        x: f32
+        y: f32
+        dx: f32
+        dy: f32
+    }
+    KeyDown {
+        key: u32
+        modifiers: ui.event.Modifiers
+    }
+    KeyUp {
+        key: u32
+        modifiers: ui.event.Modifiers
+    }
     TextInput(std.vec.Vec<u8>)
     IMEStart
     IMEUpdate(std.vec.Vec<u8>)
     IMECommit(std.vec.Vec<u8>)
     FocusGained
     FocusLost
-    Resize(f32, f32)
+    Resize {
+        w: f32
+        h: f32
+    }
     DPIChange(f32)
     Quit
 end ui.event.Event"""
@@ -129,7 +153,7 @@ end ui.event.View"""
 fqn = "ui.event.hit_test"
 sig = "fn ui.event.hit_test(layout: &ui.layout.Tree, root: usize, x: f32, y: f32) -> Option<usize> uses [] panics never stack 4096 pub"
 term = "may_diverge"
-kir = "sha256:031e69a97a1fae0d09a200f128cc95ef89167e3b28de8708f9283b95e0fda567"
+kir = "sha256:8ce85f701e84ae8296a0bdc7206149eff40efe3949afea966287b79abbf36314"
 [[package.api]]
 fqn = "ui.event.rect_contains"
 sig = "fn ui.event.rect_contains(rect: ui.layout.Rect, x: f32, y: f32) -> bool uses [] panics never pub"
@@ -139,12 +163,12 @@ kir = "sha256:57b85e6fe05bf54dd0bd55442406c98af702aafdbd3c5766e0cd12f5e66de0f1"
 fqn = "ui.event.replay"
 sig = "fn ui.event.replay(ctx: &mut ui.event.Ctx, events: &std.vec.Vec<ui.event.Event>, layout: &ui.layout.Tree, _tree: &ui.tree.Tree, root: usize, _x: f32, _y: f32) -> () uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:b50551025d2732815e903b4cdc015f75eb8010cdb299c34fa918255f98417b85"
+kir = "sha256:169afdff5160d41d9ecc240e482673f36d18774ace0d841d6a449c016002a3f3"
 [[package.api]]
 fqn = "ui.event.route"
 sig = "fn ui.event.route(ctx: &ui.event.Ctx, layout: &ui.layout.Tree, _tree: &ui.tree.Tree, root: usize, event: &ui.event.Event, x: f32, y: f32) -> Option<usize> uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:8428b880c1b493a63a7f636e16d3d7d4dc26b2a9f8e3ed7294e9cb658b364a92"
+kir = "sha256:2f56863ccb428cf8164f8eb5ab25e1a96308157a0ed52625c31eaccadc10352a"
 [[package.api]]
 fqn = "ui.event_test.Target"
 sig = """
@@ -262,12 +286,12 @@ end ui.layout.Tree"""
 fqn = "ui.layout.Tree.child_at"
 sig = "fn ui.layout.Tree.child_at(self: &ui.layout.Tree, node: usize, i: usize) -> Option<usize> uses [] panics never pub"
 term = "total"
-kir = "sha256:9618ca9e3ad0964ff6a5297dc78a707d339f82001d851380e93267d240d74e56"
+kir = "sha256:59be1175e19f7b9f2e6ecc948432d74119619554d83dd0c20d86b8208d9e79d1"
 [[package.api]]
 fqn = "ui.layout.Tree.child_count"
 sig = "fn ui.layout.Tree.child_count(self: &ui.layout.Tree, node: usize) -> usize uses [] panics never pub"
 term = "total"
-kir = "sha256:95467e4514031578ec8b6d822890b528c8cb2567473574d6693f4fa2b6bd52a4"
+kir = "sha256:c1b14c6beca6d7d6a439f4657d8eb41624db9b2dc08635374cf35ba1c44fc01e"
 [[package.api]]
 fqn = "ui.layout.Tree.layout"
 sig = "fn ui.layout.Tree.layout(self: &mut ui.layout.Tree, root: usize, avail_w: f32, avail_h: f32) -> () uses [] panics never pub"
@@ -277,27 +301,27 @@ kir = "sha256:1e03bd9ec5ff20ef918f0d807674825d8bf0ede0d7b0e1b497907478709097c5"
 fqn = "ui.layout.Tree.layout_at"
 sig = "fn ui.layout.Tree.layout_at(self: &mut ui.layout.Tree, node: usize, x: f32, y: f32, aw: f32, ah: f32) -> () uses [] panics never stack 4096 pub"
 term = "may_diverge"
-kir = "sha256:7a63ea3134c33685a847e47be61956bf47d641ad19744bd77a610c2dd1f0dc8e"
+kir = "sha256:4297970b2fe839a270bc0d0d09525fd494714887a2c92f6e47af60a24ae3d8d3"
 [[package.api]]
 fqn = "ui.layout.Tree.new"
 sig = "fn ui.layout.Tree.new() -> ui.layout.Tree uses [] panics never pub"
 term = "total"
-kir = "sha256:895be66370580251468f8d76c54717ba083637abf656d557b575b57f562e7599"
+kir = "sha256:43f74bed93dc0fed9e6add83f800af3d1bd5e716bd40435280a8ab1e78791f9c"
 [[package.api]]
 fqn = "ui.layout.Tree.push_child"
 sig = "fn ui.layout.Tree.push_child(self: &mut ui.layout.Tree, parent: usize, child: usize) -> () uses [alloc] panics may pub"
 term = "total"
-kir = "sha256:18d9ee772b9a5bfe797d395e1acc3df245fb05217d78f067e3d4d6f93f8871c6"
+kir = "sha256:15deada731438008bb14b6064204b65eabfcf12dc1a4ae7c23ddbfc39c549eea"
 [[package.api]]
 fqn = "ui.layout.Tree.push_node"
 sig = "fn ui.layout.Tree.push_node(self: &mut ui.layout.Tree, style: ui.layout.Style) -> usize uses [alloc] panics may pub"
 term = "total"
-kir = "sha256:129ffebad19819eeeeed77f29d186b74c5fd3d7e6aaefb9980dfa2763c60b6ca"
+kir = "sha256:7475519e3e41bbac418fa169e6a8b68cf55f6145908fe02f637b551ff1860359"
 [[package.api]]
 fqn = "ui.layout.Tree.rect"
 sig = "fn ui.layout.Tree.rect(self: &ui.layout.Tree, index: usize) -> ui.layout.Rect uses [] panics never pub"
 term = "total"
-kir = "sha256:9e1256f856b7c1e96bd6fb19f9232c368df6a6112ddfb5235d802806a27afe49"
+kir = "sha256:f88906a86afa27f8a9c40311eca04feb4d922ef3786a1ca8c79cb33c89a37be4"
 
 [[package]]
 name = "ui_tree"
@@ -402,47 +426,47 @@ end ui.tree.Tree"""
 fqn = "ui.tree.Tree.child_at"
 sig = "fn ui.tree.Tree.child_at(self: &ui.tree.Tree, node: usize, i: usize) -> Option<usize> uses [] panics never pub"
 term = "total"
-kir = "sha256:37f237a9b817a91b09dffb558a655950cdc20fcf83b7700594425f07a63f2083"
+kir = "sha256:d414f636e5b2130d1bd726a7138102decfff6cb551038a757b5b6c635ff5bd66"
 [[package.api]]
 fqn = "ui.tree.Tree.child_count"
 sig = "fn ui.tree.Tree.child_count(self: &ui.tree.Tree, node: usize) -> usize uses [] panics never pub"
 term = "total"
-kir = "sha256:2b7bc82400d2f26891be7920e29f7e9282134a57f46fb5f50e788bddc6de887c"
+kir = "sha256:3c5e7627e065f5fee4f08d44bed289a8fa93923c5756673d6d219eced50b3b64"
 [[package.api]]
 fqn = "ui.tree.Tree.commit"
 sig = "fn ui.tree.Tree.commit(self: &mut ui.tree.Tree, root: usize, elements: &std.vec.Vec<ui.tree.Element>, root_elem: usize) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never stack 4096 pub"
 term = "may_diverge"
-kir = "sha256:faebc629e883d5036146f18752726e65ab47bf55b8fffb9d51ffa6f4b3434000"
+kir = "sha256:7b3fd2b02d87741c07a4bee991837d7677b80e39fe05ab2dfccf2c98b32ba23a"
 [[package.api]]
 fqn = "ui.tree.Tree.find_key"
 sig = "fn ui.tree.Tree.find_key(self: &ui.tree.Tree, key: u64) -> Option<usize> uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:310b1e7b285c16a8f7ff5f4f02b07dcfd07708e92883b6875e9c4817a582cdeb"
+kir = "sha256:c516c1eaff28c68e9ecc89f720efd7f6b244a0adfb1ee6b31552b5505b34613c"
 [[package.api]]
 fqn = "ui.tree.Tree.new"
 sig = "fn ui.tree.Tree.new() -> ui.tree.Tree uses [] panics never pub"
 term = "total"
-kir = "sha256:7f8fc24ef95fc43963c25b5671bd958e54a241aaf70507282dc6308755d5176b"
+kir = "sha256:6e8361f97e74157501c55bd38ff4e809a71036f2ae985fdd16c2d814c59fe044"
 [[package.api]]
 fqn = "ui.tree.Tree.node_at"
 sig = "fn ui.tree.Tree.node_at(self: &ui.tree.Tree, index: usize) -> Option<&ui.tree.Node> uses [] panics never pub"
 term = "total"
-kir = "sha256:82afbac9889cdb940bcc7a9f19718c0cbe49dd7303fbfe51c8d71782f46042c1"
+kir = "sha256:e43779e9f4cc593a5105624ce88cdb5fbec41d0a087e4600727497f48d664362"
 [[package.api]]
 fqn = "ui.tree.Tree.parent_of"
 sig = "fn ui.tree.Tree.parent_of(self: &ui.tree.Tree, node: usize) -> Option<usize> uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:4f15a0fdcb88a32966784104d3fc44f7442c93b3826a66dfab416489bf413138"
+kir = "sha256:3adfa886f88a84521aebd34149fc3f55bb6e9412607065bb6afc4e1e49a58959"
 [[package.api]]
 fqn = "ui.tree.Tree.push_child"
 sig = "fn ui.tree.Tree.push_child(self: &mut ui.tree.Tree, parent: usize, child: usize) -> bool uses [alloc] panics never pub"
 term = "total"
-kir = "sha256:be3f74f8a3589932afba5226772074a3bb4fd9fe14415d318486de70689edb46"
+kir = "sha256:f902aace443fc32d8c4e7f8d5ce33f1e5bf4a11d36f4e301b2ea5eca067df757"
 [[package.api]]
 fqn = "ui.tree.Tree.push_node"
 sig = "fn ui.tree.Tree.push_node(self: &mut ui.tree.Tree, kind: ui.tree.ViewKind, style: ui.layout.Style, key: Option<u64>) -> Result<usize, alloc.alloc.AllocError> uses [alloc] panics never pub"
 term = "total"
-kir = "sha256:260b4eb72730f51a46667f2e5d5c0c2e87c4bb27d31a97948cd6fac82ae823d1"
+kir = "sha256:4b5477fd65ce862a8669b6c9a6ebd39d750d1cfd754f7cd4766708ecb67d4c4e"
 [[package.api]]
 fqn = "ui.tree.Tree.state_ref"
 sig = "fn ui.tree.Tree.state_ref(self: &ui.tree.Tree) -> &ui.state.Arena<ui.tree.StateEntry, std.alloc.System> uses [] panics never pub"
@@ -452,7 +476,7 @@ kir = "sha256:1129fe6784ad3a1bcfda5572463ec1bbc048f7814e470fe135409754447f9e3b"
 fqn = "ui.tree.Tree.state_tick"
 sig = "fn ui.tree.Tree.state_tick(self: &mut ui.tree.Tree, h: ui.state.Handle) -> () uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:a738288d3a9b805061d7d7b4759d2a8d968cf807228667211de9d9b0c5b9891a"
+kir = "sha256:4a5e8cb086d431d31bc7ad731a4c72700676f80615f507bc8e2151da758d4d55"
 [[package.api]]
 fqn = "ui.tree.View"
 sig = """
@@ -476,7 +500,7 @@ end ui.tree_test.Counter"""
 [[package.api]]
 fqn = "ui.tree_test.Counter.tick"
 sig = "fn ui.tree_test.Counter.tick(self: &mut ui.tree_test.Counter) -> () uses [] panics never impls ui.state.ViewState"
-kir = "sha256:76b0077251fa81d4405fe27b5db8e0ef36bbc5ad3ff25a9e331a39b690f41ffe"
+kir = "sha256:a1eea514c67f5bba3f482a3646b09e85f0aa37e53926cd0cb8b8821a1d047eb2"
 [[package.api]]
 fqn = "ui.tree_test.LeafView"
 sig = """
@@ -487,7 +511,7 @@ end ui.tree_test.LeafView"""
 [[package.api]]
 fqn = "ui.tree_test.LeafView.render"
 sig = "fn ui.tree_test.LeafView.render(self: &ui.tree_test.LeafView, sink: &mut std.vec.Vec<ui.tree.Element>) -> usize uses [alloc] panics may impls ui.tree.View<[alloc], may>"
-kir = "sha256:94f7344c087dabb989ed3d780d54254041870bfa8d261b2240d7cbb84311a2e4"
+kir = "sha256:8f1c215ae96f4660a1ae9a1556be0b29a68f775fd36ac80469de512b31dadaaf"
 [[package.api]]
 fqn = "ui.tree_test.Suite"
 sig = """
