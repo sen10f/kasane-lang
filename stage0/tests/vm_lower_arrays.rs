@@ -526,31 +526,57 @@ end t.main
     );
 }
 
-/// 参照の先・添字の要素の配列の欄を受け手にするメソッド (`self.inner.arr.sort()`、`ss[0].arr.reverse()`) は、スライスの値を型なしの番地から作るため
-/// 下ろしの検査 (型つきの Ptr) が通らず、VM が下ろせない既知の穴 (E9040)。配列の欄の添字の読み書き (上) は下ろせる。
+/// 参照の先・添字の要素の配列の欄を受け手にするメソッド (`self.arr.sort()`、`self.inner.arr.reverse()`、`ss[i].arr.reverse()`、`&self` の `contains`) は、
+/// 欄を枠の領域へ写して受け手にし、`&mut` なら呼び出しのあとに書き戻す (参照から要素の列は作れない)。VM・ネイティブとも期待値と一致する。
 #[test]
-fn array_field_method_receivers_through_a_reference_stop_with_e9040() {
+fn array_field_method_receivers_through_a_reference_run() {
     let src = format!(
         "{}{}",
         r#"type t.I derive [Clone, Copy]
     arr: [u64; 3]
+    k: u64
 end t.I
+
+type t.O derive [Clone, Copy]
+    inner: t.I
+end t.O
 
 fn t.I.srt(self: &mut t.I) -> () uses [] panics never
     self.arr.sort()
 end t.I.srt
 
+fn t.I.has(self: &t.I, x: u64) -> bool uses [] panics never
+    self.arr.contains(&x)
+end t.I.has
+
+fn t.O.rev(self: &mut t.O) -> () uses [] panics never
+    self.inner.arr.reverse()
+end t.O.rev
+
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
-    let mut o = t.I { arr: [3u64, 2u64, 1u64] }
+    let mut o = t.I { arr: [3u64, 2u64, 1u64], k: 7u64 }
     o.srt()
-    t.show("srt", o.arr[0usize])
+    t.show("srt0", o.arr[0usize])
+    t.show("srt2", o.arr[2usize])
+    t.show("k", o.k)
+    if o.has(2u64) {
+        t.show("has", 1u64)
+    }
+    let mut ss = [t.I { arr: [9u64, 5u64, 7u64], k: 1u64 }, t.I { arr: [4u64, 8u64, 6u64], k: 2u64 }]
+    ss[1usize].arr.reverse()
+    t.show("ss10", ss[1usize].arr[0usize])
+    t.show("ss12", ss[1usize].arr[2usize])
+    t.show("ss00", ss[0usize].arr[0usize])
+    ss[0usize].arr.sort()
+    t.show("ss00b", ss[0usize].arr[0usize])
+    let mut w = t.O { inner: t.I { arr: [1u64, 2u64, 3u64], k: 0u64 } }
+    w.rev()
+    t.show("w0", w.inner.arr[0usize])
     Ok(())
 end t.main
 "#,
         SHOW
     );
-    let t = Tmp::new("array_field_method_gap", &src);
-    let o = run(&["run", "--engine=vm"], &t.0);
-    assert_eq!(o.status.code(), Some(1), "{}{}", text(&o.stdout), text(&o.stderr));
-    assert!(text(&o.stderr).contains("E9040"), "{}", text(&o.stderr));
+    let out = three_way("array_field_method_recv", &src);
+    assert_eq!(out, "srt0=1\nsrt2=3\nk=7\nhas=1\nss10=6\nss12=4\nss00=9\nss00b=5\nw0=3\n");
 }

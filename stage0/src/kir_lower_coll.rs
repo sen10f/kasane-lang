@@ -148,6 +148,10 @@ pub(crate) struct CollCx {
     pub(crate) cap_owned_hdr: std::collections::BTreeSet<VId>,
     /// 関数の入口で確保する `alloca` (ブロック 0 の先頭に置く)。
     pub(crate) allocas: Vec<Inst>,
+    /// `array_field_place` / `index_field_array_place` が番地から辿った配列の欄への参照 (値の欄の写しのときは `None`)。`place` が受け手の写しを作るのに使う。
+    pub(crate) arr_ref: Option<VId>,
+    /// 配列の欄を受け手とするメソッドの写し (参照の先の欄, 写しの領域, 配列の集成体)。呼び出しのあと、欄が `&mut` なら写しを書き戻す。
+    pub(crate) arr_wb: Option<(Option<VId>, VId, u32)>,
     /// 借用の (`&Vec` などの) 変数のスロット。所有しないので、移動の検査と解放の対象にしない。
     pub(crate) borrowed: BTreeSet<usize>,
     /// この関数から下ろしたクロージャの関数 (本体の関数とは別に出す)。
@@ -2568,19 +2572,57 @@ fn call_closure(lw: &mut Lw, e: &V, s: usize, tupled: bool) -> LR<Option<VId>> {
 
 /// 受け手の値 (ヘッダのアドレス)。局所変数は移さずにそのまま借りる。
 fn place(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
+    lw.coll.arr_wb = None;
     if let Some(s) = local_slot(lw, e) {
         return Ok(Some(lw.slots[s].0));
     }
     // 配列の欄 (`self.buf.sub_mut(..)`): 欄の先頭の番地と長さ N のスライスの値 (`fat`) を受け手にする。
     if matches!(nname(e), "Path" | "Field") {
         let line = nline(e);
-        if let Some((Seq::Ptr(pp, n), et)) = array_field_place(lw, e, line)? {
+        lw.coll.arr_ref = None;
+        let mut found = array_field_place(lw, e, line)?;
+        // 添字の要素の配列の欄 (`ss[i].arr.reverse()`)。根が局所の Vec・スライスのときだけ (それ以外は従来の式の下ろしへ)。
+        if found.is_none() && nname(e) == "Field" && root_index_local(lw, e) {
+            found = index_field_array_place(lw, e, line)?;
+        }
+        if let Some((Seq::Ptr(mut pp, n), et)) = found {
+            // 参照の先の欄: 番地のまま要素の列にすると型つきの Ptr の検算を通らない (参照から要素の列は作れない)。欄を枠の領域へ写して受け手にし、
+            // 呼び出しのあとに書き戻す (`&mut` の受け手は排他なので、呼び出しの間に誰も欄を見ない)。
+            if let Some(c) = lw.coll.arr_ref.take() {
+                if let (Ty::Ref(m, Pointee::Agg(ai)), true) = (lw.vty(c), lw.aggs.borrow().typable_elem(et)) {
+                    let buf = lw.emit(Ty::Ptr(0), Op::FrameBytes { size: lw.agg_def(ai).size.max(1) });
+                    let r = lw.emit(Ty::Ref(true, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: buf });
+                    let v = lw.emit(Ty::Agg(ai), Op::Load(c));
+                    lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
+                    lw.coll.arr_wb = Some((m.then_some(c), buf, ai));
+                    pp = buf;
+                }
+            }
             let len = lw.emit(Ty::Usize, Op::Const(n as i128));
             let fat = lw.fat_of_elem(et);
             return Ok(Some(lw.emit(fat, Op::Make { variant: None, fields: vec![pp, len] })));
         }
     }
     lw.expr(e)
+}
+
+/// `c[i].a.b` の根 `c[i]` の `c` が局所の変数か。
+fn root_index_local(lw: &Lw, e: &V) -> bool {
+    let mut cur = e;
+    while nname(cur) == "Field" {
+        cur = &nf(cur)[0];
+    }
+    nname(cur) == "Index" && local_slot(lw, &nf(cur)[0]).is_some()
+}
+
+/// 借用を持たない結果 (欄の写しを指さない)。
+fn pay_plain(p: Pay) -> bool {
+    match p {
+        Pay::Ptr | Pay::Agg(_) => false,
+        Pay::Opt(x) => pay_plain(*x),
+        Pay::Res(a, b) => pay_plain(*a) && pay_plain(*b),
+        _ => true,
+    }
 }
 
 /// `e.m(args)` の形 (`MCall`)。受け手がコレクション系のときだけ扱い、それ以外は `None` (既定の経路へ)。
@@ -2615,7 +2657,28 @@ pub(crate) fn try_mcall(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
             lw.coll.temps.push(hdr);
             method_on(lw, e, line, None, kind, hdr, &m, items(&f[2]))
         }
-        Ok(Some(h)) => method_on(lw, e, line, slot, kind, h, &m, items(&f[2])),
+        Ok(Some(h)) => {
+            let r = method_on(lw, e, line, slot, kind, h, &m, items(&f[2]));
+            match (lw.coll.arr_wb.take(), r) {
+                (Some((dst, buf, ai)), Ok(Some(v))) => {
+                    let plain = match lw.vty(v) {
+                        Ty::Opt(p) => pay_plain(p),
+                        Ty::Res(a, b) => pay_plain(a) && pay_plain(b),
+                        t => !matches!(t, Ty::Ptr(_) | Ty::Ref(..) | Ty::Agg(_) | Ty::FnPtr(_)),
+                    };
+                    if !plain {
+                        return Some(lw.err(line, "配列の欄を受け手とするメソッドの結果が、受け手の写しを指しうる形は下ろせない"));
+                    }
+                    if let Some(c) = dst {
+                        let r = lw.emit(Ty::Ref(false, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: buf });
+                        let nv = lw.emit(Ty::Agg(ai), Op::Load(r));
+                        lw.emit(Ty::Unit, Op::Store { ptr: c, val: nv });
+                    }
+                    Ok(Some(v))
+                }
+                (_, r) => r,
+            }
+        }
         Ok(None) => Ok(None),
         Err(e) => Err(e),
     })
@@ -3333,6 +3396,7 @@ fn index_field_array_place(lw: &mut Lw, e: &V, line: usize) -> LR<Option<(Seq, T
     let Ty::Ref(_, Pointee::Agg(k)) = lw.vty(c) else { return Ok(None) };
     let crate::kir::AggKind::Array(et, n) = lw.agg_def(k).kind else { return Ok(None) };
     let p = lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(c), a: c });
+    lw.coll.arr_ref = Some(c);
     Ok(Some((Seq::Ptr(p, n), et)))
 }
 
@@ -5171,6 +5235,7 @@ pub(crate) fn array_field_place(lw: &mut Lw, e: &V, line: usize) -> LR<Option<(S
         let Ty::Ref(_, Pointee::Agg(k)) = lw.vty(c) else { return Ok(None) };
         let Some((et, n)) = is_arr(lw, Ty::Agg(k)) else { return Ok(None) };
         let p = lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(c), a: c });
+        lw.coll.arr_ref = Some(c);
         return Ok(Some((Seq::Ptr(p, n), et)));
     }
     let Ty::Agg(_) = lw.vty(base) else { return Ok(None) };
