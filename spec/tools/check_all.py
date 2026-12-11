@@ -141,7 +141,7 @@ step('generated: spec/stdlib/**/*.sig and kverify/kir_intrinsics.rs match tools/
 rc, out = run(['tools/check_guarantees.py'])
 step('guarantees: spec/guarantees.toml names existing tests', rc == 0, only('FAIL', out, rc))
 
-# 7. KIR の検査に名前の前置きによる免除が無い (F3d。残すのは CONST_FN・STATIC_FN の定数だけ)
+# 7. KIR の検査に名前の前置きによる免除が無い (F3d。STATIC_FN は段 5 の c で撤廃)
 src = open('../stage0/src/kverify/verify.rs', encoding='utf8').read()
 names = re.findall(r'(?:starts_with|ends_with)\("[^"]*"\)', src.split('#[cfg(test)]')[0])
 names += [p for p in files('../stage0/src/**/*.rs') if 'exempt_uses' in open(p, encoding='utf8').read()]

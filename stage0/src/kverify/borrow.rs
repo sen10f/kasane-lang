@@ -1665,16 +1665,23 @@ pub struct Stats {
 }
 
 /// 利用者の関数 (`origin = user`、extern でない) の借用を、署名の注記だけから確かめる。返すのは (関数の鍵, 理由)。理由は `BORROW_MARK` で始まる。
-/// 借用の検算から外れる関数: 本体のない extern (`link=`。本体を持つ link= は `verify_module` が拒む)、公理の表・生成の補助の表の鍵の rt の関数、標準ライブラリの関数 (鍵の頭と帰属は別の規則が照らす)。
-/// 表に無い鍵に `origin=rt` を付けても外れない (利用者の関数として扱う)。ただし `ksn.` の頭の rt は外す: 下ろしの後の段 (build・wasm) が足す補助 (`ksn.notes` など) で、注記を持たない。
-/// 残る前提: `origin=rt` で鍵を `ksn.` から始めた偽りは検算を外れる (鍵の頭 `ksn` を利用者のパッケージが持つかは K15 の帰属が照らす)。
+/// 借用の検算から外れる関数: 本体のない extern (`link=`。本体を持つ link= は `verify_module` が拒む)、公理の表・生成の補助の表の鍵の rt の関数、
+/// 部分モジュールが落とした関数の注釈を移す `ksn.notes` (`Module::reachable` が作る。形で縛る: 注釈の命令だけの 1 ブロック)、標準ライブラリの関数
+/// (鍵の頭と帰属は別の規則が照らす)。表に無い鍵に `origin=rt` を付けても外れない (利用者の関数として扱う)。`ksn.` の頭だけでは外さない
+/// (偽りの `origin=rt` + `ksn.` 頭の利用者の関数が外れていた穴。build・wasm が下ろしの後に足す補助で注記を持たないのは `ksn.notes` だけ)。
 pub fn exempt(m: &Module, f: &Func) -> bool {
     use crate::kir::Origin;
     f.link.is_some() || match f.origin {
         Origin::User => false,
-        Origin::Rt => crate::kir_axioms::lookup(&f.key).is_some() || m.gen.contains(&f.key) || f.key.starts_with("ksn."),
+        Origin::Rt => crate::kir_axioms::lookup(&f.key).is_some() || m.gen.contains(&f.key) || is_notes(f),
         _ => true,
     }
+}
+
+/// `Module::reachable` が作る注釈の関数の形: 鍵 `ksn.notes`、引数なし、命令は `eff.note` だけの 1 ブロックで `ret`。メモリにも参照にも触れないので借用の検算に掛ける内容が無い。
+fn is_notes(f: &Func) -> bool {
+    use crate::kir::{Op, Term};
+    f.key == "ksn.notes" && f.params().is_empty() && f.blocks.len() == 1 && matches!(f.blocks[0].term, Term::Ret(_)) && f.blocks[0].insts.iter().all(|i| matches!(i.op, Op::EffNote { .. }))
 }
 
 /// 利用者の関数があるのに注記が 1 つも無い KIR (注記を丸ごと外して検算を逃れる形) を誤りにする。証明書の出口が呼ぶ。
@@ -1926,6 +1933,12 @@ mod tests {
         let body = "  b0():\n    %0: unit = const.unit ()\n    ret %0\n";
         let rt = format!("kir 2\n\nfn t.x key=t.x uses=[] panics=never stack=- ret=unit origin=rt\n{body}end t.x\n");
         assert!(check(&parse_module(&rt).unwrap()).iter().any(|(_, w)| w.contains("署名の注記が無い")), "rt は外れない");
+        // `ksn.` 頭の鍵に origin=rt を付けても外れない (`ksn.notes` だけは注釈の命令だけの形なら外れ、本体に別の命令があれば外れない)。
+        let ksn = rt.replace("t.x", "ksn.t.x");
+        assert!(check(&parse_module(&ksn).unwrap()).iter().any(|(_, w)| w.contains("署名の注記が無い")), "ksn. 頭の rt は外れない");
+        let notes = |ins: &str| format!("kir 2\n\nfn ksn.notes key=ksn.notes uses=[] panics=never stack=- ret=unit origin=rt\n  b0():\n    %0: unit = {ins}\n    ret %0\nend ksn.notes\n");
+        assert!(check(&parse_module(&notes("eff.note uses[] never")).unwrap()).is_empty(), "ksn.notes は注釈の命令だけなら外れる");
+        assert!(check(&parse_module(&notes("const.unit ()")).unwrap()).iter().any(|(_, w)| w.contains("署名の注記が無い")), "ksn.notes でも注釈の命令だけでなければ外れない");
         // link= を付けて本体を持つ関数は通らない (本体のある関数を extern に見せて外す形)。
         let lk = format!("kir 2\n\nfn t.x key=t.x uses=[] panics=never stack=- ret=unit link=l:s\n{body}end t.x\n");
         assert!(verify_module(&parse_module(&lk).unwrap()).iter().any(|(_, w)| w.contains("link=")), "link");
