@@ -46,6 +46,10 @@ fn setup(name: &str, unsafe_mod: bool) -> Fx {
 }
 
 fn setup_with(name: &str, unsafe_mod: bool, pl_src: &str) -> Fx {
+    setup_app(name, unsafe_mod, pl_src, APP)
+}
+
+fn setup_app(name: &str, unsafe_mod: bool, pl_src: &str, app_src: &str) -> Fx {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let dir = std::env::temp_dir().join(format!("ksn_lockv4_{}_{}_{}", std::process::id(), name, n));
     let _ = fs::remove_dir_all(&dir);
@@ -55,7 +59,7 @@ fn setup_with(name: &str, unsafe_mod: bool, pl_src: &str) -> Fx {
     write(&f.pl().join("src/pl.ksn"), pl_src);
     write(&f.app().join("kasane.toml"), "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = 1\nentry = \"app.main\"\n\n[allow]\npl = [\"io.console.out\"]\n\n[dependencies]\npl = { path = \"../pl\" }\n");
     write(&f.app().join("kasane.lock"), "version = 1\n");
-    write(&f.app().join("src/app.ksn"), APP);
+    write(&f.app().join("src/app.ksn"), app_src);
     let o = first::update(&|a: &[&str]| f.ksn(a));
     assert_eq!(o.status.code(), Some(0), "update: {}", all(&o));
     f
@@ -487,4 +491,22 @@ fn pre_l5_record_with_changed_source_and_widened_scope_is_accepted_by_token() {
     assert!(!all(&o).contains("run `ksn lock --upgrade`"), "{}", all(&o));
     let o = f.check();
     assert_eq!(o.status.code(), Some(0), "{}", all(&o));
+}
+
+/// 依存の pub 関数の `api.kir` の hash は、依存だけを下ろしても、別の型 (String・Vec・HashMap) を多く使う利用側と一緒に下ろしても同じ
+/// (型つきの Ptr の区域 `ptr#N` の番号がプログラム全体で採番されても hash に出ない)。本体を変えれば hash は変わる。
+#[test]
+fn api_kir_hash_is_independent_of_the_program_it_is_lowered_in() {
+    const PL_VEC: &str = "fn pl.fill() -> usize uses [alloc] panics never pub\n    let mut v = std.vec.Vec.new()\n    match v.push(3u32) {\n        Ok(_) => ()\n        Err(_) => ()\n    }\n    v.len()\nend pl.fill\n";
+    const LIGHT: &str = "fn app.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    let v = pl.fill()\n    core.check.eq(v, 1usize)\n    std.io.print_line(\"ok\")\nend app.main\n";
+    const HEAVY: &str = "fn app.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may\n    let mut names: std.vec.Vec<u8> = std.vec.Vec.new()\n    match names.push(7u8) {\n        Ok(_) => ()\n        Err(_) => ()\n    }\n    let mut m: std.collections.HashMap<u8, u32> = std.collections.HashMap.new()\n    match m.insert(1u8, 2u32) {\n        Ok(_) => ()\n        Err(_) => ()\n    }\n    let v = pl.fill()\n    core.check.eq(v, 1usize)\n    std.io.print_line(\"ok\")\nend app.main\n";
+    let kir = |f: &Fx| f.lock().lines().skip_while(|l| !l.contains("fqn = \"pl.fill\"")).find(|l| l.starts_with("kir = ")).unwrap_or_else(|| panic!("kir of pl.fill: {}", f.lock())).to_string();
+    let light = setup_app("kirhash_l", false, PL_VEC, LIGHT);
+    let heavy = setup_app("kirhash_h", false, PL_VEC, HEAVY);
+    assert_eq!(kir(&light), kir(&heavy));
+    let f = heavy;
+    assert_eq!(f.check().status.code(), Some(0), "{}", all(&f.check()));
+    // 本体が変われば hash も変わる。
+    let other = setup_app("kirhash_o", false, &PL_VEC.replace("3u32", "4u32"), HEAVY);
+    assert_ne!(kir(&other), kir(&f));
 }
