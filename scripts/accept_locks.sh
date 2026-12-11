@@ -43,7 +43,7 @@ accept_one() {
     cmds="$("$KSN" lock --diff 2>&1 | grep -o 'ksn lock --accept [A-Za-z0-9_.-]*@[0-9a-f]*' | sort -u || true)"
     [ -z "$cmds" ] && return 0
     echo "== $dir ($i)"
-    "$KSN" lock --diff 2>&1 | head -80
+    "$KSN" lock --diff 2>&1 | head -80 || true  # 差分があると --diff は非 0 で終わる (pipefail で止めない)
     while read -r c; do
       echo "-- $c"
       "$KSN" ${c#ksn }
