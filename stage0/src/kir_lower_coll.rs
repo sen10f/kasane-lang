@@ -4430,6 +4430,7 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
     // 取り込みの並び: (値, 型, 種類)。種類 0 = スカラー、1 = fat、2 = ヘッダ。
     let fat = lw.fat_ty();
     let mut layout: Vec<(VId, Ty, u8, u32)> = vec![];
+    let mut body_tys: Vec<Ty> = vec![];
     // 環境の先頭の 2 語は解放の橋と複製の橋の番地。
     let mut size = 16u32;
     for (v, t) in caps.iter().zip(&cap_tys) {
@@ -4447,7 +4448,10 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
         } else {
             return lw.err(line, "alloc.closure.pack: この取り込みの型は環境に置けない (段階 1 の対象外)");
         };
-        layout.push((*v, *t, kind, size));
+        // スカラー (参照を含む) の取り込みは、値の型で環境に書く (借用のヘッダは値が型なしの frame の番地で、本体の引数の型 `t` は見出しの区域の番地。橋が `t` へ bitcast する)。
+        let st = if kind == 0 { lw.vty(*v) } else { *t };
+        layout.push((*v, st, kind, size));
+        body_tys.push(*t);
         size += sz;
     }
     let dkey = format!("{}$pd", key);
@@ -4598,9 +4602,12 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
     child.cur = Some(0);
     let benv = pv[0];
     let mut cargs: Vec<VId> = vec![];
-    for (_, t, kind, off) in &layout {
+    for ((_, t, kind, off), bt) in layout.iter().zip(&body_tys) {
         let v = match kind {
-            0 => child.emit(*t, Op::MemLoad { p: benv, off: *off }),
+            0 => {
+                let l = child.emit(*t, Op::MemLoad { p: benv, off: *off });
+                if t == bt { l } else { child.emit(*bt, Op::Bitcast { src: *t, a: l }) }
+            }
             1 => {
                 let p = child.emit(Ty::Ptr(0), Op::MemLoad { p: benv, off: *off });
                 let l = child.emit(Ty::Usize, Op::MemLoad { p: benv, off: off + 8 });

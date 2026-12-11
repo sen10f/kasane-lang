@@ -32,6 +32,7 @@ PACKAGES=(
   stage0/tests/data/ui_parity/drv_event
   stage0/tests/data/ui_parity/drv_layout
   stage0/tests/data/ui_parity/drv_tree
+  bench/tasks/ffi_tags/fixture/bench
 )
 
 accept_one() {

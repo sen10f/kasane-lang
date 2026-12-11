@@ -3,15 +3,15 @@
     "counts": {
       "extern": 16,
       "functions": 420,
-      "loop": 136,
+      "loop": 90,
       "recursion": 8,
-      "total": 80,
+      "total": 114,
       "via-extern": 46,
-      "via-loop": 238,
+      "via-loop": 220,
       "via-loop-iter": 12,
       "via-recursion": 40,
       "via-wait": 116,
-      "wait": 49
+      "wait": 51
     },
     "loop_iter": {}
   },
@@ -20,16 +20,16 @@
       "extern": 15,
       "functions": 322,
       "indirect": 3,
-      "loop": 75,
+      "loop": 62,
       "loop-iter": 1,
       "recursion": 17,
-      "total": 117,
+      "total": 125,
       "via-extern": 34,
       "via-indirect": 4,
-      "via-loop": 108,
+      "via-loop": 103,
       "via-recursion": 25,
       "via-wait": 40,
-      "wait": 48
+      "wait": 54
     },
     "loop_iter": {
       "features.Upto.next": 1
@@ -38,13 +38,13 @@
   "bench": {
     "counts": {
       "extern": 1,
-      "functions": 25,
-      "loop": 9,
+      "functions": 32,
+      "loop": 10,
       "recursion": 1,
-      "total": 7,
+      "total": 13,
       "via-extern": 2,
       "via-loop": 4,
-      "wait": 7
+      "wait": 9
     },
     "loop_iter": {}
   }

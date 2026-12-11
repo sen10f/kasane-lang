@@ -2046,6 +2046,16 @@ impl<'a> Lw<'a> {
         } else if matches!(callee_name.as_str(), "std.fs.read_to_end" | "std.fs.open_beneath_raw" | "std.fs.stat_fd_raw" | "std.fs.os_cwd" | "std.fs.scope_table_raw") {
             return fs_call(self, e, &callee_name, args, line);
         }
+        // `std.task.Task.cancel(h)` は `h.cancel()` と同じ (fmt/fix が書き換える前後で下ろしが変わらないように)。
+        if callee_name == "std.task.Task.cancel" && args.len() == 1 {
+            let t = self.ty_of(&args[0])?;
+            if task_lower::is_task_ty(self, t) {
+                let Some(a) = self.expr(&args[0])? else { return Ok(None) };
+                if let Some(r) = task_lower::cancel_call(self, a, t, line) {
+                    return r;
+                }
+            }
+        }
         if callee_name == "std.process.Command.new" {
             return proc_call(self, args, line);
         }

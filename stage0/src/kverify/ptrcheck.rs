@@ -967,6 +967,14 @@ fn index_of(c: &Ctx, off: VId, size: i128) -> Result<VId, String> {
     }
 }
 
+/// 添字の候補: `index_of` の形か、定数の位置 (定数の畳み込みが `i * size` を畳んだ後の形) なら、その添字と同じ値の定数の値番号すべて。
+/// どれかに支配する `index.check` があればよい (値が同じ定数なので、どの番号の確かめも同じ範囲を言う)。
+fn index_cands(c: &Ctx, off: VId, size: i128) -> Result<Vec<VId>, String> {
+    let Some(o) = c.const_of(off).filter(|o| *o >= 0 && size > 0 && o % size == 0) else { return Ok(vec![index_of(c, off, size)?]) };
+    let ivs: Vec<VId> = c.defs.iter().filter(|(_, d)| matches!(d.2.op, Op::Const(k) if k == o / size)).map(|(v, _)| *v).collect();
+    if ivs.is_empty() { Err(format!("位置 {} の添字 {} の定数がない", o, o / size)) } else { Ok(ivs) }
+}
+
 /// `v` が入れ物 h の長さの欄 (位置 `len_at`) から読んだ値か。
 fn is_len_of(c: &Ctx, v: VId, h: VId, len_at: u32, is_mem: bool) -> bool {
     // 組 `make(ptr, 長さ)` の長さの欄は、組を作ったときの長さの値そのもの (`field (make(p, l)), +8` は `l`)。
@@ -1034,14 +1042,14 @@ fn elem_ptradd(c: &Ctx, at: (usize, usize), dst: VId, a: u32, r: u32, p: VId, of
     if !matches!(c.area(r)?, Area::One(t) if *t == elem) {
         return Err(format!("区域 {} が 1 つの {} ではない (ptr.add の結果の区域)", r, elem.name()));
     }
-    let iv = index_of(c, off, size)?;
-    if c.reach(at, iv, true, &|v| is_len_of(c, v, h, len_at, is_mem)) {
+    let ivs = index_cands(c, off, size)?;
+    if ivs.iter().any(|&iv| c.reach(at, iv, true, &|v| is_len_of(c, v, h, len_at, is_mem))) {
         return Ok(());
     }
     // 書くだけの要素の番地 (`push`・`insert` の書き込み先) は、長さでなく容量の内でもよい (前提 `PREMISE_BUF`: 容量 ≤ 確保した要素の数)。
     // 容量の内の要素は未初期化なので、読めない (結果は書き込みにだけ使う)。見出しは {要素の列, 長さ, 容量} の 24 バイトの `Rec` に限る。
     let hdr = matches!(c.tys.get(&h), Some(Ty::Ptr(j)) if matches!(c.area(*j), Ok(Area::Rec { size: 24, fields }) if fields.as_slice() == [(0, Ty::Ptr(a)), (8, Ty::Usize), (16, Ty::Usize)]));
-    if is_mem && len_off == 8 && po == 0 && hdr && write_only(c, dst) && c.reach(at, iv, true, &|v| is_len_of(c, v, h, 16, true)) {
+    if is_mem && len_off == 8 && po == 0 && hdr && write_only(c, dst) && ivs.iter().any(|&iv| c.reach(at, iv, true, &|v| is_len_of(c, v, h, 16, true))) {
         return Ok(());
     }
     Err("要素の番地に、同じ入れ物の長さと添字を照らす支配する index.check (か添字 < 長さの分岐) がない".into())
@@ -1071,7 +1079,7 @@ fn write_only(c: &Ctx, dst: VId) -> bool {
 /// 切り出し `ptr.add(p, from * size)` (結果は要素の列のまま): 結果の使い道が `make(ptr, end - from)` の 1 つだけで、`from ≤ end ≤ 入れ物の長さ` が支配する分岐で言えること。
 /// 結果の ptr を長さ `end - from` の組にしか使えないので、組の「ptr から長さ個の要素が確保の中」が保たれる (`slice_pair` はこの形を証拠にする)。
 fn cut_ptradd(c: &Ctx, at: (usize, usize), dst: VId, a: u32, off: VId, (h, len_at, is_mem): (VId, u32, bool), size: i128) -> Result<(), String> {
-    let from = index_of(c, off, size)?;
+    let froms = index_cands(c, off, size)?;
     let mut users: Vec<&Inst> = vec![];
     for b in &c.f.blocks {
         for j in &b.insts {
@@ -1096,12 +1104,17 @@ fn cut_ptradd(c: &Ctx, at: (usize, usize), dst: VId, a: u32, off: VId, (h, len_a
     if !(ok_shape && fields.len() == 2 && fields[0] == dst && fields.iter().filter(|v| **v == dst).count() == 1) {
         return Err(bad());
     }
-    let Some(Op::Arith { op: Aop::Sub, a: end, b: from2, .. }) = c.defs.get(&fields[1]).map(|d| &d.2.op) else { return Err(bad()) };
-    if *from2 != from {
-        return Err(bad());
-    }
-    let (end, from) = (*end, from);
-    if c.reach(at, from, false, &|v| v == end) && c.reach(at, end, false, &|v| is_len_of(c, v, h, len_at, is_mem)) {
+    // (始め, 終わり) の候補。`終わり - 始め` が引き算ならその 2 つ。定数の畳み込みが畳んだ後 (始めも終わりも定数) なら、差が合う定数の組 (始め ≤ 終わりは値で言える)。
+    let pairs: Vec<(VId, VId, bool)> = match (c.defs.get(&fields[1]).map(|d| &d.2.op), c.const_of(off)) {
+        (Some(Op::Arith { op: Aop::Sub, a: end, b: from2, .. }), _) if froms.contains(from2) => vec![(*from2, *end, false)],
+        (Some(Op::Const(d)), Some(o)) if *d >= 0 && size > 0 && o % size == 0 => {
+            let e = o / size + *d;
+            let ends = c.defs.iter().filter(|(_, x)| matches!(x.2.op, Op::Const(k) if k == e)).map(|(v, _)| *v);
+            ends.flat_map(|end| froms.iter().map(move |f| (*f, end, true))).collect()
+        }
+        _ => return Err(bad()),
+    };
+    if pairs.iter().any(|&(from, end, consts)| (consts || c.reach(at, from, false, &|v| v == end)) && c.reach(at, end, false, &|v| is_len_of(c, v, h, len_at, is_mem))) {
         return Ok(());
     }
     Err("切り出しに、始め ≤ 終わり ≤ 同じ入れ物の長さを言う支配する分岐がない".into())

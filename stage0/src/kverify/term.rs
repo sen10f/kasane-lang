@@ -188,7 +188,13 @@ fn loop_reasons(f: &Func) -> Vec<String> {
         }
         let counting = (|| {
             let Term::BrIf(c, (t, _), (e, _)) = &f.blocks[h].term else { return false };
-            let Some(Op::Cmp { cc: Cc::Lt, a: p, b: end, .. }) = f.blocks[h].insts.iter().find(|i| i.dst == *c).map(|i| &i.op) else { return false };
+            // `p < e` で本体へ入る形と、`p >= e` で出る形 (本体は else の辺) は同じ条件。
+            let Some(Op::Cmp { cc, a: p, b: end, .. }) = f.blocks[h].insts.iter().find(|i| i.dst == *c).map(|i| &i.op) else { return false };
+            let (t, e) = match cc {
+                Cc::Lt => (t, e),
+                Cc::Ge => (e, t),
+                _ => return false,
+            };
             let Some(k) = f.blocks[h].params.iter().position(|(v, _)| v == p) else { return false };
             if !body.contains(t) || body.contains(e) {
                 return false;
@@ -255,6 +261,15 @@ mod tests {
         assert_eq!(j["m.rec"], vec!["recursion"]);
         assert_eq!(j["m.ind"], vec!["indirect"]);
         assert_eq!(j["m.caller"], vec!["via-loop"]);
+    }
+
+    /// `p >= n` で出て本体は else の辺の形 (文字列の複写などの下ろし) も、`p < n` で入る形と同じ数え上げ。
+    #[test]
+    fn ge_exit_form_counts() {
+        let mut f = counting("m.ge", 1);
+        f.blocks[3].insts[0].op = Op::Cmp { cc: Cc::Ge, ty: Ty::U64, a: 2, b: 0 };
+        f.blocks[3].term = Term::BrIf(3, (1, vec![]), (2, vec![]));
+        assert_eq!(judged(vec![f])["m.ge"], Vec::<String>::new());
     }
 
     /// L7: 支配の検査。入口の 2 つある閉路 (頭が戻る辺の元を支配しない) は、数え上げの形でも may_diverge。

@@ -385,6 +385,11 @@ fn inline_small(m: &Module) -> Result<Module, String> {
                         .find(|f| f.key == callee_key)
                         .unwrap()
                         .clone();
+                    // 型なしの Ptr の命令を持つ呼び先 (公理・補助・全権の印) を、それを置けない利用者の関数へ開かない (開くと呼び元の検算 K14 に掛かる)。
+                    let sealed = !crate::kverify::ptrcheck::raw_allowed(&m.funcs[fi]) && crate::kverify::ptrcheck::untyped_ops(&m, &callee) > 0;
+                    if sealed {
+                        continue;
+                    }
                     match inline_call_block(&mut m.funcs[fi], bi, pos, &callee) {
                         Ok(()) => {
                             changed = true;
