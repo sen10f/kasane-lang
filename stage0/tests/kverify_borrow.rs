@@ -27,7 +27,7 @@ fn probe(dir: &Path) -> Option<([usize; 5], bool)> {
     let err = text(&o.stderr);
     let l = err.lines().find_map(|l| l.strip_prefix("borrow-verify: "))?;
     let n: Vec<usize> = l.split_whitespace().filter_map(|w| w.split_once('=')).filter_map(|(_, v)| v.parse().ok()).collect();
-    (n.len() == 5).then(|| ([n[0], n[1], n[2], n[3], n[4]], text(&o.stdout).contains("E9072")))
+    (n.len() >= 5).then(|| ([n[0], n[1], n[2], n[3], n[4]], text(&o.stdout).contains("E9072")))
 }
 
 #[test]
@@ -36,7 +36,7 @@ fn signature_notes_appear_in_the_kir_text() {
     let t = Tmp::new("kvb_notes", src);
     let o = run_with_env(&["check"], &t.0, &[("KSN_DUMP_KIR", "1")]);
     let err = text(&o.stderr);
-    for want in ["own t.first ret 1100 n:a\n", "own t.first p0 10111 n:a - - a - - a:%20&'a%20u32\n", "own t.first p1 00111 n:b - - b - - b:%20&'b%20u32\n", "own t.main ret 0000 -\n"] {
+    for want in ["own t.first ret 11000 n:a\n", "own t.first p0 10111 n:a - - a - - a:%20&'a%20u32\n", "own t.first p1 00111 n:b - - b - - b:%20&'b%20u32\n", "own t.main ret 00000 -\n"] {
         assert!(err.contains(want), "注記の行が無い: {want:?}\n{}", err.lines().filter(|l| l.starts_with("own t.")).collect::<Vec<_>>().join("\n"));
     }
     let (n, e9072) = probe(&t.0).expect("下ろせる");

@@ -1978,7 +1978,7 @@ fn kir_borrowck_union(rep: &mut Report, prog: Option<&Program>, user: &[usize]) 
     if probe {
         let rejected = lo.borrow_rejects.len();
         let (_, st) = crate::kverify::borrow::check_stats(&lo.module);
-        eprintln!("borrow-verify: rejected={} checked={} no_note={} arity_mismatch={} ret_lost={}", rejected, st.checked, st.no_note, st.arity_mismatch, st.ret_lost);
+        eprintln!("borrow-verify: rejected={} checked={} no_note={} arity_mismatch={} ret_lost={} weak={} generic_sig_skipped={} frozen_proven={} frozen_demoted={}", rejected, st.checked, st.no_note, st.arity_mismatch, st.ret_lost, st.weak, st.generic_sig_skipped, st.frozen_proven, st.frozen_demoted);
         for (_, w) in lo.borrow_rejects.iter() {
             eprintln!("borrow-verify-msg: {}", w);
         }

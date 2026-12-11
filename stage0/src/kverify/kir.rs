@@ -1469,6 +1469,8 @@ pub struct OwnSig {
     pub ret_amp: bool,
     pub ret_tp_only: bool,
     pub ret_multi: bool,
+    /// 弱い注記: 引数の署名を持たない (閉包の本体・引数の数が見出しと合わない総称のインスタンス)。出どころ・無効化・排他は検算するが、署名の照合はできない。検算器は「弱い」と数える。
+    pub weak: bool,
     /// 戻り値の領域 (書かれていなければ None)。
     pub ret_rg: Option<String>,
     /// 見出しの `'a: 'b` (a は b より長生き)。
@@ -1738,7 +1740,7 @@ impl Module {
             contracts: self.contracts.iter().filter(|c| seen.contains(&c.key)).cloned().collect(),
             trust: self.trust.clone(),
             owners: self.owners.iter().filter(|o| seen.contains(&o.0)).cloned().collect(),
-            own: self.own.iter().filter(|o| self.funcs.iter().any(|f| seen.contains(&f.key) && f.fqn == o.fqn)).cloned().collect(),
+            own: self.own.iter().filter(|o| self.funcs.iter().any(|f| seen.contains(&f.key) && (f.fqn == o.fqn || f.key == o.fqn))).cloned().collect(),
             unlowered: self.unlowered.iter().filter(|u| seen.contains(&u.0)).cloned().collect(),
             // 宣言は残ったインスタンスのあるものだけ (インスタンスの無い宣言の件数は全体のモジュールで数える)。
             decls: self
@@ -2385,6 +2387,26 @@ fn csv<T: ToString>(v: &[T]) -> String {
     }
 }
 
+/// 一覧の要素・領域の名前の逃がし (空白・`%`・制御文字に加え、区切りの `,` `;` と空の要素を `%XX` にする)。
+fn esc_item(s: &str) -> String {
+    if s.is_empty() {
+        return "%".to_string();
+    }
+    escape_word(s).replace(',', "%2C").replace(';', "%3B")
+}
+
+fn unesc_item(s: &str) -> Option<String> {
+    if s == "%" { Some(String::new()) } else { unescape_word(s) }
+}
+
+fn csv_esc(v: &[String]) -> String {
+    if v.is_empty() {
+        "-".to_string()
+    } else {
+        v.iter().map(|x| esc_item(x)).collect::<Vec<_>>().join(",")
+    }
+}
+
 fn b01(b: bool) -> char {
     if b { '1' } else { '0' }
 }
@@ -2392,15 +2414,16 @@ fn b01(b: bool) -> char {
 /// 署名の注記を出す。1 関数につき `own <FQN> ret ..` の 1 行、`fact` の行 (`'a: 'b` の対)、引数ごとの `p<i> ..` の行。
 /// 引数の行: `own <FQN> p<i> <flows><mut><ref><carries><frozen> <outer> <inner,..|-> <tps|-> <lts|-> <fld: off:end:rg;..|-> <sfo|-> <text(エスケープ)>`。
 pub fn print_own(o: &OwnSig, s: &mut String) {
-    s.push_str(&format!("own {} ret {}{}{}{} {}\n", o.fqn, b01(o.ret_has_ref), b01(o.ret_amp), b01(o.ret_tp_only), b01(o.ret_multi), o.ret_rg.as_deref().unwrap_or("-")));
+    let q = escape_word(&o.fqn);
+    s.push_str(&format!("own {} ret {}{}{}{}{} {}\n", q, b01(o.ret_has_ref), b01(o.ret_amp), b01(o.ret_tp_only), b01(o.ret_multi), b01(o.weak), o.ret_rg.as_deref().map_or("-".to_string(), esc_item)));
     for (a, b) in &o.facts {
-        s.push_str(&format!("own {} fact {} {}\n", o.fqn, a, b));
+        s.push_str(&format!("own {} fact {} {}\n", q, esc_item(a), esc_item(b)));
     }
     for (i, p) in o.params.iter().enumerate() {
-        let fld = if p.fld.is_empty() { "-".to_string() } else { p.fld.iter().map(|(a, b, r)| format!("{}:{}:{}", a, b, r)).collect::<Vec<_>>().join(";") };
+        let fld = if p.fld.is_empty() { "-".to_string() } else { p.fld.iter().map(|(a, b, r)| format!("{}:{}:{}", a, b, esc_item(r))).collect::<Vec<_>>().join(";") };
         s.push_str(&format!(
             "own {} p{} {}{}{}{}{} {} {} {} {} {} {} {}\n",
-            o.fqn, i, b01(p.flows), b01(p.mut_ref), b01(p.ref_param), b01(p.carries), b01(p.frozen), p.outer, csv(&p.inner), csv(&p.tps), csv(&p.lts), fld, csv(&p.sfo), escape_word(&p.text)
+            q, i, b01(p.flows), b01(p.mut_ref), b01(p.ref_param), b01(p.carries), b01(p.frozen), esc_item(&p.outer), csv_esc(&p.inner), csv_esc(&p.tps), csv_esc(&p.lts), fld, csv(&p.sfo), escape_word(&p.text)
         ));
     }
 }
@@ -2411,14 +2434,15 @@ fn parse_own_line(n: usize, l: &str, own: &mut Vec<OwnSig>) -> Result<(), String
     if t.len() < 4 || t[0] != "own" {
         return Err(bad("own <FQN> ret|fact|p<i> .."));
     }
-    let fqn = t[1];
+    let fqn_s = unescape_word(t[1]).ok_or_else(|| bad("FQN の逃がし"))?;
+    let fqn = fqn_s.as_str();
     let flags = |s: &str, k: usize| -> Result<Vec<bool>, String> {
         if s.len() != k || !s.chars().all(|c| c == '0' || c == '1') {
             return Err(bad("フラグの欄"));
         }
         Ok(s.chars().map(|c| c == '1').collect())
     };
-    let list = |s: &str| -> Vec<String> { if s == "-" { vec![] } else { s.split(',').map(String::from).collect() } };
+    let list = |s: &str| -> Result<Vec<String>, String> { if s == "-" { Ok(vec![]) } else { s.split(',').map(|x| unesc_item(x).ok_or_else(|| bad("一覧の逃がし"))).collect() } };
     if t[2] == "ret" {
         if t.len() != 5 {
             return Err(bad("ret の欄の数"));
@@ -2426,8 +2450,8 @@ fn parse_own_line(n: usize, l: &str, own: &mut Vec<OwnSig>) -> Result<(), String
         if own.last().is_some_and(|o| o.fqn.as_str() >= fqn) {
             return Err(perr(n, format!("own の FQN {} が不正 (FQN の順・重複なし)", fqn)));
         }
-        let f = flags(t[3], 4)?;
-        own.push(OwnSig { fqn: fqn.to_string(), ret_has_ref: f[0], ret_amp: f[1], ret_tp_only: f[2], ret_multi: f[3], ret_rg: if t[4] == "-" { None } else { Some(t[4].to_string()) }, ..Default::default() });
+        let f = flags(t[3], 5)?;
+        own.push(OwnSig { fqn: fqn.to_string(), ret_has_ref: f[0], ret_amp: f[1], ret_tp_only: f[2], ret_multi: f[3], weak: f[4], ret_rg: if t[4] == "-" { None } else { Some(unesc_item(t[4]).ok_or_else(|| bad("ret の領域"))?) }, ..Default::default() });
         return Ok(());
     }
     let Some(o) = own.last_mut().filter(|o| o.fqn == fqn) else { return Err(bad("ret の行が先に要る")) };
@@ -2435,7 +2459,7 @@ fn parse_own_line(n: usize, l: &str, own: &mut Vec<OwnSig>) -> Result<(), String
         if t.len() != 5 {
             return Err(bad("fact の欄の数"));
         }
-        o.facts.push((t[3].to_string(), t[4].to_string()));
+        o.facts.push((unesc_item(t[3]).ok_or_else(|| bad("fact"))?, unesc_item(t[4]).ok_or_else(|| bad("fact"))?));
         return Ok(());
     }
     let idx = t[2].strip_prefix('p').and_then(|x| x.parse::<usize>().ok()).ok_or_else(|| bad("p<i>"))?;
@@ -2448,7 +2472,7 @@ fn parse_own_line(n: usize, l: &str, own: &mut Vec<OwnSig>) -> Result<(), String
         for x in t[8].split(';') {
             let q: Vec<&str> = x.splitn(3, ':').collect();
             let [a, b, r] = q[..] else { return Err(bad("fld")) };
-            fld.push((a.parse::<u32>().map_err(|_| bad("fld"))?, b.parse::<u32>().map_err(|_| bad("fld"))?, r.to_string()));
+            fld.push((a.parse::<u32>().map_err(|_| bad("fld"))?, b.parse::<u32>().map_err(|_| bad("fld"))?, unesc_item(r).ok_or_else(|| bad("fld"))?));
         }
     }
     let sfo: Vec<u32> = if t[9] == "-" { vec![] } else { t[9].split(',').map(|x| x.parse::<u32>().map_err(|_| bad("sfo"))).collect::<Result<_, _>>()? };
@@ -2459,10 +2483,10 @@ fn parse_own_line(n: usize, l: &str, own: &mut Vec<OwnSig>) -> Result<(), String
         ref_param: f[2],
         carries: f[3],
         frozen: f[4],
-        outer: t[4].to_string(),
-        inner: list(t[5]),
-        tps: list(t[6]),
-        lts: list(t[7]),
+        outer: unesc_item(t[4]).ok_or_else(|| bad("outer"))?,
+        inner: list(t[5])?,
+        tps: list(t[6])?,
+        lts: list(t[7])?,
         fld,
         sfo,
     });

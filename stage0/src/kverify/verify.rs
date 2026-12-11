@@ -1008,6 +1008,11 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
             out.push((f.key.clone(), format!("{}: 生成の補助の鍵に origin=rt でない関数がある", f.key)));
             continue;
         }
+        // 検算から外れる属性は偽れない (所有の注記・借用の検算): `origin = rt` で外れるのは公理の表か生成の補助の表の鍵だけ (`borrow::exempt`)、`link=` (extern) は本体のない 1 ブロックだけ。
+        if f.link.is_some() && !(f.blocks.len() == 1 && f.blocks[0].insts.is_empty() && matches!(f.blocks[0].term, Term::Unreachable)) {
+            out.push((f.key.clone(), format!("{}: link= の関数 (extern) に本体がある", f.key)));
+            continue;
+        }
         // 公理の表の鍵の rt の関数は、表の行 (署名・本体の hash・uses・panic) と合わなければならない (信頼の変換 2.2 の 2 の (i))。
         if f.origin == Origin::Rt && crate::kir_axioms::lookup(&f.key).is_some() {
             if let Err(e) = crate::kir_axioms::check(f) {
@@ -1050,7 +1055,8 @@ pub fn verify_module(m: &Module) -> Vec<(String, String)> {
     }
     // 署名の注記の形と、利用者の関数の借用の検算 (所有の注記。前段の借用検査と独立。`kverify::borrow`)。
     out.extend(crate::borrow::shape(m));
-    if crate::borrow::ENABLED {
+    // 注記を持たない素の KIR (単体の試験) は借用の検算の対象外。証明書と下ろしの出口は `borrow::require_notes` で注記の有無を要求する。
+    if crate::borrow::ENABLED && !m.own.is_empty() {
         out.extend(crate::borrow::check(m));
     }
     out

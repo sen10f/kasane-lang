@@ -656,7 +656,7 @@ fn holders_of_root(st: &State, root: VId) -> Vec<VId> {
     h
 }
 
-fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, callee: &'a HashMap<String, Hdr>, sfo: Vec<BTreeSet<u32>>, freg: Vec<Freg>) -> Vec<Diag> {
+fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, callee: &'a HashMap<String, Hdr>, sfo: Vec<BTreeSet<u32>>, freg: Vec<Freg>) -> (Vec<Diag>, Vec<bool>) {
     let n = f.value_count();
     let nb = f.blocks.len();
     let mut ty = vec![Ty::Unit; n];
@@ -924,6 +924,7 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
     let mut an = An { aggs, f, hdr, callee, n, ty, org: vec![Set::new(); n], place, parent, move_loads, owners, move_stores, pabs, sfo, freg, load_defs: f.blocks.iter().flat_map(|b| b.insts.iter()).filter(|i| matches!(i.op, Op::MemLoad { .. } | Op::Load(_))).map(|i| i.dst).collect() };
     let ins = an.run();
     let mut diags: Vec<Diag> = vec![];
+    let mut frozen_proven: Vec<bool> = hdr.frozen.clone();
     // frozen の引数 (注記の印): 関数の中で、その指す先とそこから読んだ番地へ書かない・解放しない・可変に借りない・`&mut` の引数へ渡さない。
     // 注記の無い呼び先 (公理の補助・intrinsic) は書かないものとみなす (それらの本体は別の規則が見る)。
     if hdr.frozen.iter().any(|x| *x) {
@@ -939,7 +940,7 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
                 for i in &b.insts {
                     let r = match &i.op {
                         Op::Reborrow(a) | Op::AsShared(a) | Op::Borrow { a, .. } | Op::FieldAddr { a, .. } | Op::Bitcast { a, .. } | Op::PtrAdd { p: a, .. } => fz[*a as usize],
-                        Op::MemLoad { p, .. } | Op::Load(p) => fz[*p as usize] && matches!(i.ty, Ty::Ptr(_) | Ty::Ref(..)),
+                        Op::MemLoad { p, .. } | Op::Load(p) => fz[*p as usize] && carries_ty(i.ty),
                         _ => false,
                     };
                     if r && !fz[i.dst as usize] {
@@ -965,6 +966,30 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
             }
         }
         let from_frozen = |v: VId| fz[v as usize];
+        // frozen の番地がメモリに書き出される・注記の無い呼び先や間接呼び出しへ渡る形は、由来を追えなくなる: 書き込みの検査は掛けるが、frozen の事実は使わない (`frozen_proven` を落とす)。
+        let mut escaped = false;
+        for b in &f.blocks {
+            for i in &b.insts {
+                // 由来を追えない命令 (欄・包み・選択・呼び出しの戻り値など) が frozen の番地から番地を運びうる型の値を作る形も、事実を使わない側に倒す。
+                if carries_ty(i.ty) && !fz[i.dst as usize] && operands(&i.op).iter().any(|o| fz[*o as usize]) && !matches!(i.op, Op::Call { .. }) {
+                    escaped = true;
+                }
+                match &i.op {
+                    Op::MemStore { v, .. } | Op::Store { val: v, .. } if fz[*v as usize] => escaped = true,
+                    Op::CallIndirect { args, .. } if args.iter().any(|a| fz[*a as usize]) => escaped = true,
+                    Op::Call { callee, args } if args.iter().any(|a| fz[*a as usize]) => {
+                        let key = callee.split('<').next().unwrap_or(callee);
+                        if !callee_map(&an, key).is_some_and(|ch| ch.params.len() == args.len()) {
+                            escaped = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if escaped {
+            frozen_proven.iter_mut().for_each(|x| *x = false);
+        }
         for (bi, b) in f.blocks.iter().enumerate() {
             for (ii, i) in b.insts.iter().enumerate() {
                 let bad = match &i.op {
@@ -977,6 +1002,7 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
                     _ => false,
                 };
                 if bad {
+                    frozen_proven.iter_mut().for_each(|x| *x = false);
                     diags.push(Diag { code: "E3010", line: bi * 65536 + ii + 1, msg: "frozen の引数の指す先へ書く・解放する・可変に渡す".to_string() });
                 }
             }
@@ -1559,7 +1585,7 @@ fn check_func<'a>(aggs: &'a [crate::kir::AggDef], f: &'a Func, hdr: &'a Hdr, cal
         }
     }
     diags.sort_by_key(|d| d.line);
-    diags
+    (diags, frozen_proven)
 }
 fn dummy_use(_: &usize) {}
 
@@ -1614,16 +1640,51 @@ fn hdr_of(o: &OwnSig) -> Option<Hdr> {
     })
 }
 
-/// 数え (検算できた関数・注記が無い・引数の数の食い違いなどで見送った関数)。
+/// 数え。検算器は利用者の関数を 1 つも黙って外さない: 注記が無い・読めない・引数の数が合わないものは誤りにし、
+/// 署名の照合ができないもの (弱い注記・戻りの借用が値になる形・型引数の借用の流れ) は数えて見えるようにする。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Stats {
+    /// 出どころ・無効化・排他まで検算した利用者の関数 (弱い・部分のものを含む)。
     pub checked: usize,
+    /// うち弱い注記 (閉包の本体・見出しと引数の数が合わない総称のインスタンス): 署名の照合は無い。
+    pub weak: usize,
+    /// うち普通の鍵の関数 (署名の照合なしの利用者の関数。見出しが読めない・引数の数が合わない形)。
+    pub weak_plain: usize,
+    /// うち戻りの借用が KIR では値になる形: 戻り値の照合だけ無い (設計 D6 の c)。
+    pub ret_lost: usize,
+    /// うち型引数を持つ引数の関数: 書き込み先・戻り値の領域の照合を見送った (shortcut)。
+    pub generic_sig_skipped: usize,
+    /// 注記が無い・読めない・引数の数が合わない (誤りにした)。
     pub no_note: usize,
     pub arity_mismatch: usize,
-    pub ret_lost: usize,
+    /// frozen の印のある引数のうち、検算で有効と確かめられたもの・由来が追えず事実を使わないもの。
+    pub frozen_proven: usize,
+    pub frozen_demoted: usize,
+    /// 有効な frozen の引数 (関数の鍵 → 引数ごと)。frozen の事実を使うのは、ここに載るものだけ。
+    pub frozen: std::collections::BTreeMap<String, Vec<bool>>,
 }
 
-/// 利用者の関数 (`origin = user`) の借用を、署名の注記だけから確かめる。返すのは (関数の鍵, 理由)。理由は `BORROW_MARK` で始まる。
+/// 利用者の関数 (`origin = user`、extern でない) の借用を、署名の注記だけから確かめる。返すのは (関数の鍵, 理由)。理由は `BORROW_MARK` で始まる。
+/// 借用の検算から外れる関数: 本体のない extern (`link=`。本体を持つ link= は `verify_module` が拒む)、公理の表・生成の補助の表の鍵の rt の関数、標準ライブラリの関数 (鍵の頭と帰属は別の規則が照らす)。
+/// 表に無い鍵に `origin=rt` を付けても外れない (利用者の関数として扱う)。
+pub fn exempt(m: &Module, f: &Func) -> bool {
+    use crate::kir::Origin;
+    f.link.is_some() || match f.origin {
+        Origin::User => false,
+        Origin::Rt => crate::kir_axioms::lookup(&f.key).is_some() || m.gen.contains(&f.key),
+        _ => true,
+    }
+}
+
+/// 利用者の関数があるのに注記が 1 つも無い KIR (注記を丸ごと外して検算を逃れる形) を誤りにする。証明書の出口が呼ぶ。
+pub fn require_notes(m: &Module) -> Vec<(String, String)> {
+    use crate::kir::Origin;
+    match m.funcs.iter().find(|f| !exempt(m, f)) {
+        Some(f) if m.own.is_empty() => vec![(f.key.clone(), format!("{} 所有の注記が 1 つも無い (外せない)", BORROW_MARK))],
+        _ => vec![],
+    }
+}
+
 pub fn check(m: &Module) -> Vec<(String, String)> {
     check_stats(m).0
 }
@@ -1632,20 +1693,37 @@ pub fn check_stats(m: &Module) -> (Vec<(String, String)>, Stats) {
     use crate::kir::Origin;
     let mut st = Stats::default();
     let mut hdrs: HashMap<String, Hdr> = HashMap::new();
+    let mut by_name: HashMap<&str, &OwnSig> = HashMap::new();
     for o in &m.own {
-        if let Some(h) = hdr_of(o) {
-            hdrs.insert(o.fqn.clone(), h);
+        by_name.insert(o.fqn.as_str(), o);
+        // 呼び先の引く表は FQN の注記だけ (インスタンスの注記は自分の検算にだけ使う)。
+        if !o.fqn.contains('<') {
+            if let Some(h) = hdr_of(o) {
+                hdrs.insert(o.fqn.clone(), h);
+            }
         }
     }
     let mut out = vec![];
+    let mut fail = |out: &mut Vec<(String, String)>, f: &Func, why: String| out.push((f.key.clone(), format!("{} {}: {}", BORROW_MARK, f.key, why)));
     for f in &m.funcs {
-        if f.origin != Origin::User || f.link.is_some() {
+        if exempt(m, f) {
             continue;
         }
-        let (Some(h), Some(o)) = (hdrs.get(&f.fqn), m.own.iter().find(|o| o.fqn == f.fqn)) else {
+        let Some(o) = by_name.get(f.key.as_str()).or_else(|| by_name.get(f.fqn.as_str())) else {
             st.no_note += 1;
+            fail(&mut out, f, "利用者の関数に署名の注記が無い (外せない)".to_string());
             continue;
         };
+        let Some(mut h) = hdr_of(o) else {
+            st.no_note += 1;
+            fail(&mut out, f, "署名の注記の領域の名前が読めない".to_string());
+            continue;
+        };
+        if h.params.len() != f.params().len() {
+            st.arity_mismatch += 1;
+            fail(&mut out, f, format!("引数の数 {} が署名の注記の {} と合わない", f.params().len(), h.params.len()));
+            continue;
+        }
         if h.ret_amp {
             let lost = match f.ret {
                 Ty::Opt(p) => !matches!(p.ty(), Ty::Ptr(_) | Ty::Ref(..) | Ty::Agg(_)),
@@ -1653,15 +1731,33 @@ pub fn check_stats(m: &Module) -> (Vec<(String, String)>, Stats) {
                 _ => false,
             };
             if lost {
+                // 戻り値の照合だけ外す (本体の出どころ・無効化・排他は検算する)。
                 st.ret_lost += 1;
-                continue;
+                h.ret_has_ref = false;
             }
         }
-        if h.params.len() != f.params().len() {
-            st.arity_mismatch += 1;
-            continue;
+        for (j, p) in o.params.iter().enumerate() {
+            let kir_ref = matches!(f.params()[j].1, Ty::Ref(..));
+            if p.frozen && (!p.ref_param || p.mut_ref) {
+                fail(&mut out, f, format!("frozen の印が共有参照でない引数 {} に付いている", j));
+            }
+            // 注記の参照の種類は KIR の引数の型と合うこと (注記が緩くて検算が弱くなるのを止める)。
+            if !o.weak && kir_ref && !matches!(f.params()[j].1, Ty::Ref(true, _)) && p.mut_ref {
+                fail(&mut out, f, format!("引数 {} は KIR で共有参照なのに注記は可変", j));
+            }
+            if !o.weak && matches!(f.params()[j].1, Ty::Ref(true, _)) && !p.mut_ref {
+                fail(&mut out, f, format!("引数 {} は KIR で可変参照なのに注記は可変でない", j));
+            }
         }
         st.checked += 1;
+        if o.weak {
+            st.weak += 1;
+            // ソースに定義のある普通の鍵 (閉包・インスタンス・導出・補助の印の無いもの) の弱い注記は別に数える (見出しが読めない・引数の数が合わない形)。
+            let k = f.key.as_str();
+            if !(k.contains("#c") || k.contains('<') || k.contains('$') || k.starts_with("ksn.") || k.starts_with("dyn.")) {
+                st.weak_plain += 1;
+            }
+        }
         let sfo: Vec<BTreeSet<u32>> = o.params.iter().map(|p| p.sfo.iter().copied().collect()).collect();
         let freg: Vec<Freg> = o
             .params
@@ -1669,15 +1765,21 @@ pub fn check_stats(m: &Module) -> (Vec<(String, String)>, Stats) {
             .map(|p| p.fld.iter().filter_map(|(k, e, r)| rg_from(r).map(|r| (*k, (r, *e)))).collect())
             .collect();
         // shortcut: 型引数を持つ引数の関数 (`HashMap<K, V>::insert`) では、領域の照合 (戻り値・書き込み先) が型引数の借用の流れを近似しすぎて正しい形を拒むので見送る
-        // (出どころ・無効化・排他は掛ける)。型引数の流れを注記に持たせたら外す (docs/plan/notes/w-own.md の残り)。
+        // (出どころ・無効化・排他は掛ける)。見送った関数は `generic_sig_skipped` に数える。
         let generic = o.params.iter().any(|p| !p.tps.is_empty());
-        for d in check_func(&m.aggs, f, h, &hdrs, sfo, freg).into_iter().filter(|d| !matches!(d.code, "E3002" | "E3003")).filter(|d| !(generic && (d.msg.starts_with("cannot store") || d.msg.starts_with("cannot return a borrow")))) {
+        if generic {
+            st.generic_sig_skipped += 1;
+        }
+        let (ds, proven) = check_func(&m.aggs, f, &h, &hdrs, sfo, freg);
+        for d in ds.into_iter().filter(|d| !matches!(d.code, "E3002" | "E3003")).filter(|d| !(generic && (d.msg.starts_with("cannot store") || d.msg.starts_with("cannot return a borrow")))) {
             out.push((f.key.clone(), format!("{} {} ({}, b{}#{})", BORROW_MARK, d.msg, d.code, d.line / 65536, d.line % 65536)));
         }
-        for (j, p) in o.params.iter().enumerate() {
-            if p.frozen && (!p.ref_param || p.mut_ref) {
-                out.push((f.key.clone(), format!("{} frozen の印が共有参照でない引数 {} に付いている", BORROW_MARK, j)));
-            }
+        let want = h.frozen.iter().filter(|x| **x).count();
+        let got = proven.iter().filter(|x| **x).count();
+        st.frozen_proven += got;
+        st.frozen_demoted += want - got;
+        if got > 0 {
+            st.frozen.insert(f.key.clone(), proven);
         }
     }
     (out, st)
@@ -1687,8 +1789,10 @@ pub fn check_stats(m: &Module) -> (Vec<(String, String)>, Stats) {
 pub fn shape(m: &Module) -> Vec<(String, String)> {
     let mut out = vec![];
     for o in &m.own {
-        if !m.funcs.iter().any(|f| f.fqn == o.fqn) {
+        if !m.funcs.iter().any(|f| f.fqn == o.fqn || f.key == o.fqn) {
             out.push((o.fqn.clone(), format!("{} 署名の注記の関数 {} がモジュールに無い", BORROW_MARK, o.fqn)));
+        } else if o.params.iter().any(|p| p.outer.strip_prefix("e:").and_then(|i| i.parse::<usize>().ok()).is_some_and(|i| i >= o.params.len())) || o.params.iter().any(|p| p.fld.iter().any(|(a, b, _)| a >= b) || p.fld.windows(2).any(|w| w[0].0 >= w[1].0) || p.sfo.windows(2).any(|w| w[0] >= w[1])) {
+            out.push((o.fqn.clone(), format!("{} 署名の注記 {} の欄 (fld・sfo・省略領域の添字) が不正", BORROW_MARK, o.fqn)));
         } else if hdr_of(o).is_none() || o.params.iter().any(|p| p.fld.iter().any(|(_, _, r)| rg_from(r).is_none())) {
             out.push((o.fqn.clone(), format!("{} 署名の注記 {} の領域の名前が読めない", BORROW_MARK, o.fqn)));
         }
@@ -1710,7 +1814,7 @@ mod tests {
     const ST: &str = "own t.f p0 10111 n:a - - a - - a:%20&'a%20u32\nown t.f p1 10111 n:b - - b - - b:%20&'b%20u32\n";
 
     fn two_refs(body: &str) -> String {
-        format!("kir 2\nown t.f ret 1100 n:a\n{ST}\nfn t.f key=t.f uses=[] panics=never stack=- ret=ref<u32>\n  b0(%0: ref<u32>, %1: ref<u32>):\n    ret {body}\nend t.f\n")
+        format!("kir 2\nown t.f ret 11000 n:a\n{ST}\nfn t.f key=t.f uses=[] panics=never stack=- ret=ref<u32>\n  b0(%0: ref<u32>, %1: ref<u32>):\n    ret {body}\nend t.f\n")
     }
 
     #[test]
@@ -1733,12 +1837,12 @@ mod tests {
 
     #[test]
     fn returning_a_local_slot_is_refused() {
-        let t = "kir 2\nown t.g ret 1100 n:a\n\nfn t.g key=t.g uses=[] panics=never stack=- ret=ref<u32>\n  b0():\n    %0: mutref<u32> = alloca\n    %1: ref<u32> = asshared %0\n    ret %1\nend t.g\n";
+        let t = "kir 2\nown t.g ret 11000 n:a\n\nfn t.g key=t.g uses=[] panics=never stack=- ret=ref<u32>\n  b0():\n    %0: mutref<u32> = alloca\n    %1: ref<u32> = asshared %0\n    ret %1\nend t.g\n";
         let e = chk(t);
         assert!(e.iter().any(|w| w.contains("reference to a local variable")), "{e:?}");
     }
 
-    const TWO_MUT: &str = "kir 2\nown t.h ret 0000 -\n\nfn t.h key=t.h uses=[] panics=never stack=- ret=unit\n  b0():\n    %0: mutref<u32> = alloca\n    %1: mutref<u32> = reborrow %0\n    %2: mutref<u32> = reborrow %0\n    %3: u32 = const.u32 1\n    %4: unit = store %1, %3\n    %5: unit = store %2, %3\n    %6: unit = const.unit ()\n    ret %6\nend t.h\n";
+    const TWO_MUT: &str = "kir 2\nown t.h ret 00000 -\n\nfn t.h key=t.h uses=[] panics=never stack=- ret=unit\n  b0():\n    %0: mutref<u32> = alloca\n    %1: mutref<u32> = reborrow %0\n    %2: mutref<u32> = reborrow %0\n    %3: u32 = const.u32 1\n    %4: unit = store %1, %3\n    %5: unit = store %2, %3\n    %6: unit = const.unit ()\n    ret %6\nend t.h\n";
 
     #[test]
     fn two_live_mutable_reborrows_of_one_place_are_refused() {
@@ -1752,7 +1856,7 @@ mod tests {
         assert!(chk(&ok).is_empty(), "{:?}", chk(&ok));
     }
 
-    const WRITE_THROUGH_PARAM: &str = "kir 2\nown t.w ret 0000 -\nown t.w p0 00110 e:0 - - - - - s:%20&u32\n\nfn t.w key=t.w uses=[] panics=never stack=- ret=unit\n  b0(%0: ref<u32>):\n    %1: u32 = const.u32 1\n    %2: unit = store %0, %1\n    ret %2\nend t.w\n";
+    const WRITE_THROUGH_PARAM: &str = "kir 2\nown t.w ret 00000 -\nown t.w p0 00110 e:0 - - - - - s:%20&u32\n\nfn t.w key=t.w uses=[] panics=never stack=- ret=unit\n  b0(%0: ref<u32>):\n    %1: u32 = const.u32 1\n    %2: unit = store %0, %1\n    ret %2\nend t.w\n";
 
     #[test]
     fn writing_through_a_frozen_param_is_refused_but_not_through_an_unmarked_one() {
@@ -1776,13 +1880,84 @@ mod tests {
     }
 
     #[test]
-    fn missing_note_or_arity_mismatch_is_skipped_not_refused() {
-        // 注記が無い関数は検算外 (前段のまま)。引数の数が合わない注記も検算しない (閉包の引数が KIR で 2 つになる形)。
-        let none = TWO_MUT.replace("own t.h ret 0000 -\n", "");
+    fn missing_note_or_arity_mismatch_is_refused_not_skipped() {
+        // 注記が無い・読めない・引数の数が合わない利用者の関数は、検算から外れず誤りになる (外せない)。
+        let none = TWO_MUT.replace("own t.h ret 00000 -\n", "");
         let (e, st) = check_stats(&parse_module(&none).unwrap());
-        assert!(e.is_empty() && st.no_note == 1 && st.checked == 0, "{e:?} {st:?}");
+        assert!(e.iter().any(|(_, w)| w.contains("署名の注記が無い")) && st.no_note == 1 && st.checked == 0, "{e:?} {st:?}");
         let (e, st) = check_stats(&parse_module(&two_refs("%1").replace("own t.f p1 10111 n:b - - b - - b:%20&'b%20u32\n", "")).unwrap());
-        assert!(e.is_empty() && st.arity_mismatch == 1, "{e:?} {st:?}");
+        assert!(e.iter().any(|(_, w)| w.contains("引数の数")) && st.arity_mismatch == 1, "{e:?} {st:?}");
+    }
+
+    #[test]
+    fn weak_note_passes_arity_but_is_counted() {
+        // 弱い注記 (閉包の本体など): 引数の署名を持たないが、検算は掛かり、数に「弱い」と出る。
+        let t = "kir 2\nown t.h ret 00001 -\nown t.h p0 00000 e:0 - - - - - _\n\nfn t.h key=t.h uses=[] panics=never stack=- ret=unit\n  b0(%9: u32):\n    %0: mutref<u32> = alloca\n    %1: mutref<u32> = reborrow %0\n    %2: mutref<u32> = reborrow %0\n    %4: unit = store %1, %9\n    %5: unit = store %2, %9\n    %6: unit = const.unit ()\n    ret %6\nend t.h\n";
+        let (e, st) = check_stats(&parse_module(t).unwrap());
+        assert!(st.weak == 1 && st.checked == 1, "{st:?}");
+        assert!(e.iter().any(|(_, w)| w.contains("same place twice")), "弱い注記でも排他は検算する: {e:?}");
+    }
+
+    #[test]
+    fn note_that_contradicts_the_kir_param_type_is_refused() {
+        // KIR の引数が可変参照なのに注記が可変でない (緩い注記で検算を弱める) 形。
+        let t = "kir 2\nown t.w ret 00000 -\nown t.w p0 00110 e:0 - - - - - s:%20&u32\n\nfn t.w key=t.w uses=[] panics=never stack=- ret=unit\n  b0(%0: mutref<u32>):\n    %1: unit = const.unit ()\n    ret %1\nend t.w\n";
+        assert!(chk(t).iter().any(|w| w.contains("可変参照なのに注記は可変でない")));
+    }
+
+    #[test]
+    fn frozen_param_read_only_is_proven_and_escaping_demotes_it() {
+        let read = "kir 2\nown t.r ret 00000 -\nown t.r p0 00111 e:0 - - - - - s:%20&u32\n\nfn t.r key=t.r uses=[] panics=never stack=- ret=u32\n  b0(%0: ref<u32>):\n    %1: u32 = load %0\n    ret %1\nend t.r\n";
+        let (e, st) = check_stats(&parse_module(read).unwrap());
+        assert!(e.is_empty() && st.frozen_proven == 1 && st.frozen_demoted == 0 && st.frozen.get("t.r") == Some(&vec![true]), "{e:?} {st:?}");
+        // frozen の番地を別のスロットへ書き出す: 由来が追えなくなるので frozen の事実を使わない (誤りにはしない)。
+        let esc = "kir 2\nown t.r ret 00000 -\nown t.r p0 00111 e:0 - - - - - s:%20&u32\nown t.r p1 01100 e:1 - - - - - s:%20&mut%20u32\n\nfn t.r key=t.r uses=[] panics=never stack=- ret=unit\n  b0(%0: ref<u32>, %1: mutref<u32>):\n    %2: unit = store %1, %0\n    %3: unit = const.unit ()\n    ret %3\nend t.r\n";
+        let (e, st) = check_stats(&parse_module(esc).unwrap());
+        assert!(e.is_empty() && st.frozen_proven == 0 && st.frozen_demoted == 1 && st.frozen.is_empty(), "{e:?} {st:?}");
+    }
+
+    #[test]
+    fn forged_origin_or_link_cannot_hide_a_user_function() {
+        use crate::verify::verify_module;
+        // origin=rt を利用者の関数に付けても、公理の表にも生成の補助の表にも無い鍵は通らない。
+        let body = "  b0():\n    %0: unit = const.unit ()\n    ret %0\n";
+        let rt = format!("kir 2\n\nfn t.x key=t.x uses=[] panics=never stack=- ret=unit origin=rt\n{body}end t.x\n");
+        assert!(check(&parse_module(&rt).unwrap()).iter().any(|(_, w)| w.contains("署名の注記が無い")), "rt は外れない");
+        // link= を付けて本体を持つ関数は通らない (本体のある関数を extern に見せて外す形)。
+        let lk = format!("kir 2\n\nfn t.x key=t.x uses=[] panics=never stack=- ret=unit link=l:s\n{body}end t.x\n");
+        assert!(verify_module(&parse_module(&lk).unwrap()).iter().any(|(_, w)| w.contains("link=")), "link");
+        // 本体のない extern は通る (借用の検算の対象外)。
+        let ok = "kir 2\n\nfn t.x key=t.x uses=[] panics=never stack=- ret=unit link=l:s\n  b0():\n    unreachable\nend t.x\n";
+        assert!(!verify_module(&parse_module(ok).unwrap()).iter().any(|(_, w)| w.contains("link=")));
+    }
+
+    #[test]
+    fn own_note_with_odd_fields_is_a_shape_error() {
+        let t = WRITE_THROUGH_PARAM.replace("e:0 - - -", "e:9 - - -");
+        assert!(shape(&parse_module(&t).unwrap()).iter().any(|(_, w)| w.contains("不正")));
+    }
+
+    #[test]
+    fn arbitrary_fqn_and_items_round_trip() {
+        // 空白・引用符・コンマ・セミコロン・% を含む名前でも、印字 → 読み戻しが一致する。
+        let mut m = parse_module(&two_refs("%0")).unwrap();
+        let weird = "t.@\"k a,b;c%d\".f";
+        m.own[0].fqn = weird.to_string();
+        m.own[0].facts = vec![("n:a b".to_string(), "n:c,d".to_string())];
+        m.own[0].ret_rg = Some("n:x;y".to_string());
+        m.own[0].params[0].tps = vec!["T,1".to_string(), "U V".to_string()];
+        m.own[0].params[0].inner = vec!["n:p q".to_string(), "e:1".to_string()];
+        m.own[0].params[0].fld = vec![(0, 8, "n:a;b".to_string())];
+        m.own[0].params[0].text = "x y: &'a u32,%".to_string();
+        let text = print_module(&m);
+        let back = parse_module(&text).unwrap();
+        assert_eq!(back.own, m.own);
+        assert_eq!(print_module(&back), text);
+        // 空の FQN・空の要素も。
+        m.own[0].fqn = String::new();
+        m.own[0].params[0].tps = vec![String::new()];
+        let text = print_module(&m);
+        assert_eq!(parse_module(&text).unwrap().own, m.own);
     }
 
     #[test]
@@ -1797,7 +1972,7 @@ mod tests {
 
     #[test]
     fn malformed_own_lines_are_parse_errors() {
-        for bad in ["own t.f p0 10111 n:a - - a - - a:%20&'a%20u32", "own t.f ret 11 -", "own t.f ret 1100 n:a\nown t.f p1 10111 n:a - - a - - x:%20u32"] {
+        for bad in ["own t.f p0 10111 n:a - - a - - a:%20&'a%20u32", "own t.f ret 11 -", "own t.f ret 11000 n:a\nown t.f p1 10111 n:a - - a - - x:%20u32"] {
             let t = format!("kir 2\n{bad}\n");
             assert!(parse_module(&t).is_err(), "{bad}");
         }

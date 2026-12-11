@@ -243,8 +243,11 @@ impl Hdr {
 }
 
 fn parse_hdr(d: &Def) -> Option<Hdr> {
-    let head = d.header.split(" uses ").next()?;
-    let head = head.split(" panics ").next()?;
+    // 関数自身の `uses` は最後の ` uses ` (引数の関数型 `fn(..) -> () uses [] panics never` も ` uses ` を持つ)。
+    let head = match d.header.rsplit_once(" uses ") {
+        Some((h, _)) => h,
+        None => d.header.split(" panics ").next()?,
+    };
     let mut i = head.find(|c| c == '(' || c == '[')?;
     if head.as_bytes()[i] == b'[' {
         i = match_close(head, i)? + 1;
@@ -1819,12 +1822,22 @@ pub fn signature_notes(p: &Program, m: &Module) -> Vec<crate::kir::OwnSig> {
     fqns.dedup();
     let mut out = vec![];
     for fqn in fqns {
-        let Some(&di) = p.funcs.get(fqn) else { continue };
+        let Some(&di) = p.funcs.get(fqn) else {
+            if std::env::var_os("KSN_DBG_NOTE").is_some() {
+                eprintln!("note-nodef {}", fqn);
+            }
+            continue;
+        };
         let d = &p.defs[di];
         if d.kw != "fn" {
             continue;
         }
-        let Some(h) = parse_hdr(d) else { continue };
+        let Some(h) = parse_hdr(d) else {
+            if std::env::var_os("KSN_DBG_NOTE").is_some() {
+                eprintln!("note-fail {} header={:?} params={}", fqn, d.header, d.params.len());
+            }
+            continue;
+        };
         let sfo = static_field_offsets(p, m, d);
         let freg = field_regions(p, m, d, &h);
         let params = (0..h.params.len())
@@ -1854,10 +1867,39 @@ pub fn signature_notes(p: &Program, m: &Module) -> Vec<crate::kir::OwnSig> {
             ret_amp: h.ret_amp,
             ret_tp_only: h.ret_tp_only,
             ret_multi: h.ret_multi,
+            weak: false,
             ret_rg: h.ret_rg.as_ref().map(rg_note),
             facts: h.facts.iter().map(|(a, b)| (rg_note(a), rg_note(b))).collect(),
         });
     }
+    // 弱い注記: 閉包の本体 (定義が無く、引数の署名を持たない) と、引数の数が見出しと合わない総称のインスタンス (関数値の型引数 `F: Fn` が 0・2 個の KIR 引数になる)。
+    // 検算器は注記の無い・合わない利用者の関数を誤りにするので、これらは弱いと明示して載せる (出どころ・無効化・排他は検算し、署名の照合は無い)。
+    for f in &m.funcs {
+        if crate::kverify::borrow::exempt(m, f) {
+            continue;
+        }
+        let def = p.funcs.get(f.fqn.as_str()).map(|&di| &p.defs[di]).filter(|d| d.kw == "fn");
+        let weak = match def {
+            None => true,
+            // 見出しが読めない (関数型の引数 `fn(..) -> ..` など) か、引数の数が合わない総称のインスタンス。
+            Some(d) => match parse_hdr(d) {
+                None => true,
+                Some(h) => h.params.len() != f.params().len(),
+            },
+        };
+        if !weak || out.iter().any(|o| o.fqn == f.key && o.weak) {
+            continue;
+        }
+        // 鍵が FQN と同じ関数 (総称でない) の通常の注記は、引数の数が合わないこの関数には使えない: 弱い注記に置き換える。
+        out.retain(|o| o.fqn != f.key);
+        out.push(crate::kir::OwnSig {
+            fqn: f.key.clone(),
+            params: (0..f.params().len()).map(|j| crate::kir::OwnParam { text: "_".to_string(), outer: format!("e:{}", j), ..Default::default() }).collect(),
+            weak: true,
+            ..Default::default()
+        });
+    }
+    out.sort_by(|a, b| a.fqn.cmp(&b.fqn));
     out
 }
 
