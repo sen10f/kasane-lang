@@ -1,0 +1,35 @@
+fn bench.rle_decoded_len(enc: &str) -> Option<u32> uses [] panics may
+    let mut total = 0u32
+    let mut count = 0u32
+    let mut have_count = false
+    for c in enc.as_bytes().iter() {
+        if *c >= b'0' && *c <= b'9' {
+            match count.checked_mul(10u32) {
+                Some(m) => match m.checked_add(u32.from_u8(*c - b'0')) {
+                    Some(v) => {
+                        count = v
+                    }
+                    None => return None
+                }
+                None => return None
+            }
+            have_count = true
+        } else {
+            if !have_count {
+                return None
+            }
+            match total.checked_add(count) {
+                Some(t) => {
+                    total = t
+                }
+                None => return None
+            }
+            count = 0u32
+            have_count = false
+        }
+    }
+    if have_count {
+        return None
+    }
+    Some(total)
+end bench.rle_decoded_len

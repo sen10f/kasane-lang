@@ -1,0 +1,16 @@
+test bench.rle_decoded_len.test_ok
+    core.check.eq(bench.rle_decoded_len("3a2b"), Some(5u32))
+    core.check.eq(bench.rle_decoded_len("12x"), Some(12u32))
+    core.check.eq(bench.rle_decoded_len(""), Some(0u32))
+    core.check.eq(bench.rle_decoded_len("0a1b"), Some(1u32))
+    core.check.eq(bench.rle_decoded_len("10a10b10c"), Some(30u32))
+end bench.rle_decoded_len.test_ok
+
+test bench.rle_decoded_len.test_none
+    core.check.eq(bench.rle_decoded_len("a"), None)
+    core.check.eq(bench.rle_decoded_len("3"), None)
+    core.check.eq(bench.rle_decoded_len("3a2"), None)
+    core.check.eq(bench.rle_decoded_len("abc"), None)
+    core.check.eq(bench.rle_decoded_len("4294967295a1b"), None)
+    core.check.eq(bench.rle_decoded_len("99999999999a"), None)
+end bench.rle_decoded_len.test_none

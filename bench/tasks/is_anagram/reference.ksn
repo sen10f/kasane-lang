@@ -1,0 +1,39 @@
+fn bench.letter_counts(s: &str) -> std.vec.Vec<u32> uses [alloc] panics may
+    let mut counts = std.vec.Vec.new()
+    for _ in core.iter.range(0usize, 26usize) {
+        match counts.push(0u32) {
+            Ok(_) => ()
+            Err(_) => core.panic.panic("oom")
+        }
+    }
+    for c in s.as_bytes().iter() {
+        let idx = if *c >= b'a' && *c <= b'z' {
+            Some(usize.from_u8(*c - b'a'))
+        } else if *c >= b'A' && *c <= b'Z' {
+            Some(usize.from_u8(*c - b'A'))
+        } else {
+            None
+        }
+        match idx {
+            Some(i) => match counts.get_mut(i) {
+                Some(slot) => {
+                    *slot = *slot + 1u32
+                }
+                None => ()
+            }
+            None => ()
+        }
+    }
+    counts
+end bench.letter_counts
+
+fn bench.is_anagram(a: &str, b: &str) -> bool uses [alloc] panics may
+    let ca = bench.letter_counts(a)
+    let cb = bench.letter_counts(b)
+    for i in core.iter.range(0usize, 26usize) {
+        if ca.get(i) != cb.get(i) {
+            return false
+        }
+    }
+    true
+end bench.is_anagram

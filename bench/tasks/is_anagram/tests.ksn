@@ -1,0 +1,14 @@
+test bench.is_anagram.test_true
+    core.check.eq(bench.is_anagram("listen", "silent"), true)
+    core.check.eq(bench.is_anagram("Dormitory", "dirty room"), true)
+    core.check.eq(bench.is_anagram("A gentleman", "Elegant man"), true)
+    core.check.eq(bench.is_anagram("", ""), true)
+    core.check.eq(bench.is_anagram("123", "!?"), true)
+end bench.is_anagram.test_true
+
+test bench.is_anagram.test_false
+    core.check.eq(bench.is_anagram("abc", "abd"), false)
+    core.check.eq(bench.is_anagram("aab", "abb"), false)
+    core.check.eq(bench.is_anagram("a", ""), false)
+    core.check.eq(bench.is_anagram("abc", "abcc"), false)
+end bench.is_anagram.test_false

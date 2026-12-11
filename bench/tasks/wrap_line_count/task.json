@@ -1,0 +1,10 @@
+{
+  "id": "wrap_line_count",
+  "title": "折り返しの行数",
+  "order": 50,
+  "spec": "単語を ASCII のスペース 1 個以上で区切った文章を、1 行が width バイト以内になるよう左から詰めて折り返したときの行数を返す。行の中の単語の間は空白 1 個。単語は途中で切らない (width より長い単語は 1 語だけで 1 行になる)。単語が無ければ 0 行。",
+  "decl": "fn bench.wrap_line_count(text: &str, width: usize) -> usize",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

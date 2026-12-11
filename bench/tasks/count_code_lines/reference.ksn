@@ -1,0 +1,10 @@
+fn bench.count_code_lines(src: &str) -> u32 uses [] panics may
+    let mut n = 0u32
+    for line in src.split("\n") {
+        let t = line.trim()
+        if t.len() > 0usize && !t.starts_with("//") {
+            n = n + 1u32
+        }
+    }
+    n
+end bench.count_code_lines

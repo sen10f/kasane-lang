@@ -1,0 +1,10 @@
+{
+  "id": "eval_infix",
+  "title": "四則演算 (優先順位つき) の計算",
+  "order": 47,
+  "spec": "`+` `-` `*` と 10 進の非負整数、空白からなる式を、`*` を `+` `-` より先に、同じ強さは左から計算して i64 で返す。空白はどこにあっても無視する (数の途中でも \"1 2\" は 12)。括弧と単項のマイナスは無い。エラー: 空白を除いて空なら Empty、使えない文字があれば BadChar、数と演算子が交互にならない (演算子で始まる・終わる・演算子が続く) なら Syntax。上の順に、Empty、BadChar を先に判定し、その後で Syntax を判定する。算術のあふれは起きない入力だけが来る。エラーの enum ExprErr (Empty, BadChar, Syntax の順) は Debug と PartialEq を持たせて定義する。",
+  "decl": "enum bench.ExprErr derive [Debug, PartialEq]: variants Empty, BadChar, Syntax\nfn bench.eval_infix(expr: &str) -> Result<i64, bench.ExprErr>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

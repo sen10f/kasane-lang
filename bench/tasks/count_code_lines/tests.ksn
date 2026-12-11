@@ -1,0 +1,12 @@
+test bench.count_code_lines.test_basic
+    core.check.eq(bench.count_code_lines("let x = 1\nlet y = 2"), 2u32)
+    core.check.eq(bench.count_code_lines("// c\nx\n\n  // d\ny\n"), 2u32)
+    core.check.eq(bench.count_code_lines("x // trailing\n"), 1u32)
+end bench.count_code_lines.test_basic
+
+test bench.count_code_lines.test_edges
+    core.check.eq(bench.count_code_lines(""), 0u32)
+    core.check.eq(bench.count_code_lines("\n\n"), 0u32)
+    core.check.eq(bench.count_code_lines("  \t\n// only\n"), 0u32)
+    core.check.eq(bench.count_code_lines("/ not a comment\n"), 1u32)
+end bench.count_code_lines.test_edges

@@ -1,0 +1,10 @@
+{
+  "id": "count_code_lines",
+  "title": "コード行の数",
+  "order": 48,
+  "spec": "ソース文字列の行 (改行 `\\n` で区切る) のうち、コードの行の数を返す。前後の空白 (スペース・タブ) を除いて空の行と、`//` で始まる行はコードの行ではない。",
+  "decl": "fn bench.count_code_lines(src: &str) -> u32",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}
