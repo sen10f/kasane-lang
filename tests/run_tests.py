@@ -72,6 +72,9 @@ step('bench/verify_rust_reference.py', r.returncode == 0, (r.stdout + r.stderr)[
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'bench', 'test_harness.py')],
                    capture_output=True, text=True, encoding='utf-8', errors='replace')
 step('bench/test_harness.py', r.returncode == 0, (r.stdout + r.stderr)[-800:])
+r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'bench', 'e1_ci.py'), 'selftest'],
+                   capture_output=True, text=True, encoding='utf-8', errors='replace')
+step('bench/e1_ci.py selftest', r.returncode == 0, (r.stdout + r.stderr)[-800:])
 
 # 3c. ドキュメント内の ksn ブロックが ksn check / fmt --check を通ること (docs/m4-examples)。
 #     ステージ0 でビルドした ksn を使う。キャッシュは一時ディレクトリ。

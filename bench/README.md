@@ -33,6 +33,7 @@ python bench/run_bench.py --provider nim
 | `--out-dir DIR` | 結果の出力先 (既定 `bench/results`) |
 | `--docs`, `--repairs`, `--max-tokens`, `--timeout`, `--tag` | 従来どおり |
 | `--tasks ID,...` | 回す課題。省略すると雛形 (`fixture/`) の無い課題すべて (E1 の比べ合わせの 26 課題)。雛形のある FFI の課題 `ffi_tags` は名指ししたときだけ回す |
+| `--split {tune,heldout}` | 課題の分け (task.json の `split`)。`heldout` は判定用の課題 (opt_in でも回る)、`tune` は調整用 (既定の 26 題)。`--tasks` が先 |
 | `--no-tools` | モデルの答案に `ksn fmt` / `ksn fix` を当てずに採点する (道具の効き目の比較用)。既定では当てる。fmt が構文の誤りで失敗したときは、先に fix を当ててからもう一度 fmt する |
 | `--large` | `bench/tasks_large` の大規模課題を対象にする。`verify_reference.py` / `run_bench.py` で指定。既定は `bench/tasks` |
 
@@ -94,14 +95,23 @@ taskset -c 0-9,12-31 python bench/run_bench.py --provider nim
 - `rescore.py`: E1 の 1 回目の答案 (結果の JSON の `attempts[0].code`) を、LLM を呼ばずに今の ksn で段 1b の規則 (`KSN_1B`) の切と入で採点し直す (段 1b の 1bM)。結果は e1_csv.py が読む形の JSON (`rescore`・`ksn_1b` つき) で書き、規則ごとの pass@1 と残る診断の表を出す。使い方は先頭の説明。
 - `KSN_1B=<規則,…>` を付けて `run_bench.py` を回すと、チートシートの規則ごとの文 (`run_bench.SHEET_1B`) をその規則の入の文に差し替えて渡し、結果の JSON に `ksn_1b` を残す。付けなければ今のチートシートのまま。
 
+## 調整用 (tune) と判定用 (heldout)
+
+診断を課題に合わせて直しながら同じ課題で測ると過適合する。そこで課題を `task.json` の `split` で分ける。
+
+- `tune` (調整用): 診断・文書を直すのに見てよい課題。既定の 26 題と、印の無い課題はすべてこちら (付け忘れが判定用に紛れない向き)。
+- `heldout` (判定用): 診断の調整に使わない課題。`opt_in` にして既定の分母 26 題を変えない。`python3 bench/run_bench.py --split heldout` で回し、`--lang rust` の基準線も同じ課題で取れる (`rust/` を持つ)。課題の文面は Kasane の診断や仕様に寄せず、Rust 利用者が普通に書ける問題にする。判定用の課題で診断が落ちた原因を見て規則を直したくなったら、その課題を tune に移し (`split` を消す)、新しい判定用の課題で測り直す。
+
+集計は `python3 -I bench/e1_ci.py` (使い方は先頭の説明): `ci` は split ごとの pass@1 と課題を単位にした 2 段ブートストラップの区間、`diff BASE NEW` は課題で対応づけた差の区間と閾値 (5 ポイント) の判定 (悪化 / 閾値内 / 判定不能)、`power` は閾値を判定するのに要る課題数と反復数の表。門の判定は `--split heldout` の列だけで行う。
+
 ## 課題の追加
 
 新しい課題は `bench/tasks/<id>/` ディレクトリに置く:
 
-- `task.json`: `{"id", "title", "spec", "decl", "level": "basic" | "hard", "order"}`。
+- `task.json`: `{"id", "title", "spec", "decl", "level": "basic" | "hard", "order"}` (任意で `"opt_in": true` と `"split": "tune" | "heldout"`)。
   `order` は `TASKS` 全体での位置 (0 始まり)。`bench/tasks.py` のローダが
   `bench/tasks/*/task.json` を読んで `order` 順に `TASKS` (各辞書のキーは
-  `id, title, spec, decl, tests, fixture` の 6 つ) を組み立てる。
+  `id, title, spec, decl, tests, fixture, opt_in, split` の 8 つ) を組み立てる。
 - `tests.ksn`: Kasane の `test` 定義の文字列 (課題があるものだけ)。
 - `reference.ksn`: 参照解 (あるものだけ)。`python3 -I bench/verify_reference.py` が、課題のあるものはテストで採点し、回帰用だけのものは `ksn check` の診断 0 件と `ksn fmt --check` を確かめる (フル検証 `tests/run_tests.py` にも入っている)。
 
