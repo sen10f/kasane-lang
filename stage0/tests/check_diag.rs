@@ -667,7 +667,7 @@ end t.main
 
 #[test]
 fn u128_full_range() {
-    run_ok_or_gap(
+    run_ok(
         "u128_range",
         "    let big = 170141183460469231731687303715884105728u128\n    core.check.eq(big.checked_add(big), None)\n    let wm = (core.num.Wrapping.new(core.num.u128.MAX) + core.num.Wrapping.new(1u128)).get()\n    core.check.eq(wm, 0u128)\n    core.check.is_true(big > 1u128)\n    core.check.is_true(core.num.u128.MAX > big)\n    let sm = (core.num.Saturating.new(core.num.u128.MAX) + core.num.Saturating.new(5u128)).get()\n    core.check.eq(sm, core.num.u128.MAX)\n    core.check.eq(core.num.u128.MAX.checked_sub(core.num.u128.MAX), Some(0u128))\n    core.check.eq(big.checked_shr(127u32), Some(1u128))\n    core.check.eq(u64.try_from_u128(big), Err(core.num.TryFromIntError { kind: 0u8 }))\n",
     );

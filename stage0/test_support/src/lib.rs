@@ -183,9 +183,6 @@ pub fn run_ok(name: &str, body: &str) {
 pub fn run_ok_or_gap(name: &str, body: &str) {
     let t = Tmp::new(name, &main_wrap("", body));
     let o = run(&["run"], &t.0);
-    if o.status.code() == Some(1) && text(&o.stderr).contains("E9040") {
-        return;
-    }
     assert_eq!(o.status.code(), Some(0), "{}: {}{}", name, text(&o.stdout), text(&o.stderr));
 }
 

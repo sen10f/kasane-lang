@@ -18,7 +18,7 @@ pub const VM_GAP_MARK: &str = "ksn: E9040: this program does not lower to the VM
 pub fn run_vm_or_gap(args: &[&str], dir: &std::path::Path) -> Option<std::process::Output> {
     let o = run(args, dir);
     if text(&o.stderr).contains(VM_GAP_MARK) || text(&o.stdout).contains(VM_GAP_MARK) {
-        None
+        panic!("{}{}", text(&o.stdout), text(&o.stderr))
     } else {
         Some(o)
     }

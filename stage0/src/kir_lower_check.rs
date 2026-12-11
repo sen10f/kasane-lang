@@ -266,7 +266,8 @@ impl<'a> Lw<'a> {
 
     /// `a.cmp(&b)` / `a.partial_cmp(&b)` (`Option` / `Result` / 構造体・列挙型。受け手の型 `sa`): `Gen::need_cmp` の順序の関数を呼び、
     /// 結果の 0 / 1 / 2 を `core.cmp.Ordering` (`partial_cmp` はその `Some`) にする。所有物を持つ型は値渡しで所有が移るので対象外。
-    pub(super) fn agg_cmp_call(&mut self, e: &V, sa: Src, recv: VId, arg: &V, line: usize) -> LR<Option<VId>> {
+    /// `partial` は `partial_cmp` / `<` の向き (派生の辞書式。手書きの `cmp` は引かない)。
+    pub(super) fn agg_cmp_call(&mut self, e: &V, sa: Src, recv: VId, arg: &V, line: usize, partial: bool) -> LR<Option<VId>> {
         let operand = if nname(arg) == "Unary" && crate::check::st(&nf(arg)[0]) == "&" { &nf(arg)[1] } else { arg };
         let Some(other) = self.expr_peek(operand)? else { return Ok(None) };
         let load = |lw: &mut Self, v: VId| match lw.vty(v) {
@@ -274,25 +275,9 @@ impl<'a> Lw<'a> {
             _ => v,
         };
         let (a, b) = (load(self, recv), load(self, other));
-        let ta = self.vty(a);
-        if self.vty(b) != ta {
-            return self.err(line, "cmp の受け手と引数の型が違う");
-        }
-        if self.aggs.borrow().owns_real_heap(ta) {
-            return self.err(line, format!("型 {} の cmp は段階 1 の対象外: 所有物を持つ型は値渡しで所有が移るため", ta.name()));
-        }
         let rt = self.ty_of(e)?;
         let file = self.def.file.clone();
-        let mut g = Gen::new(self.p, self.aggs);
-        let k = match g.need_cmp(&sa, ta, &file) {
-            Ok(k) => k,
-            Err(w) => return self.err(line, format!("型 {} の cmp は段階 1 の対象外: {}", ta.name(), w)),
-        };
-        for (f, c) in std::mem::take(&mut g.out) {
-            self.coll.extra.push((f, c));
-        }
-        self.callees.insert(k.clone());
-        let c = self.emit(Ty::Usize, Op::Call { callee: k, args: vec![a, b] });
+        let c = self.agg_cmp_usize(&sa, a, b, line, partial)?;
         let ord = match rt {
             Ty::Opt(_) => self.aggs.borrow_mut().lower_ty(self.p, &file, &Src::Named("core.cmp.Ordering".to_string(), vec![], crate::types::Rgs::default()))?,
             t => t,
@@ -320,6 +305,29 @@ impl<'a> Lw<'a> {
             Ty::Opt(_) => self.emit(rt, Op::Some(o)),
             _ => o,
         }))
+    }
+
+    /// 値 `a` と `b` (同じ型 `sa`) の順序の関数を呼び、0 (小さい) / 1 (等しい) / 2 (大きい) の usize を返す。`<` / `<=` / `>` / `>=` も使う。
+    pub(super) fn agg_cmp_usize(&mut self, sa: &Src, a: VId, b: VId, line: usize, partial: bool) -> LR<VId> {
+        let ta = self.vty(a);
+        if self.vty(b) != ta {
+            return self.err(line, "cmp の受け手と引数の型が違う");
+        }
+        if self.aggs.borrow().owns_real_heap(ta) {
+            return self.err(line, format!("型 {} の cmp は段階 1 の対象外: 所有物を持つ型は値渡しで所有が移るため", ta.name()));
+        }
+        let file = self.def.file.clone();
+        let mut g = Gen::new(self.p, self.aggs);
+        let made = if partial { g.need_pcmp(sa, ta, &file) } else { g.need_cmp(sa, ta, &file) };
+        let k = match made {
+            Ok(k) => k,
+            Err(w) => return self.err(line, format!("型 {} の cmp は段階 1 の対象外: {}", ta.name(), w)),
+        };
+        for (f, c) in std::mem::take(&mut g.out) {
+            self.coll.extra.push((f, c));
+        }
+        self.callees.insert(k.clone());
+        Ok(self.emit(Ty::Usize, Op::Call { callee: k, args: vec![a, b] }))
     }
 
     /// `x.display_fmt(&mut f)` / `x.debug_fmt(&mut f)` (x はスカラー): 一時の `String` へ `push_display` / `push_debug` と同じ表示の関数で書き、

@@ -263,12 +263,13 @@ fn std_net_connect_to_a_closed_port_is_an_error_value() {
 #[test]
 fn char_display_prints_the_character_itself() {
     let body = "    let c = 'x'\n    let mut f = core.fmt.Formatter.new(8usize)\n    core.mem.drop(c.display_fmt(&mut f))\n    match core.str.from_utf8(f.written()) {\n        Ok(s) => std.io.print_line(s)?\n        Err(_e) => std.io.print_line(\"bad\")?\n    }\n    let n = 7u8\n    let mut f2 = core.fmt.Formatter.new(4usize)\n    core.mem.drop(n.display_fmt(&mut f2))\n    match core.str.from_utf8(f2.written()) {\n        Ok(s) => std.io.print_line(s)?\n        Err(_e) => std.io.print_line(\"bad\")?\n    }\n";
+    // 一時の `String` を使う補助 (`ksn.fmt.tmp.*`) が `alloc` を要るが、`display_fmt` は `uses []` なので呼び出し元は `alloc` を宣言できない
+    // (E4025: `uses` は本体の効果と一致)。検算器は補助の効果が呼び出し元に含まれることを見るので、嘘をつかず E9040 で止める (意図した穴。
+    // 補助を `alloc` なしで書き直せれば VM で走る)。
     let t = Tmp::new("char_display", &main_wrap("", body));
-    // VM が下ろせない形 (char の display_fmt の補助の uses alloc。既知の穴) は E9040 で止まる。走るなら出力を確かめる。
-    if let Some(o) = run_vm_or_gap(&["run"], &t.0) {
-        assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-        assert_eq!(text(&o.stdout), "x\n7\n");
-    }
+    let o = run(&["run"], &t.0);
+    assert_eq!(o.status.code(), Some(1), "{}{}", text(&o.stdout), text(&o.stderr));
+    assert!(text(&o.stderr).contains("E9040") && text(&o.stderr).contains("uses alloc が呼び出し元にない"), "{}", text(&o.stderr));
 }
 
 /// 整数の幅変換は `from_*` / `try_from_*` (仕様 4.5)。`to_<整数型>` は持たない。

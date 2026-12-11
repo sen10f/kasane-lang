@@ -713,18 +713,20 @@ pub struct Gen<'a> {
     pub out: Vec<(Func, BTreeSet<String>)>,
     /// `String` へ追記する版を作るか (`String.push_display` / `push_debug` の下ろし)。
     sink: bool,
+    /// 順序の関数を `partial_cmp` / `<` の向き (派生の辞書式。手書きの `cmp` は引かない) で作るか。
+    pmode: bool,
 }
 
 impl<'a> Gen<'a> {
     pub fn new(p: &'a Program, aggs: &'a RefCell<AggTab>) -> Gen<'a> {
         SINK_MODE.with(|c| c.set(false));
-        Gen { p, aggs, done: HashSet::new(), out: vec![], sink: false }
+        Gen { p, aggs, done: HashSet::new(), out: vec![], sink: false, pmode: false }
     }
 
     /// `String` へ追記する版の表示の関数を作る生成 (鍵は `<型>.$debug.s`、最後の引数が `String` の先頭への参照)。
     pub fn new_sink(p: &'a Program, aggs: &'a RefCell<AggTab>) -> Gen<'a> {
         SINK_MODE.with(|c| c.set(true));
-        Gen { p, aggs, done: HashSet::new(), out: vec![], sink: true }
+        Gen { p, aggs, done: HashSet::new(), out: vec![], sink: true, pmode: false }
     }
 
     /// 型 `src` を `Display` で `String` へ書く関数 `(値, String の先頭への参照)` の鍵。
@@ -907,6 +909,21 @@ impl<'a> Gen<'a> {
     /// 元の型 `src` (KIR の型 `ty`) の順序の関数 `(a, b) -> usize` (0 = 小さい、1 = 等しい、2 = 大きい) の鍵。
     /// 整数・bool・char・`&str` / `String`・`Option` / `Result`・派生の `Ord` (または手書きの `cmp`) を持つ構造体・列挙型。
     pub fn need_cmp(&mut self, src: &Src, ty: Ty, file: &str) -> Result<String, String> {
+        self.pmode = false;
+        self.need_cmp_in(src, ty, file)
+    }
+
+    /// `need_cmp` の `partial_cmp` / `<` の向き: 構造体・列挙型は派生の辞書式 (`derive [PartialOrd]` か `[Ord]`) で比べ、手書きの `cmp` は引かない。
+    pub fn need_pcmp(&mut self, src: &Src, ty: Ty, file: &str) -> Result<String, String> {
+        self.pmode = true;
+        self.need_cmp_in(src, ty, file)
+    }
+
+    fn ck(&self, key: &str) -> String {
+        if self.pmode { format!("{}.$pcmp", key) } else { cmp_key(key) }
+    }
+
+    fn need_cmp_in(&mut self, src: &Src, ty: Ty, file: &str) -> Result<String, String> {
         let fat = self.fat()?;
         let (src, ty) = Self::scalar_ref_src(src, ty);
         match (src, ty) {
@@ -929,7 +946,7 @@ impl<'a> Gen<'a> {
                 }
                 self.agg_cmp(name, name, i, file)
             }
-            (Src::Ref(_, inner, _), t) => self.need_cmp(inner, t, file),
+            (Src::Ref(_, inner, _), t) => self.need_cmp_in(inner, t, file),
             (other, t) => Err(format!("型 {} ({}) の順序は未対応", show(other), t.name())),
         }
     }
@@ -986,7 +1003,7 @@ impl<'a> Gen<'a> {
     /// `Option` / `Result` の順序: タグが偽の枝 (`None` / `Ok`) が小さい。同じ枝ならペイロードの順序。
     fn two_cmp(&mut self, src: &Src, ty: Ty, file: &str) -> Result<String, String> {
         let name = kname(&show(src));
-        let k = cmp_key(&name);
+        let k = self.ck(&name);
         if !self.done.insert(k.clone()) {
             return Ok(k);
         }
@@ -1019,7 +1036,7 @@ impl<'a> Gen<'a> {
                 Some((psrc, pty)) if pty != Ty::Unit => {
                     let pa = b.emit(pty, Op::Payload(b.v));
                     let pb = b.emit(pty, Op::Payload(b.w));
-                    let kk = self.need_cmp(&psrc, pty, file)?;
+                    let kk = self.need_cmp_in(&psrc, pty, file)?;
                     let r = b.emit(Ty::Usize, Op::Call { callee: kk.clone(), args: vec![pa, pb] });
                     callees.insert(kk);
                     b.term(Term::Ret(r));
@@ -1050,7 +1067,7 @@ impl<'a> Gen<'a> {
 
     /// 構造体・列挙型の順序。手書きの `cmp` があればそれを呼び、無ければ派生の `Ord` (構造体は欄の順、列挙型は宣言順の変種、次に欄の順)。
     fn agg_cmp(&mut self, name: &str, key: &str, i: u32, file: &str) -> Result<String, String> {
-        let k = cmp_key(key);
+        let k = self.ck(key);
         if !self.done.insert(k.clone()) {
             return Ok(k);
         }
@@ -1058,7 +1075,7 @@ impl<'a> Gen<'a> {
         let mut b = Fb::new(&[Ty::Agg(i), Ty::Agg(i)], fat);
         let mut callees: BTreeSet<String> = BTreeSet::new();
         let fname = format!("{}.cmp", name);
-        if self.p.defs.iter().any(|x| x.kw == "fn" && x.name == fname && x.body.is_some()) {
+        if !self.pmode && self.p.defs.iter().any(|x| x.kw == "fn" && x.name == fname && x.body.is_some()) {
             let ord = self.aggs.borrow_mut().lower_ty(self.p, file, &Src::Named("core.cmp.Ordering".to_string(), vec![], crate::types::Rgs::default()))?;
             let r = self.call_user_ref2(&mut b, &fname, i, ord);
             callees.insert(fname);
@@ -1084,7 +1101,7 @@ impl<'a> Gen<'a> {
             let c2 = b.c(Ty::Usize, 2);
             b.term(Term::Ret(c2));
         } else {
-            let d = self.def_of(name, "Ord")?;
+            let d = self.def_of(name, if self.pmode { "PartialOrd" } else { "Ord" })?;
             let bind = self.generic_bind(d, i);
             let gn: HashSet<String> = bind.keys().cloned().collect();
             let def = self.aggs.borrow().defs[i as usize].clone();
@@ -1155,7 +1172,7 @@ impl<'a> Gen<'a> {
     /// 各欄を順に比べ、等しくなければその結果を返す。全部等しければ現在のブロックのまま続く。
     fn field_cmp(&mut self, b: &mut Fb, fl: &[(Src, Ty, u32)], callees: &mut BTreeSet<String>, file: &str) -> Result<(), String> {
         for (src, ty, off) in fl {
-            let kk = self.need_cmp(src, *ty, file)?;
+            let kk = self.need_cmp_in(src, *ty, file)?;
             let x = b.emit(*ty, Op::Field { a: b.v, off: *off });
             let y = b.emit(*ty, Op::Field { a: b.w, off: *off });
             let r = b.emit(Ty::Usize, Op::Call { callee: kk.clone(), args: vec![x, y] });
@@ -1721,6 +1738,9 @@ impl<'a> Gen<'a> {
         }
         if derive == "Ord" && !d.derive.iter().any(|x| x == "Ord") {
             return Err(format!("型 {} は derive [Ord] も手書きの cmp も持たない", name));
+        }
+        if derive == "PartialOrd" && !d.derive.iter().any(|x| x == "PartialOrd" || x == "Ord") {
+            return Err(format!("型 {} は derive [PartialOrd] も derive [Ord] も持たない", name));
         }
         if derive == "PartialEq" && p.defs.iter().any(|x| x.kw == "fn" && x.name == format!("{}.eq", name)) {
             return Err(format!("型 {} は利用者の eq を持つ (未対応。呼ぶ関数の下ろしが要る)", name));

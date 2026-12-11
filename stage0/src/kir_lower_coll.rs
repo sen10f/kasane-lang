@@ -106,6 +106,12 @@ pub(crate) struct CollCx {
     pub(crate) kinds: BTreeMap<usize, Kind>,
     /// スロット番号 → 関数値 (`fn(..)` 型、実行時は `ptr`) の型。`let f = b.on_click` の `f` を `f(x)` と呼ぶ間接呼び出しに使う。
     pub(crate) fnptr_tys: BTreeMap<usize, Src>,
+    /// `capture [move x]` の状態の置き場への参照 (`CapHow::State`)。取り込み側の枠を指すので、`alloc.closure.pack` で環境 (ヒープ) へ移せない。
+    pub(crate) state_refs: std::collections::BTreeSet<VId>,
+    /// クロージャの本体で、`&mut` の取り込みの参照を持つスロット。`x = v` の名前での代入は参照の先へ書く。
+    pub(crate) cap_mut_refs: std::collections::BTreeSet<usize>,
+    /// クロージャの本体の戻り値の型 (`?` の誤りの型の変換の相手。外側の関数の戻り値ではない)。
+    pub(crate) closure_ret_src: Option<Src>,
     /// 値の位置 (ブロックの最後・`match` の腕) に置かれたクロージャ式の節の番号。関数の番地の値にする (`closure_value`)。
     pub(crate) closure_val: std::collections::BTreeSet<u32>,
     /// 固定長配列への参照のスロット → 要素数 N (`&[T; N]` / `&mut [T; N]` のパラメータと、
@@ -1253,6 +1259,14 @@ pub(crate) fn assign_checked(lw: &mut Lw, s: usize, v: VId, line: usize) -> LR<(
         drop_hdr(lw, h);
         store_vec(lw, h, v);
         return Ok(());
+    }
+    // `capture [&mut x]` の本体の `x = v`: 取り込んだ参照の先へ書く (`*x = v` と同じ)。
+    if let (true, Ty::Ref(true, p)) = (lw.coll.cap_mut_refs.contains(&s), lw.slots[s].1) {
+        if lw.vty(v) == p.ty() {
+            let r = lw.read_slot(s);
+            lw.emit(Ty::Unit, Op::Store { ptr: r, val: v });
+            return Ok(());
+        }
     }
     let v = lw.coerce_fn(v, lw.slots[s].1);
     if lw.vty(v) != lw.slots[s].1 {
@@ -4238,6 +4252,7 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     child.mono_done = lw.mono_done.clone();
     child.mono_shared = lw.mono_shared.clone();
     child.coll.prefix = lw.coll.prefix.clone();
+    child.coll.closure_ret_src = Some((*ret).clone());
     child.ret = rt;
     let mut ptys = cap_tys.clone();
     ptys.extend(ats.iter().copied());
@@ -4253,7 +4268,7 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
     // `&mut` の借用もしないなら、値は変わらないので写しで足りる (`&id` で番地を読むだけの `spawn` の本体など)。
     let mut mut_borrowed = vec![];
     scan_mut_borrows(&f[3], &mut mut_borrowed);
-    for n in moved.iter().filter(|_| !fn_once) {
+    for n in moved.iter().filter(|n| !fn_once && !lw.coll.spawn_arg && !cap_items.iter().any(|c| &c.name == *n && matches!(c.how, CapHow::State))) {
         let frozen_scalar = !assigned.contains(n) && !mut_borrowed.contains(n) && lw.lookup(n).is_some_and(|s| lw.slots[s].1.is_scalar());
         if !frozen_scalar && (assigned.contains(n) || child.rf.is_addr_name(n)) {
             return lw.err(line, format!("move で取り込んだ {} を本体が変更する形は段階 1 の対象外 (呼び出しをまたぐ状態が要る)", n));
@@ -4273,6 +4288,11 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
         match &c.how {
             // spawn のクロージャが取り込んだチャネルの端は、本体が所有して終わりで落とす (使わなかった端も)。
             CapHow::Plain if (lw.coll.spawn_arg || fn_once) && child.aggs.borrow().owns_heap(t) => bind_owned(&mut child, n, vs[0], t),
+            CapHow::Plain if matches!(t, Ty::Ref(true, _)) => {
+                child.bind_let(n, vs[0], t);
+                let sl = child.lookup(n).expect("直前に束縛した名前");
+                child.coll.cap_mut_refs.insert(sl);
+            }
             CapHow::Plain => child.bind_let(n, vs[0], t),
             // Vec / String / `&str` / スライスの借用 (または、呼び出しをまたいで取り込み側が所有する値の借用)。解放しない。
             CapHow::Borrow(k) => {
@@ -4286,6 +4306,11 @@ pub(crate) fn closure_lit(lw: &mut Lw, e: &V) -> LR<Option<VId>> {
                 bind_owned(&mut child, n, vs[0], t);
                 let sl = child.lookup(n).expect("直前に束縛した名前");
                 child.coll.kinds.insert(sl, k.clone());
+            }
+            CapHow::State => {
+                let Ty::Ref(_, p) = t else { unreachable!("State は参照") };
+                child.mark_mem(vs[0]);
+                child.bind(n, vs[0], p.ty());
             }
             CapHow::SharedScalar => {
                 let Ty::Ref(_, p) = t else { unreachable!("SharedScalar は参照") };
@@ -4437,6 +4462,9 @@ pub(crate) fn pack_closure(lw: &mut Lw, e: &V, args: &[V]) -> LR<Option<VId>> {
     // 環境の先頭の 2 語は解放の橋と複製の橋の番地。
     let mut size = 16u32;
     for (v, t) in caps.iter().zip(&cap_tys) {
+        if lw.coll.state_refs.contains(v) {
+            return lw.err(line, "alloc.closure.pack: move で取り込んで本体が変える値の状態の置き場は取り込み側の枠にあるので、環境へ移せない (段階 1 の対象外)");
+        }
         let (kind, sz) = if lw.coll.cap_owned_hdr.contains(v) {
             let vt = lw.coll.hdr_ty.get(v).copied();
             let elem_owns = vt.and_then(|vt| lw.aggs.borrow().vec_elem(vt)).map_or(false, |e| lw.aggs.borrow().owns_heap(e));
@@ -4722,6 +4750,9 @@ enum CapHow {
     SharedScalar,
     /// `capture [move g]` のロックのガード: 値・mutex・印の 3 つ (印は取り込み側と共有)。
     Guard,
+    /// `capture [move x]` で本体が `x` を書き換える (または `&mut` で渡す) スカラー・Copy の値: 取り込み側の枠に状態の置き場を作り、
+    /// その番地 (`&mut`) を渡す。本体は番地のスロットとして `x` を読み書きし、呼び出しをまたいで状態が残る。外側の `x` は変わらない。
+    State,
 }
 
 /// `capture [...]` の各項目を、クロージャを作る位置で評価する。戻り値: (項目, 値で取り込んだ名前)。
@@ -4854,6 +4885,17 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
             return lw.err(line, format!("capture の {} は参照の変数で、取り込みは段階 1 の対象外", name));
         }
         let v = match kind.as_str() {
+            "move" if !chan_move && !fn_once && !lw.coll.spawn_arg && Pointee::of(t).is_some() && needs_state(lw, body, &name, t) => {
+                // 取り込み側の枠に状態の置き場を作り、いまの値を入れて、その番地を渡す (呼び出しをまたいで状態が残る)。
+                let p = Pointee::of(t).expect("上で確かめた");
+                let ptr = lw.alloca(p);
+                lw.mark_mem(ptr);
+                let v0 = lw.read_slot(s);
+                lw.emit(Ty::Unit, Op::Store { ptr, val: v0 });
+                lw.coll.state_refs.insert(ptr);
+                out.push(CapItem { name, vals: vec![ptr], tys: vec![lw.vty(ptr)], how: CapHow::State });
+                continue;
+            }
             "move" => {
                 if chan_move {
                     path_read(lw, s)
@@ -4878,6 +4920,18 @@ fn capture_values(lw: &mut Lw, caps: &V, body: &V, line: usize, fn_once: bool) -
         out.push(CapItem { name, vals: vec![v], tys: vec![lw.vty(v)], how });
     }
     Ok((out, moved))
+}
+
+/// `move` で取り込んだ値 `name` (型 `t`) を本体が書き換える (代入・`&mut` の借用・`&mut self` のメソッド) なら true。値を変えない
+/// スカラーは呼び出しごとの写しで足りる (`closure_lit` の `frozen_scalar`)。
+fn needs_state(lw: &Lw, body: &V, name: &str, t: Ty) -> bool {
+    let (mut assigned, mut mut_borrowed) = (vec![], vec![]);
+    super::scan_assigns(body, &mut assigned);
+    scan_mut_borrows(body, &mut mut_borrowed);
+    let mut rf = super::refs::RefCx::default();
+    rf.begin(body, lw.p);
+    let frozen_scalar = !assigned.iter().any(|a| a == name) && !mut_borrowed.iter().any(|a| a == name) && t.is_scalar();
+    !frozen_scalar && (assigned.iter().any(|a| a == name) || rf.is_addr_name(name))
 }
 
 /// 取り込んだ名前 `name` の型: 本体の中の、その名前だけの経路の式の型 (取り込みの項目は式でないので型表に載らない)。

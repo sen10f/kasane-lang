@@ -921,7 +921,7 @@ fn mut_ref_capture_writes_through_deref_assignment() {
 // 木走査: `&mut x` の本体で `x = v` と書いても、仕様の「本体で `a` と書く」形として外側へ書く。
 #[test]
 fn mut_ref_capture_writes_through_plain_name_assignment() {
-    run_ok_or_gap(
+    run_ok(
         "clo_mut_name",
         &body(&[
             "let mut x = 1u64",
@@ -937,7 +937,7 @@ fn mut_ref_capture_writes_through_plain_name_assignment() {
 // 木走査: `move` で取り込んだ値は、クロージャの呼び出しをまたいで残る (FnMut の状態)。外側は変わらない。
 #[test]
 fn move_captured_state_persists_across_calls_without_touching_the_outer() {
-    run_ok_or_gap(
+    run_ok(
         "clo_move_state",
         &body(&[
             "let mut n = 0u64",

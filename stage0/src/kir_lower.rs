@@ -1586,6 +1586,22 @@ impl<'a> Lw<'a> {
                     }
                     return Ok(Some(res));
                 }
+                // `Option` / `Result` / 構造体・列挙型の `<` / `<=` / `>` / `>=`: 派生の辞書式の順序の関数 (0 / 1 / 2) を 1 と比べる。
+                if matches!(op.as_str(), "<" | "<=" | ">" | ">=") && matches!(t, Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_)) {
+                    let sa = match self.src_ty(l) {
+                        Ok(s) => s,
+                        Err(_) => return self.err(line, "順序の比較の左辺の型が分からない"),
+                    };
+                    let c = self.agg_cmp_usize(&sa, a, b, line, true)?;
+                    let one = self.emit(Ty::Usize, Op::Const(1));
+                    let cc = match op.as_str() {
+                        "<" => Cc::Lt,
+                        "<=" => Cc::Le,
+                        ">" => Cc::Gt,
+                        _ => Cc::Ge,
+                    };
+                    return Ok(Some(self.emit(Ty::Bool, Op::Cmp { cc, ty: Ty::Usize, a: c, b: one })));
+                }
                 let cc = match op.as_str() {
                     "==" => Cc::Eq,
                     "!=" => Cc::Ne,
@@ -1960,7 +1976,7 @@ impl<'a> Lw<'a> {
                 // `Option` / `Result` / 構造体・列挙型の `cmp` / `partial_cmp`。
                 if matches!(meth.as_str(), "cmp" | "partial_cmp") && args.len() == 1 && matches!(rt, Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_) | Ty::Ref(..)) {
                     if let Ok(sa) = self.src_ty(&f[0]) {
-                        return self.agg_cmp_call(e, sa, recv, &args[0], line);
+                        return self.agg_cmp_call(e, sa, recv, &args[0], line, meth == "partial_cmp");
                     }
                 }
                 // `x.f.checked_*(..)` / `x.f.trunc_to_*()`: フィールドの数値の受け手。
