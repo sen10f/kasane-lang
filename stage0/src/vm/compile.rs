@@ -443,6 +443,21 @@ impl<'a> Fc<'a> {
         }
     }
 
+    /// 集成体の `mem.load` / `mem.store` のアドレス `base + off` を、一時のスロット 1 個に作ってそのスロットを返す
+    /// (`off` が 0 なら基底をそのまま返す)。スロットの上限を超えるときは `Err` (呼び出し元が下ろせない理由として止める)。
+    fn agg_addr_tmp(&mut self, base: S, off: u32) -> Result<S, String> {
+        if off == 0 {
+            return Ok(base);
+        }
+        let t = self.nslots;
+        if t + 1 > MAX_SLOTS {
+            return Err("スロットの上限を超える (集成体の mem.load / mem.store のアドレス)".into());
+        }
+        self.temps = self.temps.max(1);
+        self.code.push(Ins::AddImm { d: t as S, a: base, imm: off as i64 });
+        Ok(t as S)
+    }
+
     /// 保留中の `fieldaddr` (`p`) を、実際の加算命令として出す。
     fn unfold(&mut self, p: VId) {
         if let Some((a, off)) = self.pending.remove(&p) {
@@ -788,6 +803,13 @@ impl<'a> Fc<'a> {
                 let (pp, o2) = self.addr_of(*p);
                 Ins::LoadOpt { d, p: pp, off: o2 + *off, sb, pw }
             }
+            Op::MemLoad { p, off } if matches!(ty, Ty::Agg(_)) => {
+                // 集成体の読み (`Op::Load` と同じバイト写し)。`p + off` を一時のスロットに作ってから読む。
+                let Ty::Agg(ai) = ty else { unreachable!() };
+                let (pp, o2) = self.addr_of(*p);
+                let t = self.agg_addr_tmp(pp, o2 + *off)?;
+                Ins::LoadAgg { d, p: t, size: self.m.aggs[ai as usize].size }
+            }
             Op::MemLoad { p, off } => {
                 let Some(k) = lk(ty) else { return Err(format!("mem.load の型 {} が読めない", ty.name())) };
                 match fuse_pa(self, *p) {
@@ -799,6 +821,11 @@ impl<'a> Fc<'a> {
                 let (sb, pw) = opt_shape(&self.m.aggs, *sty).unwrap_or_default();
                 let (pp, o2) = self.addr_of(*p);
                 Ins::StoreOpt { p: pp, off: o2 + *off, v: self.s(*v), sb, pw }
+            }
+            Op::MemStore { ty: Ty::Agg(ai), p, off, v } => {
+                let (pp, o2) = self.addr_of(*p);
+                let t = self.agg_addr_tmp(pp, o2 + *off)?;
+                Ins::StoreAgg { p: t, v: self.s(*v), size: self.m.aggs[*ai as usize].size }
             }
             Op::MemStore { ty: sty, p, off, v } => {
                 self.canon_val(*sty, *v);

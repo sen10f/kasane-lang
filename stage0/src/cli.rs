@@ -2930,7 +2930,7 @@ fn unknown_flag(args: &[String], known: &[&str], sep_after_ok: bool) -> Option<S
 
 /// VM が下ろせない入口の失敗文 (退避はせず、理由を出して止める。`ksn build` の E9040 と同じ形)。
 fn vm_stop_msg(why: &str) -> String {
-    format!("E9040: this program does not lower to the VM engine, so it cannot run: {}", first_line(why))
+    format!("E9040: this program does not lower to the VM engine, so it cannot run: {}", user_reason_text(first_line(why)))
 }
 
 /// `--engine=vm|both` を取り除く。返す値は (`both` か, 残りの引数)。実行系は VM だけ (木走査は廃止した)。

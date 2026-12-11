@@ -49,7 +49,7 @@ fn run_stops_with_e9040_instead_of_falling_back() {
         assert_eq!(code, Some(1), "out: {}\nerr: {}", out, err);
         assert_eq!(out, "", "退避して走った");
         assert!(err.contains(STOPPED) && err.contains("&mut &mut u32"), "{:?}", err);
-        assert!(!err.contains("E9040"), "{:?}", err);
+        assert!(!err.contains("falling back"), "{:?}", err);
     }
 }
 
@@ -94,7 +94,7 @@ fn test_fails_the_unlowerable_test_only() {
         assert!(out.contains("test t.plain.test_ok ... ok"), "{}", out);
         assert!(out.contains("test t.spin.test_generic ... FAILED: E9040"), "{}", out);
         assert!(out.contains("1 passed; 1 failed"), "{}", out);
-        assert!(!err.contains("E9040"), "{:?}", err);
+        assert!(!err.contains("falling back"), "{:?}", err);
     }
 }
 

@@ -112,23 +112,20 @@ fn forwarded_or_maybe_called_closure_with_drop_capture_is_refused() {
     }
 }
 
-/// VM: ガードを move で取り込んだクロージャは、その束縛 (移った先を含む) のスコープの終わりで離す。
+/// ガードを move で取り込むクロージャ・ガードを値で渡す呼び出しは、VM に下ろさず E9040 で止める (外す時点を合わせられない形。
+/// 木走査の退避先は廃止したので、走らせずに止まる)。
 #[test]
-fn vm_releases_captured_guard_at_closure_scope_end() {
-    for (n, p) in [("guard_cap_scope", P9.to_string()), ("guard_cap_moved", P9.replace("        c()\n", "        let d = c\n        d()\n"))] {
+fn guard_capture_and_guard_by_value_forms_stop_with_e9040() {
+    for (n, p) in [
+        ("guard_cap_scope", P9.to_string()),
+        ("guard_cap_moved", P9.replace("        c()\n", "        let d = c\n        d()\n")),
+        ("guard_arg", P5.to_string()),
+        ("guard_cap", P6.to_string()),
+    ] {
         let t = Tmp::new(n, &p);
         let o = run(&["run", "--engine=vm"], &t.0);
-        assert_eq!((o.status.code(), text(&o.stdout)), (Some(0), "ok\n".to_string()), "{}: {}", n, text(&o.stderr));
-    }
-}
-
-/// VM: ガードを値で渡した先・ガードを取り込んだクロージャの `core.mem.drop(c)` で離す。
-#[test]
-fn vm_releases_guard_passed_by_value_or_captured() {
-    for (n, p) in [("guard_arg", P5), ("guard_cap", P6)] {
-        let t = Tmp::new(n, p);
-        let o = run(&["run", "--engine=vm"], &t.0);
-        assert_eq!((o.status.code(), text(&o.stdout)), (Some(0), "ok\n".to_string()), "{}: {}", n, text(&o.stderr));
+        assert_eq!((o.status.code(), text(&o.stdout)), (Some(1), String::new()), "{}: {}", n, text(&o.stderr));
+        assert!(text(&o.stderr).contains("E9040"), "{}: {}", n, text(&o.stderr));
     }
 }
 

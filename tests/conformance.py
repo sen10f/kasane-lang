@@ -45,8 +45,8 @@ def compare(engine, got, exp):
     diag = [l for l in err.splitlines() if l.startswith(('panic: ', 'Error: '))]
     if 'stderr_line' in exp and diag != [exp['stderr_line']]:
         bad.append(f'stderr の診断の行 {diag!r} が [{exp["stderr_line"]!r}] でない: {err[-300:]!r}')
-    if 'vm engine skipped' in err:
-        bad.append('木走査へ退避した')
+    if 'E9040' in err:
+        bad.append('VM が下ろせず E9040 で止まった')
     return [f'{engine}: {b}' for b in bad]
 
 

@@ -74,7 +74,4 @@ end t.main
     let out = text(&o.stdout);
     assert!(out.contains("\"reason\":\"function breakpoint\"") && out.contains("\"function\":\"t.D.drop\""), "{}\n{}", out, text(&o.stderr));
     assert_eq!(o.status.code(), Some(0), "{}", out);
-    let o = run(&["debug", "--json", "--engine=tree"], &t.0);
-    assert!(text(&o.stderr).contains("Drop"), "{}", text(&o.stderr));
-    assert_ne!(o.status.code(), Some(0));
 }

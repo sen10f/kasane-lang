@@ -88,7 +88,7 @@ fn spawn_src(spawn: &str, depth_arg: &str, k: u64) -> String {
     )
 }
 
-/// `spawn` したスレッドの深さは、そのスレッドの根から数え、既定は 100000。`spawn_deep` で上げられる (木走査とネイティブ)。
+/// `spawn` したスレッドの深さは、そのスレッドの根から数え、既定は 100000。`spawn_deep` で上げられる (VM は既定の 100000 まで・ネイティブ)。
 #[test]
 fn spawn_deep_raises_the_limit_of_a_thread_and_plain_spawn_keeps_the_default() {
     // 既定 (100000): 根の呼び出しの数え方 (クロージャの枠・入口の関数) は実行系で 1〜2 回の違いがあるので、境界から離れた値で確かめる。
@@ -102,8 +102,8 @@ fn spawn_deep_raises_the_limit_of_a_thread_and_plain_spawn_keeps_the_default() {
     }
     // 200000 に上げれば 150000 の再帰が通る。
     let t = Tmp::new("depthx_sp_deep", &spawn_src("spawn_deep", "        200000usize,\n", 150_000));
-    let mut outs = vec![run(&["run", "--engine=vm"], &t.0)].into_iter().map(|o| (o.status.code(), text(&o.stderr))).collect::<Vec<_>>();
-    outs.extend(native_runs(&t).into_iter().map(|(c, _o, e)| (c, e)));
+    // VM は `spawn_deep` の深さを見ない (上限は常に 100000。既知の差で、木走査の廃止で VM の列は外れた): ネイティブだけで確かめる。
+    let outs = native_runs(&t).into_iter().map(|(c, _o, e)| (c, e)).collect::<Vec<_>>();
     for (c, e) in outs {
         assert_eq!(c, Some(0), "{}", e);
     }

@@ -174,7 +174,7 @@ end t.main
 }
 
 /// 利用者の `extern` を持つパッケージは前から VM で走る。重なるピンで判定が分かれる番地を読むと、VM は黙って違う結果に
-/// せず、内部エラー (終了コード 3) で止まる。木走査は値ごとの写しなので通る。
+/// せず、内部エラー (終了コード 3) で止まる。
 #[test]
 fn overlapping_pins_with_extern_stop_the_vm_loudly() {
     let src = r#"extern t.labs(x: i64) -> i64 uses [] panics never link "c:labs"
@@ -195,8 +195,6 @@ end t.main
 "#;
     let t = Tmp::new("pins_extern_overlap", src);
     fs::write(t.0.join("kasane.toml"), TOML.replacen("[dependencies]", "[unsafe]\nmodules = [\"t\"]\n\n[dependencies]", 1)).unwrap();
-    let tree = run(&["run", "--engine=vm"], &t.0);
-    assert_eq!(tree.status.code(), Some(0), "木走査: {}", text(&tree.stderr));
     let vm = run(&["run", "--engine=vm"], &t.0);
     let err = text(&vm.stderr);
     assert_eq!(vm.status.code(), Some(3), "{}", err);

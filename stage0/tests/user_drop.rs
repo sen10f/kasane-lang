@@ -199,7 +199,7 @@ fn t.main()",
     let t = tmp("user_drop_no_lower", &src);
     let o = run(&["run"], &t.0);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o.stderr));
-    assert!(text(&o.stderr).contains("hand-written `core.ops.Drop`"), "{}", text(&o.stderr));
+    assert!(text(&o.stderr).contains("E9040"), "{}", text(&o.stderr));
 }
 
 /// 手書きの `Drop` の値を取り込んだクロージャがスコープの外へ出る形 (関数の戻り値・`Vec` への格納・変数への代入・
@@ -216,7 +216,7 @@ fn user_drop_closure_that_escapes_its_scope_is_rejected_not_dropped_early() {
         assert_eq!(o.status.code(), Some(1), "{}: {}", name, text(&o.stderr));
         // 関数の戻り値は、環境を持つ閉包を型を消した関数値にする形なので検査器が E4040 で拒む (`alloc.closure.pack` を通す形は環境を持つ値の
         // 解放を数えられない手書きの `Drop` の値を取り込めない)。ほかは下ろしの理由で拒む。
-        let want = if name == "escape_ret" { "E4040" } else { "hand-written `core.ops.Drop`" };
+        let want = if name == "escape_ret" { "E4040" } else { "E9040" };
         assert!(text(&o.stderr).contains(want) || text(&o.stdout).contains(want), "{}: {}", name, text(&o.stderr));
         if name == "escape_ret" {
             continue;

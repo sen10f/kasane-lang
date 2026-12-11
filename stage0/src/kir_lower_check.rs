@@ -408,6 +408,10 @@ impl<'a> Lw<'a> {
         }
         let Ty::Agg(ai) = ta else { return None };
         let ret = super::coll::sig_ty(self, &crate::types::from_v(&cd.ret, &std::collections::HashSet::new()))?;
+        // 型表に `Formatter` を入れておく (補助の中で引く。利用者の関数の第 2 引数の型を先に解くと入る)。
+        if let Some((_, pt)) = cd.params.get(1) {
+            let _ = super::coll::sig_ty(self, &crate::types::from_v(pt, &std::collections::HashSet::new()));
+        }
         // 値と `Formatter` の確保・書き込みは補助の関数 (origin = rt) に出し、利用者の関数に型なしの確保の命令を置かない。
         let key = format!("ksn.fmt.user.{}.{}@{}", fname, super::buf::tag(self.vty(h)), self.def.name);
         let aux = super::buf::aux_call_uses(self, key, &[h, a], Ty::Unit, &["alloc"], move |lw, p| {
