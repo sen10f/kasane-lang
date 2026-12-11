@@ -1,0 +1,14 @@
+test bench.count_above_mean.test_basic
+    core.check.eq(bench.count_above_mean(&[1i32, 2i32, 3i32, 4i32]), 2usize)
+    core.check.eq(bench.count_above_mean(&[-2i32, -1i32, -1i32]), 2usize)
+    core.check.eq(bench.count_above_mean(&[1i32, 1i32, 2i32]), 1usize)
+    core.check.eq(bench.count_above_mean(&[-5i32, -1i32, 0i32]), 2usize)
+    core.check.eq(bench.count_above_mean(&[10i32, 0i32, 0i32, 0i32]), 1usize)
+end bench.count_above_mean.test_basic
+
+test bench.count_above_mean.test_edges
+    core.check.eq(bench.count_above_mean(&[]), 0usize)
+    core.check.eq(bench.count_above_mean(&[5i32]), 0usize)
+    core.check.eq(bench.count_above_mean(&[3i32, 3i32, 3i32]), 0usize)
+    core.check.eq(bench.count_above_mean(&[2147483647i32, 2147483647i32, 2147483646i32]), 2usize)
+end bench.count_above_mean.test_edges

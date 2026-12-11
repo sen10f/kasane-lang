@@ -1,0 +1,14 @@
+test bench.csv_field_count.test_basic
+    core.check.eq(bench.csv_field_count("a,b,c"), Some(3usize))
+    core.check.eq(bench.csv_field_count(""), Some(1usize))
+    core.check.eq(bench.csv_field_count("a,,c,"), Some(4usize))
+    core.check.eq(bench.csv_field_count("\"a,b\",c"), Some(2usize))
+    core.check.eq(bench.csv_field_count("x,\"he said \"\"hi, there\"\"\",y"), Some(3usize))
+end bench.csv_field_count.test_basic
+
+test bench.csv_field_count.test_unterminated
+    core.check.eq(bench.csv_field_count("\"abc"), None)
+    core.check.eq(bench.csv_field_count("a,\"b,c"), None)
+    core.check.eq(bench.csv_field_count("\"a\",\"b"), None)
+    core.check.eq(bench.csv_field_count("\"\""), Some(1usize))
+end bench.csv_field_count.test_unterminated

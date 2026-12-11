@@ -1,0 +1,10 @@
+{
+  "id": "csv_field_count",
+  "title": "引用符つきの CSV の欄数",
+  "order": 57,
+  "spec": "1 行の CSV の欄の数を返す。欄はカンマで区切る。ただし二重引用符 `\"` から次の `\"` までの中のカンマは区切りではない (引用符は欄の途中にあってもよい。欄の中の `\"\"` は、閉じてすぐ開く 2 回の切り替えとして自然に扱われる)。引用符が閉じていなければ None。空文字列は欄が 1 つ。",
+  "decl": "fn bench.csv_field_count(line: &str) -> Option<usize>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

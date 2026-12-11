@@ -1,0 +1,10 @@
+{
+  "id": "turnstile",
+  "title": "回転ゲートの状態機械",
+  "order": 58,
+  "spec": "回転ゲートの動きを文字列の出来事の列で再現し、通れた人数を返す。文字は `c` (コイン)、`p` (押す)、それ以外は無視する。状態は 3 つで、最初は Locked。Locked でコイン → Unlocked。Unlocked でコイン → 何も起きない (コインは失われる)。Unlocked で押す → 1 人通れて Locked に戻る。Locked で押す → 通れず、連続して Locked のまま押した回数が 3 回になると Alarm になる (コインか押すの間に挟まった無視される文字は連続を切らない)。Locked でコインを入れると連続の回数は 0 に戻る。Alarm でコイン → Locked に戻る (Unlocked にはならない。連続の回数は 0)。Alarm で押す → 何も起きない。",
+  "decl": "fn bench.turnstile(events: &str) -> u32",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

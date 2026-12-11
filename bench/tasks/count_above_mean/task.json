@@ -1,0 +1,10 @@
+{
+  "id": "count_above_mean",
+  "title": "平均より大きい要素の数",
+  "order": 56,
+  "spec": "i32 のスライスのうち、全体の平均より厳密に大きい要素の数を返す。平均は実数として比べる (切り捨てた整数の平均で比べない)。空なら 0。和は i64 に収まる。",
+  "decl": "fn bench.count_above_mean(xs: &[i32]) -> usize",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

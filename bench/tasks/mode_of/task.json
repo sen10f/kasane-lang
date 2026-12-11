@@ -1,0 +1,10 @@
+{
+  "id": "mode_of",
+  "title": "最頻値",
+  "order": 53,
+  "spec": "u32 のスライスの最頻値 (最も多く現れる値) を返す。最頻値が複数あれば最も小さいもの。空なら None。",
+  "decl": "fn bench.mode_of(xs: &[u32]) -> Option<u32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

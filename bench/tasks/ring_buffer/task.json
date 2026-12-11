@@ -1,0 +1,10 @@
+{
+  "id": "ring_buffer",
+  "title": "容量つきのリングバッファ",
+  "order": 60,
+  "spec": "容量が決まった u32 の FIFO を表す型 Ring を定義する。new(capacity) は空の Ring。push(v) は末尾に v を追加し、すでに capacity 個入っていたら先頭 (最も古い値) を捨てて、捨てた値を Some で返す (入っていなければ None)。capacity が 0 のときは何も保持せず、push(v) は常に Some(v) を返す。len は今入っている個数、sum は今入っている値の合計 (u64) を返す。",
+  "decl": "type bench.Ring: fields items of type std.vec.Vec<u32> and capacity of type usize\nfn bench.Ring.new(capacity: usize) -> bench.Ring\nfn bench.Ring.push(self: &mut bench.Ring, v: u32) -> Option<u32>\nfn bench.Ring.len(self: &bench.Ring) -> usize\nfn bench.Ring.sum(self: &bench.Ring) -> u64",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

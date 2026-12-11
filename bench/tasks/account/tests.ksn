@@ -1,0 +1,18 @@
+test bench.Account.test_ok
+    let mut a = bench.Account.new(100u32)
+    core.check.eq(a.deposit(50u32), Ok(()))
+    core.check.eq(a.balance(), 150u32)
+    core.check.eq(a.withdraw(150u32), Ok(()))
+    core.check.eq(a.balance(), 0u32)
+end bench.Account.test_ok
+
+test bench.Account.test_errors
+    let mut a = bench.Account.new(10u32)
+    core.check.eq(a.withdraw(11u32), Err(bench.AcctErr.Insufficient))
+    core.check.eq(a.balance(), 10u32)
+    core.check.eq(a.deposit(4_294_967_295u32), Err(bench.AcctErr.Overflow))
+    core.check.eq(a.balance(), 10u32)
+    core.check.eq(a.deposit(4_294_967_285u32), Ok(()))
+    core.check.eq(a.balance(), 4_294_967_295u32)
+    core.check.eq(a.deposit(1u32), Err(bench.AcctErr.Overflow))
+end bench.Account.test_errors

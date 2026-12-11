@@ -1,0 +1,21 @@
+fn bench.mode_of(xs: &[u32]) -> Option<u32> uses [] panics may
+    let mut best: Option<u32> = None
+    let mut best_count = 0usize
+    for x in xs.iter() {
+        let mut count = 0usize
+        for y in xs.iter() {
+            if *y == *x {
+                count = count + 1usize
+            }
+        }
+        let better = match best {
+            None => true
+            Some(b) => count > best_count || (count == best_count && *x < b)
+        }
+        if better {
+            best = Some(*x)
+            best_count = count
+        }
+    }
+    best
+end bench.mode_of

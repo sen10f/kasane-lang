@@ -1,0 +1,10 @@
+{
+  "id": "second_largest",
+  "title": "2 番目に大きい異なる値",
+  "order": 55,
+  "spec": "u32 のスライスに含まれる値のうち、2 番目に大きい異なる値を返す (同じ値は 1 つと数える)。異なる値が 2 つ未満なら None。",
+  "decl": "fn bench.second_largest(xs: &[u32]) -> Option<u32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

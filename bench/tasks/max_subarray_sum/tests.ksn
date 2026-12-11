@@ -1,0 +1,12 @@
+test bench.max_subarray_sum.test_basic
+    core.check.eq(bench.max_subarray_sum(&[-2i32, 1i32, -3i32, 4i32, -1i32, 2i32, 1i32, -5i32, 4i32]), 6i32)
+    core.check.eq(bench.max_subarray_sum(&[1i32, 2i32, 3i32]), 6i32)
+    core.check.eq(bench.max_subarray_sum(&[5i32, -9i32, 6i32]), 6i32)
+end bench.max_subarray_sum.test_basic
+
+test bench.max_subarray_sum.test_edges
+    core.check.eq(bench.max_subarray_sum(&[]), 0i32)
+    core.check.eq(bench.max_subarray_sum(&[-3i32, -1i32, -2i32]), -1i32)
+    core.check.eq(bench.max_subarray_sum(&[-7i32]), -7i32)
+    core.check.eq(bench.max_subarray_sum(&[0i32, 0i32]), 0i32)
+end bench.max_subarray_sum.test_edges

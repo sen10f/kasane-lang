@@ -1,0 +1,19 @@
+test bench.turnstile.test_basic
+    core.check.eq(bench.turnstile("cp"), 1u32)
+    core.check.eq(bench.turnstile("cpcp"), 2u32)
+    core.check.eq(bench.turnstile("ccp"), 1u32)
+    core.check.eq(bench.turnstile("pp"), 0u32)
+    core.check.eq(bench.turnstile("cpp"), 1u32)
+    core.check.eq(bench.turnstile(""), 0u32)
+    core.check.eq(bench.turnstile("c x p"), 1u32)
+end bench.turnstile.test_basic
+
+test bench.turnstile.test_alarm
+    core.check.eq(bench.turnstile("pppcp"), 0u32)
+    core.check.eq(bench.turnstile("pppccp"), 1u32)
+    core.check.eq(bench.turnstile("ppcpp"), 1u32)
+    core.check.eq(bench.turnstile("ppcppcp"), 2u32)
+    core.check.eq(bench.turnstile("ppxp"), 0u32)
+    core.check.eq(bench.turnstile("pppppcp"), 0u32)
+    core.check.eq(bench.turnstile("ppppccp"), 1u32)
+end bench.turnstile.test_alarm

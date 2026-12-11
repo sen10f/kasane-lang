@@ -1,0 +1,10 @@
+{
+  "id": "max_subarray_sum",
+  "title": "連続部分列の最大和",
+  "order": 54,
+  "spec": "i32 のスライスの、空でない連続部分列の和の最大値を返す。すべて負なら最大の要素。スライスが空なら 0。和は i32 に収まる入力だけが来る。",
+  "decl": "fn bench.max_subarray_sum(xs: &[i32]) -> i32",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

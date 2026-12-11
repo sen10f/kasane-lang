@@ -1,0 +1,10 @@
+{
+  "id": "account",
+  "title": "口座 (エラーつきの残高の更新)",
+  "order": 59,
+  "spec": "口座を表す型 Account を定義する。new(balance) は残高 balance (u32) の口座、balance は残高、deposit(amount) は預け入れ、withdraw(amount) は引き出し。預け入れで残高が u32 に収まらなくなる場合は Overflow、引き出しで残高が足りない場合は Insufficient を返し、どちらも口座は変えない。成功なら Ok(()) を返して残高を更新する。エラーの enum AcctErr (Overflow, Insufficient の順) は Debug と PartialEq を持たせて定義する。",
+  "decl": "enum bench.AcctErr derive [Debug, PartialEq]: variants Overflow, Insufficient\ntype bench.Account: one field funds: u32\nfn bench.Account.new(balance: u32) -> bench.Account\nfn bench.Account.balance(self: &bench.Account) -> u32\nfn bench.Account.deposit(self: &mut bench.Account, amount: u32) -> Result<(), bench.AcctErr>\nfn bench.Account.withdraw(self: &mut bench.Account, amount: u32) -> Result<(), bench.AcctErr>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}
