@@ -1,0 +1,13 @@
+fn bench.lower_bound(xs: &[i32], x: i32) -> usize uses [] panics may
+    let mut lo = 0usize
+    let mut hi = xs.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2usize
+        if xs[mid] < x {
+            lo = mid + 1usize
+        } else {
+            hi = mid
+        }
+    }
+    lo
+end bench.lower_bound

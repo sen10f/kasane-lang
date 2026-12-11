@@ -1,0 +1,10 @@
+{
+  "id": "visible_buildings",
+  "title": "左から見える建物の数",
+  "order": 85,
+  "spec": "建物の高さ (u32) を左から順に並べたスライスがある。左端の外から右を見たとき、それより左のどの建物よりも真に高い建物は見える (高さ 0 の建物は、先頭でも見えない)。見える建物の数を返す。",
+  "decl": "fn bench.visible_buildings(heights: &[u32]) -> usize",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

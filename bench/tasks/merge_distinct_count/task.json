@@ -1,0 +1,10 @@
+{
+  "id": "merge_distinct_count",
+  "title": "整列済みの 2 列の和集合の個数",
+  "order": 94,
+  "spec": "どちらも昇順に並んだ (重複を含みうる) u32 のスライス a と b について、2 つに現れる値の異なる個数 (和集合の大きさ) を返す。",
+  "decl": "fn bench.merge_distinct_count(a: &[u32], b: &[u32]) -> usize",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

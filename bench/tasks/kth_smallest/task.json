@@ -1,0 +1,10 @@
+{
+  "id": "kth_smallest",
+  "title": "k 番目に小さい値",
+  "order": 92,
+  "spec": "i32 のスライス (整列されていない。重複あり) で、小さい方から k 番目 (k は 1 始まり、重複は別々に数える) の値を返す。k が 0 か、要素数より大きければ None。",
+  "decl": "fn bench.kth_smallest(xs: &[i32], k: usize) -> Option<i32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

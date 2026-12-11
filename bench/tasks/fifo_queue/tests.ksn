@@ -1,0 +1,31 @@
+test bench.Queue.test_order
+    let mut q = bench.Queue.new()
+    core.check.eq(q.is_empty(), true)
+    core.check.eq(q.push(1u32), true)
+    core.check.eq(q.push(2u32), true)
+    core.check.eq(q.push(3u32), true)
+    core.check.eq(q.len(), 3usize)
+    core.check.eq(q.pop(), Some(1u32))
+    core.check.eq(q.pop(), Some(2u32))
+    core.check.eq(q.is_empty(), false)
+end bench.Queue.test_order
+
+test bench.Queue.test_peek
+    let mut q = bench.Queue.new()
+    core.check.eq(q.peek(), None)
+    core.check.eq(q.push(9u32), true)
+    core.check.eq(q.push(8u32), true)
+    core.check.eq(q.peek(), Some(9u32))
+    core.check.eq(q.len(), 2usize)
+    core.check.eq(q.pop(), Some(9u32))
+    core.check.eq(q.peek(), Some(8u32))
+end bench.Queue.test_peek
+
+test bench.Queue.test_empty
+    let mut q = bench.Queue.new()
+    core.check.eq(q.pop(), None)
+    core.check.eq(q.push(5u32), true)
+    core.check.eq(q.pop(), Some(5u32))
+    core.check.eq(q.pop(), None)
+    core.check.eq(q.is_empty(), true)
+end bench.Queue.test_empty

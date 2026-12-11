@@ -1,0 +1,14 @@
+test bench.count_in_range.test_basic
+    core.check.eq(bench.count_in_range(&[1u32, 3u32, 5u32, 7u32, 9u32], 3u32, 7u32), 3usize)
+    core.check.eq(bench.count_in_range(&[1u32, 3u32, 5u32, 7u32, 9u32], 4u32, 6u32), 1usize)
+    core.check.eq(bench.count_in_range(&[1u32, 3u32, 5u32, 7u32, 9u32], 0u32, 100u32), 5usize)
+    core.check.eq(bench.count_in_range(&[1u32, 3u32, 5u32, 7u32, 9u32], 10u32, 20u32), 0usize)
+    core.check.eq(bench.count_in_range(&[1u32, 3u32, 5u32], 6u32, 2u32), 0usize)
+end bench.count_in_range.test_basic
+
+test bench.count_in_range.test_edges
+    core.check.eq(bench.count_in_range(&[], 0u32, 9u32), 0usize)
+    core.check.eq(bench.count_in_range(&[2u32, 2u32, 2u32, 3u32], 2u32, 2u32), 3usize)
+    core.check.eq(bench.count_in_range(&[0u32, 4294967295u32], 0u32, 4294967295u32), 2usize)
+    core.check.eq(bench.count_in_range(&[5u32], 5u32, 5u32), 1usize)
+end bench.count_in_range.test_edges

@@ -1,0 +1,10 @@
+{
+  "id": "count_in_range",
+  "title": "範囲内の要素数 (整列済み)",
+  "order": 90,
+  "spec": "昇順に並んだ u32 のスライス xs のうち、lo 以上 hi 以下の要素の数を返す。hi が lo より小さければ 0。",
+  "decl": "fn bench.count_in_range(xs: &[u32], lo: u32, hi: u32) -> usize",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

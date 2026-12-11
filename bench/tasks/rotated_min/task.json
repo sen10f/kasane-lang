@@ -1,0 +1,10 @@
+{
+  "id": "rotated_min",
+  "title": "回転した整列配列の最小値",
+  "order": 91,
+  "spec": "重複の無い昇順の i32 の列を、先頭からいくつかを末尾へ移して (0 個でもよい) 回転させたスライスから、最小の要素を返す。空なら None。",
+  "decl": "fn bench.rotated_min(xs: &[i32]) -> Option<i32>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

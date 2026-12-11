@@ -1,0 +1,14 @@
+test bench.lower_bound.test_basic
+    core.check.eq(bench.lower_bound(&[1i32, 3i32, 5i32, 7i32], 5i32), 2usize)
+    core.check.eq(bench.lower_bound(&[1i32, 3i32, 5i32, 7i32], 4i32), 2usize)
+    core.check.eq(bench.lower_bound(&[1i32, 3i32, 5i32, 7i32], 0i32), 0usize)
+    core.check.eq(bench.lower_bound(&[1i32, 3i32, 5i32, 7i32], 8i32), 4usize)
+    core.check.eq(bench.lower_bound(&[], 1i32), 0usize)
+end bench.lower_bound.test_basic
+
+test bench.lower_bound.test_edges
+    core.check.eq(bench.lower_bound(&[2i32, 2i32, 2i32], 2i32), 0usize)
+    core.check.eq(bench.lower_bound(&[1i32, 2i32, 2i32, 2i32, 3i32], 3i32), 4usize)
+    core.check.eq(bench.lower_bound(&[-5i32, -1i32, 0i32], -1i32), 1usize)
+    core.check.eq(bench.lower_bound(&[4i32], 4i32), 0usize)
+end bench.lower_bound.test_edges
