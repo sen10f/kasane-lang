@@ -5,12 +5,12 @@
 | 項目 | 状態 | 根拠 |
 |---|---|---|
 | 信頼のビルドで pure_region による深さの検査の省略を使わず、省いた関数を 0 にする (3.3) | 済 | `kir_llvm::emit_program(.., trusted)` が `pure_h` を空にする。隠しの計測 `KSN_DEPTH_STATS=1` が `DEPTHSKIP omitted=<数> trusted=<真偽>` を出し、試験 `kir_inline_depth.rs::the_trusted_build_omits_zero_depth_checks` が信頼のビルド 0・`--untrusted-toolchain` 1 以上を確かめる。IR に `.w`/`.slow` が無い `the_trusted_build_has_no_dispatched_region` |
-| const の評価の照合 (5.5 の 1、決定 41) | 済 | `stage0/src/const_xcheck.rs` (S3-6)、E9066、試験 `stage0/tests/const_xcheck.rs`。全コーパスの食い違い 0 の確かめは CHANGELOG S3-6 |
+| const の評価の照合 (5.5 の 1、決定 41) | 段 5 の置き換えで消えた | 段 3 では `const_xcheck.rs` (S3-6)・E9066・試験 `const_xcheck.rs` で照合していたが、段 5 の D4 (枝 w/s5d4) で評価そのものを木走査から kir_exec に置き換えたので、照合は不要になり `const_xcheck.rs`・E9066 とともに消えた。評価は `const_eval.rs` (試験 `stage0/tests/const_eval.rs`)。`CONST_FN` の免除は撤廃、`STATIC_FN` は残る |
 | MemLoad・MemStore を origin ごとに数え、型つきの Ptr で検算になる割合を測る (決定 26・45) | 済 (測定) | `kverify/memstats.rs`・`KSN_MEM_STATS`・`tests/mem_stats.py` (S3-5)。数は設計_信頼の変換.md 2.1 の 1 の「測った数」と docs/decisions/README.md に記録: MemLoad・MemStore は user 94.5%・総称でない std 77.6%・std のインスタンス 95.3%・rt 68.1% が検算になる形、PtrAdd と要素の bitcast は数 %。入れるかの決定は閾値が無いので未決 (段 5 の前に利用者が決める) |
 | 検算器の部品置き場・呼び出しの木と SCC (G12・G13 で共有) | 済 | `kverify/callgraph.rs` (S3-1)。kir_opt の recursive_keys・kir_llvm の depth_sccs を寄せた |
 | G12 の (d) 根ごとの深さの上界 D(r) か上界の無い理由 | 済 | `kverify/depth.rs` (S3-3) |
 | G13 の total の判定 (検算器) | 済 | `kverify/term.rs` (S3-4)。前段の判定との全コーパスの一致は CHANGELOG の S3-4 |
-| 検算器が下ろしと型推論を参照しない | 済 | `verify_func`・`verify_module` を `kverify/verify.rs` へ移した (w/kvsplit)。閉包 (kverify・kir・effects・kir_axioms・ptrwidth) の `crate::` が許可の 5 つだけであることを `kverify/mod.rs` の試験と check_all.py の 7b で固定 |
+| 検算器が下ろしと型推論を参照しない | 済 | `verify_func`・`verify_module` を `kverify/verify.rs` へ移した (w/kvsplit)。段 5 で検算器を依存なしの別クレート `ksn-verify` にした (w/s5kv)。閉包の `crate::` が許可のモジュールだけで依存 0 であることを `lib.rs` の `crate_has_no_dependencies` と check_all.py の 7b で固定 |
 | 静的な支配木の検査 | 済 | `kverify/dom.rs` (S3-7) |
 | 下ろしきりの検算 (G8) | 済 | `unlowered` の行 (S3-8) |
 | VEC_REFS を KIR の属性にする・kir_borrowck の Unknown を検算器で誤りにする | 一部 | VEC_REFS は無い (段 1c で noalias などの属性を外し、`kir_llvm.rs` の `FnFacts` は nounwind だけ。KIR の外の表から属性を決める経路は消えた)。kir_borrowck の Unknown は型つきの木 (`Program`・ヘッダ) を引くので検算器の閉包に入れられず、所有の注記 (段 5 で測ってから) が要るため未 |
@@ -21,7 +21,7 @@
 | F4 証明書の初版 (G1〜G14 の欄) | 済 | `cert.rs`、E9067、`stage0/tests/certificate.rs` |
 | fail-closed の条件 (`fmt(s)==s` の受理、依存の写し直し、const の打ち切り、`panics never` の示せない関数、G7 の件数) | 一部 | 検算器の拒否・退避は済。ほかは別の枝 (trust-overhaul.md の証明書の記録) |
 | lock 版 4 の段 3 のキー (ruleset・api.kir・panic_points・props) | 未 | 別の枝 |
-| G10 (バイナリへの hash の埋め込み・`ksn verify-bin`) | 済 (一部) | `provenance.rs`、`stage0/tests/verify_bin.rs`。sysroot の識別子 (中身の hash)・`--rebuild`・`tests/repro_check.py` は済 (枝 w/s5f8)。`--verify-reproducible`・`ksn audit`・ksn 自身の再現の CI・musl の静的リンクは未 |
+| G10 (バイナリへの hash の埋め込み・`ksn verify-bin`) | 済 (一部) | `provenance.rs`、`stage0/tests/verify_bin.rs`。sysroot の識別子 (中身の hash)・`--rebuild`・`tests/repro_check.py` は済 (枝 w/s5f8)。ksn 自身の再現の CI (`tests/repro_check.py ksn`・`ci.yml` の `repro` ジョブ。手動起動。同じ機械・同じ道具での一致は 2026-12-10 に確認、枝 w/s5repro) も済。`--verify-reproducible`・`ksn audit`・musl の静的リンクは未 |
 | 所有の注記の設計文書 | 済 | `docs/design/設計_所有の注記.md` (状態は設計案。段 5 で実装が入ったら「実装済み」へ) |
 | B3 (揺れの台帳と KIR の hash の一覧。台帳に無い受理で CI が落ちる) | 一部 (枝 w/b3) | 形の件数の台帳 `tests/oneway_ledger.py`・`oneway_ledger.json` と run_tests の照合 (10d2)、`--kir-hash` の一覧。rephrase.rs の変換での台帳は未 |
 | B5 の残り (len の影を TAST へ・fmt を単体の関数に) / B2 の最終形 (`fmt(s)==s` を受理の条件に。見送り分岐 0) | 一部 | 見送り (W0020) は全コーパス (git 追跡の `.ksn` 全部) で 0 件 (2026-12-08、枝 w/fmtclo): 閉包が最後の引数の呼び出しの折り返し (規則 C9) と、1 文のブロックの腕を外すと 100 文字を超えるときは元のブロックの形が正規形、で閉じた。引用符のある行の分岐 (:1319 など) は字句を伏せて照らす形に済。残り: len の影を TAST へ移して fmt をファイル単体で決まる関数にする (`own_len` の引数が残る)、`fold_skip` の分岐そのもの (到達する形は見つかっていない) |
@@ -39,7 +39,7 @@
 
 ## 段 4〜6 の実施の記録 (2026-12-09 に作業の記録を写した)
 
-- 段 4: 区別型 (C1・w/s4c1)・境界の fail-closed と `core.num.Int` (C3・C5・w/s4c3)・`Secret` と `HashMap.with_seed` (F9・w/s4f9)。
-- 段 5: 取り込みのある閉包の値 `alloc.closure.pack` / `Closure` (M3・w/s5clo)・D3 後半の退避の解消 (w/s5d3)・D2 の適合試験と engine-matrix の生成 (w/s5d2)・N1・N3 の直し (w/s5n13)・F8 の残り (w/s5f8)。
-- 段 6: 範囲型 (C1・w/s6range)・契約 `pre` / `post` (C5・w/s6contract・w/s6contract2)。
+- 段 4: 区別型 (C1・w/s4c1)・境界の fail-closed と `core.num.Int` (C3・C5・w/s4c3)・`Secret` と `HashMap.with_seed` (F9・w/s4f9)・列挙型の強化 (C4・w/s4c4)・入口の `heap M` (G5・w/s4heap)・`Wrapping<T>`・`Saturating<T>` (決定 29・w/s4wrap)。
+- 段 5: 取り込みのある閉包の値 `alloc.closure.pack` / `Closure` (M3・w/s5clo)・D3 後半の退避の解消 (w/s5d3)・D2 の適合試験と engine-matrix の生成 (w/s5d2)・N1・N3 の直し (w/s5n13)・F8 の残り (w/s5f8)・検算器の別クレート化 (決定 39・w/s5kv)・intrinsic の印と公理の表 (D4・w/s5ax)・const の評価の kir_exec への置き換え (D4・w/s5d4)・参照実行器の穴 (w/kexec・w/ecfix)・差分の基準の kir_exec 化 (5.6・w/s5parity)・意味の基準 T2 と M4 (w/s5m4)・M3 の残り (w/s5m56・w/s5cgen・w/constlen・w/arrref)・VM のデバッガ (w/s5dbg)・G12 の実測 (w/s5g12)・TAST と KIR の区間の突き合わせ (w/s5ivl)・F7 の関数ごとの照合の初版 (w/s5f7)・ksn 自身の再現の CI (w/s5repro)・型つきの Ptr (F5・決定 26・w/s5ptr)・user の関数の帰属の照合 (2.2 の 2・w/s5trust)・バンドルの廃止 (M6・w/s5m6・w/m6lower)・lock の更新の段 (K14・K15・G1・w/lock)。
+- 段 6: 範囲型 (C1・w/s6range)・契約 `pre` / `post` (C5・w/s6contract・w/s6contract2)・NonZero と Below (w/s6ix)・証明器の範囲型の区間と契約の `len()` の項 (w/s3s6)・終わりの条件の照合 (w/s6end)。
 - 段 A: `+` / `-` の証明の戻しの訂正 (w/proofA): K12 の穴 2 つ (bool 引数の合流で閉路の中の値の事実が残る・範囲外の整数定数)、check でも K12 の不一致を E9072 で致命にする、前段が閉包の触る名前・`uses [suspend]` の関数で事実を作らない、標準ライブラリの証明できる `wrapping_*` 約 40 箇所を書き換え。残りは添字 (E4003)・`v.len() - 1`・`* / %`・単項 `-` の証明、前段と検算器の食い違いの TAST 位置への引き戻し。

@@ -261,7 +261,7 @@ core.mem.drop(m.insert(key, value)?)
 - `BtreeMap` keeps the order of keys: `m.iter()` (`(&K, &V)` in key order), `m.range(&lo, &hi)` (a half-open interval of at least `lo` and less than `hi`, in key order), and `m.first()` / `m.last()` (`Option<(&K, &V)>`). Iterate in the form `for (k, v) in m.range(&2u32, &5u32) { .. }`.
 - `std.collections.HashSet<T>` is created with `HashSet.new()`, with `insert(v)?` (`Result<bool, AllocError>`, `true` if newly inserted), `contains(&v)` / `remove(&v)` (`bool`), `len()` / `is_empty()`, and `iter()` (iterates `&T`). For `String` elements, only the forms `contains_str(s.as_str())` / `remove_str(..)` (`contains(&k)` / `remove(&k)` are E2054).
 - For a `HashMap` with `String` keys, **only lookup by `&str` is correct** (one canonical form): `m.get_str(k.as_str())` (`Option<&V>`), `m.get_mut_str(..)` (`Option<&mut V>`), `m.contains_key_str(..)`, `m.remove_str(..)` (`Option<V>`). `m.get(&k)` / `get_mut` / `contains_key` / `remove` are E2054 (`ksn fix` rewrites them to `get_str(k.as_str())`). You do not need a `String` for the lookup (a `&str` can be passed as it is: `m.get_str("one")`). `insert`, which takes the key, is unchanged. A map whose key type is not determined is E2044. It works on both the tree walker and native (LLVM).
-- Clone a `String` with `s.try_clone()` (`Result<String, alloc.alloc.AllocError>`, `uses [alloc]`). The `Debug` of `Vec<T>` is `[a, b]`, and a `Vec` can be a field under `derive [Debug]` (native only when the elements are integers, `bool` or `char`; otherwise it falls back to the bundle).
+- Clone a `String` with `s.try_clone()` (`Result<String, alloc.alloc.AllocError>`, `uses [alloc]`). The `Debug` of `Vec<T>` is `[a, b]`, and a `Vec` can be a field under `derive [Debug]` (native only when the elements are integers, `bool` or `char`; other forms that cannot be lowered give E9040).
 - Shared handles (there is no `Rc` / `Arc`. Cycles do not leak, because an arena discards all its slots): `let mut a = alloc.arena.Arena.new(std.alloc.SYSTEM)` is an `Arena<T, A>`, and `a.insert(v)?` returns a `Handle<T>` (a `Copy` value with only `index` and `generation`. The fields are private, and only the `Arena` side can create one). `a.get(h)` / `a.get_mut(h)` return `Option<&T>` / `Option<&mut T>`, `a.remove(h)` returns `Option<T>`, and there are `a.contains(h)`, `a.len()`, `a.is_empty()`. A handle that has been `remove`d no longer matches the generation and gives `None` (like a weak reference. An old handle to a reused slot does not match either). `Handle<T>` can also be an element of a `Vec` (a `T: linear` or a type that carries references cannot be put in).
 - Methods of `str`: `len` `is_empty` `as_bytes` `chars` `split_at`. Bytes → string is `core.str.from_utf8`.
 - Searching (no allocation): `find` `rfind` (`Option<usize>`), `contains` `starts_with` `ends_with` (`bool`), `eq_ignore_ascii_case` (ignores only ASCII case).
@@ -464,7 +464,7 @@ std.log.info("started", &[("port", "8080")])?        // uses [alloc, io.console.
 | `ksn check --native` | The same as `ksn check` (an alias). `ksn check` points out forms that cannot be lowered to native (KIR): those with a rewrite as the error `E9041` (with the rewrite), the others as the non-fatal warning `W9040` |
 | `ksn fix [--weaken]` | Apply suggested fixes and format (`--weaken`: also apply the fixes that widen `uses` / `panics` for E4001 / E4002) |
 | `ksn fmt [--check]` | Format into the canonical form |
-| `ksn build [--release] [--target <T>] [--emit-llvm <file>]` | Native generation (LLVM). `--target` is the triple in the "Targets and wasm32" section. What cannot be lowered gives the reason and E9040 (`--release`; debug falls back to the bundle with the interpreter). `--emit-llvm <file>` writes LLVM IR (`.ll`) instead of an executable |
+| `ksn build [--release] [--target <T>] [--emit-llvm <file>]` | Native generation (LLVM). `--target` is the triple in the "Targets and wasm32" section. What cannot be lowered gives the reason and E9040 (debug and `--release` alike; there is no fallback to an interpreter bundle). `--emit-llvm <file>` writes LLVM IR (`.ll`) instead of an executable |
 | `ksn run` / `ksn test` | Run / test (the default is the VM. A form that cannot be lowered falls back to the tree walker and the reason is written to stderr. `--engine=tree` or `KSN_ENGINE=tree` selects the tree walker, and `--engine=vm` does not fall back: it prints the reason and fails) |
 | `ksn debug [--json] [-- args]` / `ksn test --debug <test FQN>` | Debugger (on the interpreter). One command per line on standard input. `--json` gives one event per line |
 | `ksn dap` | Debug Adapter Protocol server (from VS Code and others) |
@@ -474,11 +474,10 @@ std.log.info("started", &[("port", "8080")])?        // uses [alloc, io.console.
 | `ksn unsafe [--json]` | A list of `unsafe` (permitted modules, manual `Send`/`Sync`, `unsafe` blocks, `extern`, types holding raw pointers; dependencies too) and the full-power marks. Read only |
 | `ksn doc [--std] [--private]` | Static HTML API documentation (`target/doc/`). Links and code examples in `///` are also included |
 | `ksn test --doc` | Runs only the code examples in `///` (```` ```ksn ````). `ksn test` also runs the examples |
-| `ksn test --both --native-required` | With `--both`, makes tests that could not be lowered to native and fell back to the bundle fail (with a reason). Without the flag, they fall back and pass as before |
 | `ksn explain <Exxxx>` | Explanation of an error code |
 
 A form that would give E9040 in `ksn build --release` is pointed out beforehand by `ksn check` with E9041 or W9040 (`--allow-unlowerable` turns E9041 into W9040).
-Before finishing a module, run `ksn check` and `ksn test --both --native-required` (the latter makes tests that could not be lowered to native and fell back to the bundle fail. `--both` is required).
+Before finishing a module, run `ksn check` and `ksn test --both` (the latter fails, with E9040 and a reason, the tests that cannot be lowered to native).
 
 ## Documentation (`///`)
 
@@ -892,7 +891,7 @@ end t.main
 - Tuple index access `p.0` (`E0002`: destructure with `let (a, b) = p`)
 
 ### What does not yet lower to native (`--release`)
-Things where `ksn build --release` stops with `E9040` (as of 2026-11-23): `std.thread.sleep` / `std.time.Instant` / `std.time.Duration` and `core.sync.Atomic*` in a `static` (`new` only with a literal initial value) can now be lowered. On wasm32, the monotonic clock and `sleep` are unsupported (they fail with a reason). Other things that do not lower: `stdout().flush()` on a connected stdout, `core.ptr.add_const`, `derive [ToJson]` for anything other than int/bool, `dyn` with type arguments, and a user's `Display`. A debug build falls back, with a reason, to the bundle with the interpreter.
+Main forms where `ksn build` (debug and `--release` alike) stops with `E9040` (as of 2026-12-11): a chained `std.io.stdout().flush()`, a local `Mutex` passed to a thread, and `checked_neg`, `checked_abs`, `checked_shl`, `checked_shr`, `try_from_*` with a 128-bit destination and `parse` of 128-bit integers. On wasm32, the monotonic clock and `sleep` are unsupported (they fail with a reason). `std.thread.sleep` / `std.time.Instant` / `std.time.Duration` and `core.sync.Atomic*` in a `static` (`new` only with a literal initial value) can be lowered. There is no fallback to an interpreter bundle. The list is in `docs/en/known-limitations.md`.
 
 - A manual `impl core.marker.Send` / `Sync` can be written only in the module that defines the type (and in `[unsafe] modules`). In another module, or for a standard type, it is E5010, and for a type where it holds automatically, E5011.
 - The bound `T: core.marker.Send` of `Send` / `Sync` is checked on the caller's side (E2030). A manual impl writes the bound, as in `impl[T: core.marker.Send] core.marker.Send for Type<T>` (E5008; inside a module with unsafe permission, and only for your own type).

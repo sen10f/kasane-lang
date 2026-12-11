@@ -58,7 +58,7 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 ## 実行系ごとの対応
 
-機能ごとの対応は [実行系の対応表](engine-matrix.md) にまとめました。要点: `ksn run` / `ksn test` は VM が既定 (VM に下ろせない形は理由を stderr に出して木走査へ退避し、`--engine=vm` では退避せずに失敗する)、`ksn build` は LLVM で、下ろせない形はデバッグのバンドルへ退避し、リリースは E9040 で失敗します。
+機能ごとの対応は [実行系の対応表](engine-matrix.md) にまとめました。要点: `ksn run` / `ksn test` は VM が既定 (VM に下ろせない形は理由を stderr に出して木走査へ退避し、`--engine=vm` では退避せずに失敗する)、`ksn build` は LLVM で、下ろせない形はデバッグもリリースも E9040 で失敗します (インタプリタ同梱のバンドルへの退避はありません)。
 
 根つきのファイルの操作 (`std.fs.Dir.open_file_beneath`、書きの Dir `std.fs.WriteDir` の `create_beneath`・`append_beneath`) は Unix だけで、Windows と wasm では `Err` (Unsupported・ENOSYS) を返します。
 
@@ -68,13 +68,21 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 欄に `dyn` を持つ型を効果変数で総称にした形 (`type app.Router[E: uses, P: panics]`) は検査を通りますが、効果・panic の型パラメータを持つ型は KIR に下ろせません (`ksn run` は木走査へ退避し、`ksn build --release` は E9040)。型の効果実引数は、型の注釈に書いた値からだけ当てはめます (推論した型からは当てはめないので、注釈の無い値のメソッドを `panics never` の関数から呼ぶと E4002 になります)。効果実引数を当てはめに使うのは仮引数と注釈つきの `let` の束縛をそのまま使う、書き換えられない値 (`let mut` でなく、型に `&mut` を含まない) だけで、`&mut app.Router<..>` の受け手・仮引数や `let mut` の値のメソッドの呼び出し、欄・戻り値・パターン・列挙子・配列・注釈の無い合流を経た値のメソッドの呼び出しや、そうした値を効果実引数を書いた仮引数・`let` へ入れる所は、効果の決まらない呼び出し (E4035。根では `ksn check` の警告) になります (値の効果を型の同一性で運ぶ形 (型の効果実引数を型の同一性・単一化に入れる案) で解く予定ですが、効果の 22 葉への移行 (EF4) には入れず、枝 stage2a-leaves-wip0 に残してあります)。型パラメータを持つ型と、メソッドに `E`・`P` という総称が既にある型は、`ksn fix` が欄の `dyn` を展開しません。
 
-## インタプリタへの退避
+## 下ろせない形 (E9040)
 
-ネイティブ実行ファイルへ下ろせない機能を使った場合や、必要なコンパイラがない場合、`ksn build` は理由を求めてインタプリタ同梱のバンドルへ退避することがあります。通常のデバッグビルドではこの退避を許しますが、リリースビルドでは E9040 として失敗します。リリースで退避を明示的に許す場合は `--release --allow-bundle` を指定してください。
+ネイティブ実行ファイルへ下ろせない形を使った場合や、必要なコンパイラがない場合、`ksn build` (デバッグも `--release` も `--target` も) は `target/<kind>` を消し、理由つきの E9040 (終了コード 1) で止まります。インタプリタ同梱のバンドルへの退避はありません。旗 `--allow-bundle` と `ksn test` の `--native-required` は廃止しました (付けると `E9040: ... was removed` で終了コード 2)。ライブラリのパッケージ (`entry` なし) は実行ファイルを作らず、`native backend skipped: library package` を出して終了コード 0 で終わります。
 
 下ろせない形は `ksn check` が先に指します。同じ意味で下ろせる書き方のある形は誤り E9041 (「この形は書き換える:」の後に書き換え先。fix で直せる行は `ksn fix` が直す)、それ以外は非致命の W9040 です。対象は根のパッケージの定義 (試験の本体はまだ含まない) だけで、依存と標準ライブラリは誤りにしません。理由は関数ごとに最初の 1 つだけを出し、総称の関数はパッケージの中で使われたインスタンスだけを確かめます (使われていないものは `note:` の行で数を知らせる)。LSP は出しません。`ksn check --allow-unlowerable` で E9041 を W9040 に下げられます (`ksn build --release` の E9040 は変わりません)。
 
-`ksn test --both` も、LLVM による比較ができない場合はバンドルを使います。この場合、比較対象はネイティブ機械語ではなく、インタプリタ同梱の実行環境です。
+`ksn test --both` は、LLVM に下ろせないテストだけを `FAILED: E9040: cannot make a native executable for this test: <理由>` で失敗にします (VM の結果とは比べません)。今も E9040 になる主な形は次のとおりです。
+
+- 局所の `std.sync.Mutex` を `m.lock()` の受け手以外に使う形 (スレッドへ `&m` を渡す・`Arc<Mutex<T>>`・返す・構造体へ入れる)。局所の `Mutex` はフレームの中に置くので、番地がフレームの寿命を超える形は下ろしません (`static` の `Mutex` は下ります)。
+- 128 ビット整数の `checked_neg`・`checked_abs`・`checked_shl`・`checked_shr`、宛先が 128 ビットの `try_from_*` (`Result<u128, _>`)、128 ビットの `parse`、`Vec` の要素や構造体の欄に入れた `Option<i128>` の入れ子の深い `Display` / `Debug`。128 ビットの `Option` / `Result` のペイロード (`checked_add`・`successor`・`try_from_u128` など) は 16 バイトの包み集成体を通して下ります。
+- wasm32 専用の関数 (`tools/wasm/await*` の await 系) を使うパッケージを、ホスト向けに `ksn build` する形。
+- 連鎖した `std.io.stdout().flush()` (E9040 の案内の見本として意図して残してあります)。
+- `extern` のシンボルの重複 (`abs` など)・clang が無い環境・C のライブラリが無い環境のリンクの失敗 (形の問題ではありません)。
+
+Windows の VM の `std.process` は、実行時に `io::Error` (`Unsupported`) を返します (診断にはしていません。Windows のホスト開発は対象外です)。
 
 ## ネイティブの呼び出し深さの検査
 
@@ -131,9 +139,25 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 
 ## 初期化式の評価と `size_of`
 
-`const` / `static` の初期化式は検査のときに木走査で評価します (panic なら E4024)。木走査の `core.mem.size_of` は列挙型・`Option`・`Result`・総称の型・太い参照 (`&str`・`&[T]`・`&dyn`)・`i128` と `u128` と、それらを欄に持つ型 (`String` など) でネイティブと違う値を返すので、検査のときの評価ではそれらの型の `size_of` を E4024 にします (段 1b の CK。前は検査を通り、`panics never` の関数で VM・ネイティブが panic することがありました)。基本型・細い参照・ポインタ・それらの配列とタプル・総称でない構造体は今どおり評価します。E4024 になったら、値を実行時に計算するか、基本型の欄だけの型の `size_of` を使います。
+`const` / `static` の初期化式は、検査の後・下ろしの前に、KIR の参照実行器 kir_exec で評価します (`const_eval.rs`)。初期化式を KIR の関数 `ksn.const.<名前>` に下ろして評価し、手数 (KIR の命令。上限 1,000 万) と確保量 (累計 64 MiB) の上限を超えたもの・panic・循環・extern・利用者の `unsafe`・`std.process` に届くものは E4024 です。`core.mem.size_of` も KIR の配置 (ネイティブと同じ) で評価するので、検査のときの値と実行時の値は一致します。手数は式でなく KIR の命令で数えるので、E4024 になる境目は以前の木走査の評価と少し違います。
 
-段 3 の const の評価の照合 (信頼の変換 5.5 の 1) が、木走査が値を出した利用者の初期化式を KIR の関数 `ksn.const.<名前>` に下ろして参照実行器 kir_exec でも評価し、値が食い違えば E9066 (処理系の不具合) で止めます。KIR の検証は、`ksn.const.*` (CONST_FN) と `ksn.static.*` (STATIC_FN) の呼び出しの panic の包含の照合と、STATIC_FN の関数の中の呼び出しの uses の照合を免除しています。この免除は、照合で 2 つの値が一致することを前提にしています。照合が照らすのは整数・浮動小数・bool・char の値だけです。集成体の値、KIR に下ろせない初期化式 (`static` の `Mutex.new` など)、extern・利用者の `unsafe`・`std.process.exit` に届く初期化式、手数の上限 (1,000 万) を超えた評価は照らさず、前提の外に残ります (隠しの `KSN_CONST_STATS=1` が数え、`tests/const_stats.py` が全コーパスで数えます)。段 5 で初期化式の評価を kir_exec に置き換えると、照合と免除は消えます。
+スカラー (整数・浮動小数・bool・char) の `const` の値は命令の定数になり、`CONST_FN` (`ksn.const.*`) の名前による免除はありません (段 3 の照合 E9066 は、評価を kir_exec に置き換えたときに消えました)。残る免除は `STATIC_FN` (`ksn.static.*` の呼び出しの panic の包含の照合と、その関数の中の呼び出しの uses の照合) です。`static` は実行時に 1 度だけ初期化する場所で、初期化式を値にできないためです (場所の初期値を評価した値から作る形にするまで残ります)。KIR に下ろせない初期化式 (`static` の `Mutex.new` など) と kir_exec が扱えない形は評価せず、数えて証明書の前提 `const_unchecked` に載せます (以前は木走査が評価して E4024 を出せました)。集成体の `const` / `static` は評価して panic だけを見て、値は使う所で式を下ろします。
+
+## 型つきの Ptr の検算 (G1) の範囲
+
+- 検算器は、全権の印の無いパッケージの関数の番地の読み書き (`mem.load`・`mem.store`・`ptr.add`・参照との変換) を、KIR の区域の表で型と範囲まで確かめ直します。確かめるのは空間の安全 (型と範囲) だけで、借用の時間の安全 (寿命・解放後の使用) とデータ競合は前段 (検査器と `kir_borrowck`) の判定のままです。
+- 前提は証明書に名前で載ります: `alloc.raw.Buf` と、その上の総称の標準ライブラリの関数の長さの不変条件 (見出しの長さ ≤ 容量 ≤ 確保した要素の数)。型なしの Ptr の命令は、標準ライブラリのインスタンス・下ろしの補助と、全権の印のパッケージの関数の中にしか置けず、これらは検算の外です。
+- 利用者の関数に型なしの Ptr の命令が残ると E9073 (処理系の不具合) で止まり、回避はありません (報告してください)。VM (`ksn run` / `ksn test`) は検算器を通らないので動きます。
+- 依存の関数の全権の扱いは、依存だけを下ろした関数の hash の一覧との照合 (K15) で決めます。総称のインスタンスは hash で照らせないので前提 `user_generic_instance_origin` に本数が載り、一覧に無い関数は `trust = none` の user に格下げされます (誤りにはなりません)。測った試料 (`examples/kvapp`・`examples/ui_demo` など) では食い違いは 0 件でした。
+- KIR の文面の版 (`kir 2`) が変わったので、`kasane.lock` の `api.kir` の hash を持つ依存は、取り込んだ後の最初の `ksn check` で E9071 などを出すことがあります (`ksn lock --upgrade` で作り直し、承認が要るものは `ksn lock --accept`。`scripts/accept_locks.sh` に台本があります)。
+
+## 入口の `heap M`
+
+`heap M` が数えるのは `alloc.raw.Buf` の確保 (`with_capacity`・`grow`・`std.alloc.System` の `alloc` / `realloc`) の生きている要求バイトだけで、`Vec`・`String`・チャネル・クロージャなど組み込みの下ろしが行う確保は数えません。数えるのはプロセス全体 (スレッドを跨ぐ) で、入口ごと・スレッドごとにはしません。木走査 (`--engine=tree`) は `heap` を強制しません。
+
+## デバッガ (`ksn debug` / `ksn dap`) の範囲
+
+VM の上で動きます。式の評価ではメソッド呼び出し (値渡しの `self`・構造体の引数を含む。`&mut self` は写しの上で走り、元の値は変わりません)・`Vec<スカラー>` と `HashMap` の中身 (`{k: v}`、最大 64 個) が使えます。残る制限: 端末版は止まっているワーカー以外のスタックを読めません (DAP は読めます)。式の中の関数呼び出しは他のワーカーのフレームでは使えません。`std.thread.spawn` は協調実行 (join まで走る) なのでスレッドは増えません。
 
 ## 資源の漏れなし (G11) の範囲
 
@@ -153,8 +177,8 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 ## 区別型・範囲型・契約
 
 - 区別型・範囲型の基の型は整数 12 型だけです (浮動小数・`bool`・`char`・構造体は不可)。1 欄の構造体の包みを区別型に直す `ksn fix` はありません。FFI (`extern`)・`bindgen` は区別型・範囲型を使いません。`Debug` の出力は `NodeId { value: 3 }` です。区別型を `HashMap` のキーにすると、派生 `Hash` の構造体と同じく KIR に下ろせず木走査 (バンドル) に退避します (W9040)。
-- 範囲型の `T.new(..)` は整数リテラルだけを受けます (const 名・式は `try_from_<基>` を通します)。範囲型の値の算術の証明は基の型の全範囲で行います (範囲を使う証明は未実装)。入れ子の範囲のパターン (`Some(0..=5)`) の網羅と `u128` の `match` の網羅は数えません (`_` が要ります)。`u128` 基の範囲型の上端は `i128::MAX` までです。
-- 契約 `pre` / `post` は公開で総称でない関数だけです。`result.len()`・128 ビットの引数・`&mut` / 所有の引数の `len()` は書けません。静的な証明は限られた形だけです: `panics never` の関数から `pre` を持つ関数を呼べるのは、呼ぶ直前に支配する条件か自分の `pre` から局所の名前・リテラルの比較として言えるときだけ (`v.len()` の項・メソッド呼び出し・関数値は示せず E4043)。`post` は全出口で引数 ± 整数が返るときだけ示せます (E4044)。`panics never` の呼び先の `pre` の確かめは KIR の下ろしだけで、木走査・バンドルへの退避では確かめません。
+- 範囲型の `T.new(..)` は整数リテラルだけを受けます (const 名・式は `try_from_<基>` を通します)。範囲型を使う証明は、`panics never` の関数での `x.get() + k` / `k + x.get()` / `x.get() - k` (区間から溢れない)・下端が 1 以上の範囲型 (`core.num.NonZeroU8` `NonZeroU16` `NonZeroU32` `NonZeroU64` `NonZeroUsize` と、自分で書く `type app.Parts = u32 range 1..=64 pub`) の `n.get()` を直接書いた `/` `%` の除数・上端が N 未満の範囲型の `i.get()` による固定長配列 `[T; N]` の `a[i.get()]` (E4003 の例外) だけです。NonZero は符号なしだけで (符号つきと `u128` はありません)、`let x = n.get()` を経由すると通らず、`Vec`・スライスの添字 (IxVec) は `panics never` で書けません。範囲型の値を `unsafe`・FFI で作る形は検算器の確かめの外です。それ以外の範囲型の値の算術の証明は基の型の全範囲で行います。入れ子の範囲のパターン (`Some(0..=5)`) の網羅と `u128` の `match` の網羅は数えません (`_` が要ります)。`u128` 基の範囲型の上端は `i128::MAX` までです。
+- 契約 `pre` / `post` は公開で総称でない関数だけです。`result.len()`・128 ビットの引数・`&mut` / 所有の引数の `len()` は書けません。静的な証明は限られた形だけです: `panics never` の関数から `pre` を持つ関数を呼べるのは、呼ぶ直前に支配する条件か自分の `pre` から、局所の名前・リテラルの比較と、入口のままの共有の `&[T]` の引数の `v.len()` の項として言えるときだけです (`&Vec`・`&mut`・`&str`・書き換えた後の値・メソッド呼び出し・関数値は示せず E4043)。`post` は全出口で引数 ± 整数が返るときだけ示せます (E4044)。`panics never` の呼び先の `pre` の確かめは KIR の下ろしだけです。
 - `ksn lock` の契約・範囲型の変化の門 (E9060・E9062) は署名の文字列の比べで、KIR の `contract` の表との突き合わせはありません。
 
 ## 包んだ関数値 (`alloc.closure.pack`)
@@ -170,11 +194,12 @@ S4（検査器を TAST（型付き AST）へ移し、KIR への下ろしを TAST
 ## 能力の実行時の強制 (G14) の socket
 
 - 範囲つきの `io.net.connect` / `io.net.listen` だけを網の葉に持つ実行体は、AF_UNIX の socket (`io.display` が無いとき) と、範囲がすべて IP・CIDR のときの TCP 以外の AF_INET・AF_INET6 の socket (UDP など) を seccomp で拒みます。宛先は見ません (sockaddr は seccomp から見えません)。範囲に名前を書くと UDP (DNS) は通ります。`io.display` があるとパス名の UNIX は拒めません。
+- `io.net.connect` / `io.net.listen` の範囲には `unix:/絶対パス` の項目も書けます (UNIX ソケット。`std.net.connect("unix:/run/app.sock")`・`listen("unix:…")`)。字面の完全一致で、相対・`..`・末尾の `/`・抽象ソケットは `InvalidInput`、範囲の外は `PermissionDenied` です。OS の層は宛先のパスを絞れない (Landlock ABI 4 と seccomp は見られない) ので、範囲に `unix:` を書いた実行体は AF_UNIX の socket を拒みません。接続は `TcpStream`・`TcpListener` で返り、`local_port`・`peer_addr` は `Err` です。木走査・`ksn kir --run`・wasm・Windows は未対応です。UDP の宛先は入口の照合だけで、OS の層では絞れません。
 - `io.display` だけで網の葉が無い実行体は AF_INET・AF_INET6 の socket を拒むので、TCP 経由の X11 (`DISPLAY=host:0`) は使えません (`io.net.connect` を足してください)。Wayland・ローカル X11 の UNIX ソケットは通ります。
 
 ## 再現可能ビルド (G10)
 
-- sysroot の識別子は、リンクが読む crt・libgcc・libc の中身の hash です。musl の静的リンクは未で、同じ sysroot の hash のときに限り再現します。`ksn verify-bin --rebuild` は、証明書の ksn の識別子と sysroot の hash が今のものと同じときだけ一致を確かめ、違えば止まります。`kasane.toml` の path 依存がパッケージの外にあると写せず失敗します。`ksn build --verify-reproducible`・`ksn audit`・ksn 自身の再現の CI・出どころの記録の署名は未です。
+- sysroot の識別子は、リンクが読む crt・libgcc・libc の中身の hash です。musl の静的リンクは未で、同じ sysroot の hash のときに限り再現します。`ksn verify-bin --rebuild` は、証明書の ksn の識別子と sysroot の hash が今のものと同じときだけ一致を確かめ、違えば止まります。`kasane.toml` の path 依存がパッケージの外にあると写せず失敗します。`ksn build --verify-reproducible`・`ksn audit`・出どころの記録の署名は未です。ksn 自身の再現は、手動起動の CI の `repro` ジョブと `tests/repro_check.py ksn` (作業ツリーの絶対パス・TZ・LANG・USER・SOURCE_DATE_EPOCH・cargo の並列数を変えて 2 回作って比べる) で確かめています。同じ機械・同じ道具 (rustc・clang・LLVM 20・lld・crt と libc) のときに限り、別の機械・コンテナ・多様な二重コンパイルは未です。
 
 ## 書き方の全面禁止 (B4)
 

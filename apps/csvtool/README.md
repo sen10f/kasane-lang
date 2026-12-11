@@ -32,13 +32,12 @@ ksn run -- select data.csv name city
 ksn run -- count data.csv
 ksn run -- cols data.csv
 
-# デバッグビルド (インタプリタ同梱バンドル) を作って実行
+# ビルド (ネイティブ実行ファイル。下ろせない形があれば E9040 で止まる) して実行
 ksn build
 ./target/debug/csvtool summary data.csv
 
 # リリースビルド (ネイティブ実行ファイル) を作る場合
-# ※現状、このアプリは KIR 経由のネイティブ生成に未対応 (E9040)
-# ksn build --release --allow-bundle
+ksn build --release
 ```
 
 ## 開発

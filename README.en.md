@@ -75,7 +75,7 @@ Three worked examples and detailed explanations are in the [tutorial](docs/en/tu
 | `new` / `check` / `fix` | Create a package; check types, borrows, effects and more; apply automatic fixes |
 | `fmt` / `fmt --check` | Format into the canonical form; check that files are already formatted |
 | `run` / `test` / `test --both` | Run and test (default is the VM; `--engine=tree` selects the tree walker); compare results with the LLVM native build |
-| `build` | Build a native executable via LLVM, and a portable bundle |
+| `build` | Build a native executable via LLVM |
 | `debug` / `dap` | Debugger on top of the VM; Debug Adapter Protocol server (`--engine=tree` selects the tree-walker version) |
 | `lsp` | Language Server Protocol server |
 | `doc` / `index` / `context` / `explain` | API documentation, index, context of a definition, explanation of a diagnostic |

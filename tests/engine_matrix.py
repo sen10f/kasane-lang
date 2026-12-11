@@ -68,7 +68,7 @@ for r, t in rules:
 body = '\n'.join([
     BEGIN,
     '',
-    '`spec/conformance/` の適合試験 (期待値つき。`tests/conformance.py`) を VM と LLVM で実際に走らせた結果です。木走査・wasm・バンドルは対象外 (承認 Q9。木走査は取り除く予定)。'
+    '`spec/conformance/` の適合試験 (期待値つき。`tests/conformance.py`) を VM と LLVM で実際に走らせた結果です。木走査・wasm は対象外 (承認 Q9。木走査は取り除く予定)。'
     '「未修正 (期待値のみ)」は設計で決めた期待値 (`xfail`) を置いたが処理系が未対応で、直ると `xfail が通った` で気づきます。',
     '',
     *rows,

@@ -468,7 +468,7 @@ tutorial_bindgen ok
 
 ## 6. クロスビルド（`x86_64-windows-gnu` / `aarch64-linux-gnu` / `wasm32-wasi`）
 
-`ksn build --target <三つ組>` でホストと異なるターゲット向けのネイティブ実行ファイルを作れます。出力は `target/<三つ組>/<debug|release>/` に、バンドルは作りません。
+`ksn build --target <三つ組>` でホストと異なるターゲット向けのネイティブ実行ファイルを作れます。出力は `target/<三つ組>/<debug|release>/` に置きます。
 
 実パッケージは `examples/tutorial_cross/` にあります（単純な「tutorial_cross ok」を出力するプログラム）。
 
