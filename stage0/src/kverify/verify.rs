@@ -820,9 +820,7 @@ fn verify_func(m: &Module, f: &Func, notes: &(HashSet<&str>, bool)) -> Result<()
                         // 名前の接頭辞ではなく、表の鍵の完全一致と `origin = rt` の組で決める (F3d)。
                         let gen = m.is_gen(g);
                         // 公理の表の行の panic の前提の印 (スレッドの表の満杯・deadlock・null の検査) は呼び出し元の panics never を崩さない。
-                        // static の初期化の関数 (`ksn.static.*`) の panic だけは呼び元に伝えない: 初期化式は検査のとき const として評価済みで (E2038・const_eval)、
-                        // `panics may` の const 関数を呼んでも (`x + 1`) 実行では起きない。効果 (uses) の免除は無い。
-                        if g.may_panic && !f_may && !gen && !premise_panic(g) && !callee.starts_with(STATIC_FN) {
+                        if g.may_panic && !f_may && !gen && !premise_panic(g) {
                             return Err(format!("panics never の関数が panics may の {} を呼ぶ", callee));
                         }
                         let uses_premise = g.origin == Origin::Rt && crate::kir_axioms::uses_premise(callee);

@@ -4,8 +4,8 @@
 //! 的の配置のまま評価する (木走査の評価器は使わない)。依る `const fn` は呼ばれる先だけが下ろされる (閉包)。
 //! 手数 (1 つの初期化式あたり 1,000 万の命令) と確保量 (累計 64 MiB) の上限つきで、超えたら E4024 で止める。
 //! 評価中の panic・中断も E4024。初期化式から extern・利用者の `unsafe`・`std.process.exit` に届くものは評価せずに E4024 で拒む。
-//! スカラー (整数・浮動小数・bool・char) の const の値は `Program::const_vals` に置き、下ろしが `Const` 命令にする
-//! (`ksn.const.*` の実行時の呼び出しは無くなる)。集成体は評価して panic だけを見る (値は使い場所で式を下ろす従来どおり)。
+//! スカラー (整数・浮動小数・bool・char) の const・static の値は `Program::const_vals` に置き、下ろしが `Const` 命令にする
+//! (`ksn.const.*` の実行時の呼び出しは無くなる。static の初期化の関数 `ksn.static.*` の本体は定数を書くだけになり、検算器が panics never を確かめる)。集成体は評価して panic だけを見る (値は使い場所で式を下ろす従来どおり)。
 //! KIR に下ろせない初期化式は評価できず、黙って数える (`LAST_UNCHECKED`。信頼のビルドは証明書の前提に載せる)。
 
 use std::collections::{HashMap, HashSet};
@@ -69,6 +69,36 @@ pub(crate) fn has_unsafe(v: &crate::parser::V) -> bool {
 /// 直前の `eval` の、評価できなかった初期化式の数 (KIR に下ろせない・参照実行器が扱えない)。信頼のビルドの証明書が読む。
 pub static LAST_UNCHECKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+/// static の集成体の評価結果: 葉がスカラーだけの木 (構造体・タプルは欄の順、配列は要素の順)。
+#[derive(Clone, Debug, PartialEq)]
+pub enum CVal {
+    Scalar(i128),
+    Agg(Vec<CVal>),
+}
+
+/// 集成体 `t` の配置のバイト列 `b` を木にする。スカラー・構造体・タプル・配列だけ (ポインタ・参照・Option・Result・列挙型・`&str` を含めば `None`)。
+fn cval(aggs: &[crate::kir::AggDef], t: Ty, b: &[u8]) -> Option<CVal> {
+    use crate::kir::{size_of, AggKind};
+    let n = size_of(aggs, t) as usize;
+    let b = b.get(..n)?;
+    match t {
+        t if t.is_int() || t.is_float() || t == Ty::Bool => {
+            let mut raw = [0u8; 16];
+            raw[..n.min(16)].copy_from_slice(&b[..n.min(16)]);
+            Some(CVal::Scalar(if t == Ty::Bool { (b[0] != 0) as i128 } else { t.wrap(u128::from_le_bytes(raw) as i128) }))
+        }
+        Ty::Agg(i) => match &aggs.get(i as usize)?.kind {
+            AggKind::Struct(fs) | AggKind::Tuple(fs) => fs.iter().map(|f| cval(aggs, f.ty, b.get(f.off as usize..)?)).collect::<Option<Vec<_>>>().map(CVal::Agg),
+            AggKind::Array(et, k) => {
+                let es = size_of(aggs, *et) as usize;
+                (0..*k as usize).map(|j| cval(aggs, *et, b.get(j * es..)?)).collect::<Option<Vec<_>>>().map(CVal::Agg)
+            }
+            AggKind::Enum(_) => None,
+        },
+        _ => None,
+    }
+}
+
 /// 評価の件数 (隠しの CONSTX の行)。
 #[derive(Default, Debug, PartialEq)]
 pub struct Stats {
@@ -86,11 +116,12 @@ fn diag(p: &Program, di: usize, msg: String) -> Diag {
 
 /// `idx` (定義の添字。循環に入らないもの) の初期化式を kir_exec で評価する。診断と、スカラーの値 (`const` だけ) を返す。
 /// `step_limit` は 1 つの初期化式の手数の上限。
-pub fn eval(p: &Program, user: &[usize], idx: &[usize], step_limit: u64) -> (Vec<Diag>, HashMap<usize, i128>) {
+pub fn eval(p: &Program, user: &[usize], idx: &[usize], step_limit: u64) -> (Vec<Diag>, HashMap<usize, i128>, HashMap<usize, CVal>) {
     LAST_UNCHECKED.store(0, std::sync::atomic::Ordering::Relaxed);
     let mut vals = HashMap::new();
+    let mut aggs = HashMap::new();
     if idx.is_empty() {
-        return (vec![], vals);
+        return (vec![], vals, aggs);
     }
     let lo = crate::kir_lower::lower_consts_lazy(p, user, idx);
     let m = &lo.module;
@@ -124,11 +155,16 @@ pub fn eval(p: &Program, user: &[usize], idx: &[usize], step_limit: u64) -> (Vec
         let text = || String::from_utf8_lossy(&crate::kir_exec::PANIC_BUF.lock().unwrap_or_else(|e| e.into_inner()).replace(vec![]).unwrap_or_default()).trim().to_string();
         let msg = match got {
             Ok(Outcome::Value(x)) => {
-                if d.kw == "const" && (ty.is_int() || ty.is_float() || ty == Ty::Bool) {
+                if (ty.is_int() || ty.is_float() || ty == Ty::Bool) {
                     st.scalar += 1;
                     vals.insert(di, x);
                 } else {
                     st.agg += 1;
+                    if d.kw == "static" {
+                        if let Some(c) = crate::kir_exec::take_last_agg().and_then(|(t, b)| cval(&m.aggs, t, &b)) {
+                            aggs.insert(di, c);
+                        }
+                    }
                 }
                 continue;
             }
@@ -157,5 +193,5 @@ pub fn eval(p: &Program, user: &[usize], idx: &[usize], step_limit: u64) -> (Vec
         }
         eprintln!("CONSTX scalar={} agg={} rejected={} unlowered={} failed={}", st.scalar, st.agg, st.rejected, st.unlowered, st.failed);
     }
-    (out, vals)
+    (out, vals, aggs)
 }

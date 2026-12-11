@@ -1003,6 +1003,8 @@ pub struct Program {
     pub entry: Option<String>,
     /// 検査の後に kir_exec で評価したスカラーの `const` の値 (定義の添字 → KIR の符号化。const_eval.rs)。下ろしは `Const` 命令にする。
     pub const_vals: HashMap<usize, i128>,
+    /// 同じく集成体 (構造体・タプル・配列、入れ子も。葉がスカラーだけのもの) の static の評価結果 (const_eval.rs)。下ろしは定数の `Make` にする。
+    pub const_aggs: HashMap<usize, crate::const_eval::CVal>,
 }
 
 /// `?` のエラー変換 (4.1) で、`E1` を包むバリアントを引いた結果。

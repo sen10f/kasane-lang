@@ -1,6 +1,6 @@
 //! 定数・static の初期化式 (関数の呼び出し・他の static の参照・配列リテラルへの添字) が KIR に下り、
 //! 木走査・VM・ネイティブで標準出力・標準エラー・終了コードがそろうことを確かめる。
-//! panics never の関数から使う定数は `ksn.const.<名前>` の関数に下ろして呼ぶ (検査で評価済みなので検証は呼び出しを免除する)。
+//! スカラーの const・static は検査のとき評価した値の定数になる (static の初期化の関数 `ksn.static.*` の本体は定数を書くだけで、免除は無い)。
 
 #[allow(dead_code, unused_imports)]
 mod common;
@@ -44,6 +44,57 @@ fn static_init_chain_agrees() {
     let (_, _, code) = three_way("constinit_chain", include_str!("data/check_ok/static_init_chain_ok.ksn"));
     assert_eq!(code, Some(0));
 }
+
+/// 集成体 (タプル・構造体・配列、入れ子も) の static の初期化式が panic しうる const 関数・添字を含んでも、検査のとき評価した値の定数で
+/// 初期化の関数が組まれ (w/s5d)、panics never の関数から VM・ネイティブで読める。
+#[test]
+fn aggregate_statics_with_panicking_initializers_are_folded() {
+    let (out, err, code) = three_way("constinit_agg_fold", AGG);
+    assert_eq!((out.as_str(), code), ("vals ok\nok\n", Some(0)), "{}", err);
+}
+
+const AGG: &str = r#"static t.A: [u64; 3] = [t.g(1u64), t.g(2u64) + 1u64, 4u64]
+
+static t.P: (u64, u64) = (t.g(4u64), 2u64)
+
+static t.S: t.Pt = t.mk()
+
+type t.Pt derive [Clone, Copy]
+    x: u64
+    y: u64
+end t.Pt
+
+fn t.g(x: u64) -> u64 const uses [] panics may
+    x + 1u64
+end t.g
+
+fn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never
+    t.show()?
+    std.io.print_line("ok")?
+    Ok(())
+end t.main
+
+fn t.mk() -> t.Pt const uses [] panics may
+    t.Pt {
+        x: t.g(6u64)
+        y: [1u64, 2u64, 3u64][2usize] + 7u64
+    }
+end t.mk
+
+fn t.show() -> Result<(), std.io.Error> uses [io.console.out] panics never
+    let (a, b) = t.P
+    let s = t.S
+    let arr = t.A
+    let c = match arr.get(2usize) {
+        Some(v) => *v == 4u64
+        None => false
+    }
+    if a == 5u64 && b == 2u64 && s.x == 7u64 && s.y == 10u64 && c {
+        std.io.print_line("vals ok")?
+    }
+    Ok(())
+end t.show
+"#;
 
 /// panics may / never の両方から使う定数と、実行時の配列リテラルへの添字 (範囲外の panic まで) をそろえる。
 #[test]

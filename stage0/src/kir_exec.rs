@@ -1087,7 +1087,18 @@ pub const ALLOC_LIMIT_ERR: &str = "kir_exec: 確保量の上限を超えた";
 
 /// const・static の初期化式の評価 (信頼の変換 5.5 の 2): 手数 `limit` と確保量 `alloc` (累計の要求バイト) の上限つきで `key` を呼ぶ。
 /// 戻り値が集成体でもよい (値は捨てる。集成体の `Outcome::Value` は置き場の添字で意味が無い)。
+thread_local! {
+    /// 直前の `run_const` が集成体を返したときの (型, 配置のバイト列)。
+    static LAST_AGG: std::cell::RefCell<Option<(Ty, Vec<u8>)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 直前の `run_const` の集成体の評価結果 (取り出すと空になる)。
+pub fn take_last_agg() -> Option<(Ty, Vec<u8>)> {
+    LAST_AGG.with(|l| l.borrow_mut().take())
+}
+
 pub fn run_const(m: &Module, key: &str, limit: u64, alloc: u64) -> Result<Outcome, String> {
+    LAST_AGG.with(|l| *l.borrow_mut() = None);
     run_bounded(m, key, &[], Some(limit), Some(alloc), true, false)
 }
 
@@ -2298,6 +2309,11 @@ fn run_bounded_inner(m: &Module, key: &str, args: &[i128], limit: Option<u64>, a
                         let n = bm.leaks();
                         if n > 0 && !co.multi() {
                             return Err(format!("解放されていない領域が {} 個ある", n));
+                        }
+                        // const の評価 (`run_const`): 集成体の評価結果のバイト列を残す (const_eval が畳む値を読む)。
+                        if agg_ret && matches!(func.ret, Ty::Agg(_)) {
+                            let bytes = encode_val(&m.aggs, &heap, func.ret, val)?;
+                            LAST_AGG.with(|l| *l.borrow_mut() = Some((func.ret, bytes)));
                         }
                         return Ok(Outcome::Value(val));
                     }

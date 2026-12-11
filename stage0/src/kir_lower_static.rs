@@ -12,6 +12,7 @@
 use super::thread_lower::{rt_call, LOCK, UNLOCK, WAIT};
 use super::{coll, Lw, LR};
 use crate::check::{nf, nname, st};
+use crate::const_eval::CVal;
 use crate::kir::{self, Cc, Op, Pointee, Term, Ty, VId};
 use crate::parser::V;
 use crate::program::Target as Tgt;
@@ -265,6 +266,58 @@ pub(super) fn begin(lw: &mut Lw) -> LR<(VId, usize)> {
     lw.emit(Ty::Unit, Op::MemStore { ty: Ty::U8, p: g, off: 0, v: one });
     rt_call(lw, UNLOCK, vec![], Ty::Unit);
     Ok((g, done))
+}
+
+/// 検査のとき評価済みの static (const_eval.rs) の値を定数で組む: スカラーは `Const`、構造体・タプルは `Make`、配列は要素を枠へ書いた `{ptr, len}`。
+/// 葉がスカラーだけの木 (`const_vals`・`const_aggs`) にならない値 (ポインタ・`&str`・Option・列挙型など) は `None` で、本体の式を下ろす
+/// (panic しうる呼び先・添字が残れば検算器が落とし、使う側ごと E9040 になる。w/s5d の notes)。
+pub(super) fn folded(lw: &mut Lw) -> Option<VId> {
+    let di = def_index(lw);
+    if let Some(&x) = lw.p.const_vals.get(&di) {
+        let ty = decl_ty(lw, di)?;
+        return (ty.is_int() || ty.is_float() || ty == Ty::Bool).then(|| lw.emit(ty, Op::Const(x)));
+    }
+    let c = lw.p.const_aggs.get(&di)?.clone();
+    if is_array(lw, di) {
+        let (el, n) = array_shape(lw, di)?;
+        let CVal::Agg(items) = &c else { return None };
+        let esz = coll::elem_size(lw, el)?;
+        if items.len() != n as usize {
+            return None;
+        }
+        let vs = items.iter().map(|x| fold_val(lw, el, x)).collect::<Option<Vec<_>>>()?;
+        let base = lw.emit(Ty::Ptr(0), Op::FrameBytes { size: (n * esz).max(1) });
+        for (i, v) in vs.iter().enumerate() {
+            let p = if i == 0 {
+                base
+            } else {
+                let off = lw.emit(Ty::Usize, Op::Const((esz * i as u32) as i128));
+                lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off })
+            };
+            coll::store_elem(lw, p, el, *v);
+        }
+        let len = lw.emit(Ty::Usize, Op::Const(n as i128));
+        let fat = lw.fat_of_elem(el);
+        return Some(lw.emit(fat, Op::Make { variant: None, fields: vec![base, len] }));
+    }
+    let ty = decl_ty(lw, di)?;
+    fold_val(lw, ty, &c)
+}
+
+/// 評価結果の木 `c` を型 `t` の値にする (構造体・タプルの欄の型は下ろしの型表から引く)。
+fn fold_val(lw: &mut Lw, t: Ty, c: &CVal) -> Option<VId> {
+    match (c, t) {
+        (CVal::Scalar(x), t) if t.is_int() || t.is_float() || t == Ty::Bool => Some(lw.emit(t, Op::Const(*x))),
+        (CVal::Agg(items), Ty::Agg(ai)) => {
+            let (kir::AggKind::Struct(fs) | kir::AggKind::Tuple(fs)) = lw.agg_def(ai).kind else { return None };
+            if fs.len() != items.len() {
+                return None;
+            }
+            let fields = fs.iter().zip(items).map(|(f, x)| fold_val(lw, f.ty, x)).collect::<Option<Vec<_>>>()?;
+            Some(lw.emit(t, Op::Make { variant: None, fields }))
+        }
+        _ => None,
+    }
 }
 
 /// 本体の後半: 初期化式の値 `v` を場所に書いて旗を 2 にし、`done` で値の番地を返す。`v` が `None` (初期化式が戻らない) でも `done` は閉じる。
