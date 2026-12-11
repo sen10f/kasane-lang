@@ -18,18 +18,19 @@ pub enum Standing {
     Demoted,
 }
 
-/// 関数の文面の、下ろす範囲で変わる添字を正す: 集合型の `agg#N` の N はモジュール全体の型表の番号なので、関数の中の現れた順の番号に振り直す。
+/// 関数の文面の、下ろす範囲で変わる添字を正す: 集合型の `agg#N` の N はモジュール全体の型表の番号、型つきの Ptr の区域 `ptr#N` の N は
+/// プログラム全体で採番した区域の番号なので、どちらも (別々に) 関数の中の現れた順の番号に振り直す。一対一の改名なので、構造の違いは hash に残る。
 pub fn stable_text(text: &str) -> String {
-    let (mut out, mut seen) = (String::with_capacity(text.len()), Vec::<&str>::new());
+    let (mut out, mut seen) = (String::with_capacity(text.len()), [Vec::<&str>::new(), Vec::new()]);
     let mut rest = text;
-    while let Some(i) = rest.find("agg#") {
+    while let Some((i, w)) = [("agg#", 0usize), ("ptr#", 1)].iter().filter_map(|(t, w)| rest.find(t).map(|i| (i, *w))).min() {
         out.push_str(&rest[..i + 4]);
         rest = &rest[i + 4..];
         let n = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
         let id = &rest[..n];
-        let k = seen.iter().position(|s| *s == id).unwrap_or_else(|| {
-            seen.push(id);
-            seen.len() - 1
+        let k = seen[w].iter().position(|s| *s == id).unwrap_or_else(|| {
+            seen[w].push(id);
+            seen[w].len() - 1
         });
         out.push_str(&k.to_string());
         rest = &rest[n..];
@@ -85,6 +86,16 @@ pub fn check(m: &Module) -> Vec<(String, String)> {
 mod tests {
     use super::*;
     use crate::kir::{parse_module, print_module};
+
+    /// `agg#N`・`ptr#N` は別々に、現れた順へ振り直す (番号の違う同じ形は同じ文面、形の違いは残る)。
+    #[test]
+    fn stable_text_renumbers_agg_and_ptr_separately() {
+        let a = "%0: ptr#15 = f agg#7 ptr#3 ptr#15 agg#2";
+        let b = "%0: ptr#20 = f agg#1 ptr#5 ptr#20 agg#9";
+        assert_eq!(stable_text(a), "%0: ptr#0 = f agg#0 ptr#1 ptr#0 agg#1");
+        assert_eq!(stable_text(a), stable_text(b));
+        assert_ne!(stable_text(a), stable_text("%0: ptr#15 = f agg#7 ptr#15 ptr#3 agg#2"));
+    }
 
     fn module(keys: &[(&str, &str)]) -> Module {
         let text = format!(
