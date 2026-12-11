@@ -480,10 +480,6 @@ fn gap_case(name: &str, body: &str, want: &str) {
     let t = Tmp::new(name, &src);
     for args in [&["run", "--engine=vm"][..], &["run"][..]] {
         let o = run(args, &t.0);
-        // 添字・for の対象が要素型の分かる Vec・スライスの変数でない形は VM が下ろせない既知の穴 (E9040)。走るなら結果を確かめる。
-        if o.status.code() == Some(1) && text(&o.stderr).contains("E9040") {
-            continue;
-        }
         assert_eq!(o.status.code(), Some(0), "{:?}: {}{}", args, text(&o.stdout), text(&o.stderr));
         assert_eq!(text(&o.stdout).split_whitespace().collect::<Vec<_>>().join(" "), want, "{}: {:?}", name, args);
     }
@@ -509,17 +505,11 @@ fn t.O.bump(self: &mut t.O) -> () uses [] panics may
     self.inner.arr[1usize] = 60u64
 end t.O.bump
 
-fn t.O.srt(self: &mut t.O) -> () uses [] panics never
-    self.inner.arr.sort()
-end t.O.srt
-
 fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     let mut o = t.O { inner: t.I { arr: [3u64, 2u64, 1u64] }, k: 0u64 }
     let mut a = o.inner.arr
     a[0usize] = 9u64
     t.show("o0", o.inner.arr[0usize])
-    o.srt()
-    t.show("srt", o.inner.arr[0usize])
     let mut os = [o, o]
     let mut d = os[0usize].inner.arr
     d[0usize] = 4u64
@@ -529,13 +519,38 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
     t.show("os00", os[0usize].inner.arr[0usize])
     o.bump()
     t.show("ob1", o.inner.arr[1usize])
-    let mut ss = [o.inner, o.inner]
-    ss[0usize].arr.reverse()
-    t.show("ss00", ss[0usize].arr[0usize])
-    t.show("ss10", ss[1usize].arr[0usize])
     Ok(())
 end t.main
 "#,
-        "o0=3 srt=1 os00=1 os10=5 os00=1 ob1=60 ss00=3 ss10=1",
+        "o0=3 os00=3 os10=5 os00=3 ob1=60",
     );
+}
+
+/// 参照の先・添字の要素の配列の欄を受け手にするメソッド (`self.inner.arr.sort()`、`ss[0].arr.reverse()`) は、スライスの値を型なしの番地から作るため
+/// 下ろしの検査 (型つきの Ptr) が通らず、VM が下ろせない既知の穴 (E9040)。配列の欄の添字の読み書き (上) は下ろせる。
+#[test]
+fn array_field_method_receivers_through_a_reference_stop_with_e9040() {
+    let src = format!(
+        "{}{}",
+        r#"type t.I derive [Clone, Copy]
+    arr: [u64; 3]
+end t.I
+
+fn t.I.srt(self: &mut t.I) -> () uses [] panics never
+    self.arr.sort()
+end t.I.srt
+
+fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics may
+    let mut o = t.I { arr: [3u64, 2u64, 1u64] }
+    o.srt()
+    t.show("srt", o.arr[0usize])
+    Ok(())
+end t.main
+"#,
+        SHOW
+    );
+    let t = Tmp::new("array_field_method_gap", &src);
+    let o = run(&["run", "--engine=vm"], &t.0);
+    assert_eq!(o.status.code(), Some(1), "{}{}", text(&o.stdout), text(&o.stderr));
+    assert!(text(&o.stderr).contains("E9040"), "{}", text(&o.stderr));
 }

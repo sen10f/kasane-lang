@@ -300,8 +300,8 @@ fn t.main() -> () uses [] panics may
 end t.main
 "#;
     let t = Tmp::new("derived_order_decl", src);
-    // derive [PartialOrd] だけの構造体の比較は VM が下ろせない既知の穴 (E9040)。走るなら結果を確かめる。
-    if let Some(o) = run_vm_or_gap(&["run"], &t.0) {
+    {
+        let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     }
 }
@@ -348,7 +348,8 @@ fn t.main() -> () uses [] panics may
 end t.main
 "#;
     let t = Tmp::new("derived_cmp_entry", src);
-    if let Some(o) = run_vm_or_gap(&["run"], &t.0) {
+    {
+        let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
         assert!(!text(&o.stderr).contains("stack overflow"), "{}", text(&o.stderr));
     }

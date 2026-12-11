@@ -1978,6 +1978,11 @@ impl<'a> Lw<'a> {
                     let Some(st) = self.expr(&args[0])? else { return Ok(None) };
                     return Ok(Some(self.int_hash(recv, st, line)?));
                 }
+                if matches!(meth.as_str(), "min" | "max") && args.len() == 1 && matches!(rt, Ty::Agg(_) | Ty::Ref(_, Pointee::Agg(_))) && !self.aggs.borrow().is_vec(rt) && self.str_kind_of_path(s, &segs).is_none() {
+                    if let Ok(sa) = self.src_ty(&f[0]) {
+                        return Ok(self.agg_minmax_call(sa, recv, &args[0], meth == "max", line)?);
+                    }
+                }
                 if meth == "eq" && args.len() == 1 && matches!(rt, Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_) | Ty::Ref(_, Pointee::Agg(_))) && !self.aggs.borrow().is_vec(rt) && self.str_kind_of_path(s, &segs).is_none() {
                     if let Ok(sa) = self.src_ty(&f[0]) {
                         return self.agg_eq_call(sa, recv, &args[0], line);

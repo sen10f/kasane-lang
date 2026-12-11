@@ -3486,7 +3486,8 @@ fn try_in_a_closure_wraps_into_the_closure_return_type() {
     let t = Tmp::new("try_closure", src);
     let c = run(&["check", "--json"], &t.0);
     assert_eq!(c.status.code(), Some(0), "{}{}", text(&c.stdout), text(&c.stderr));
-    if let Some(o) = run_vm_or_gap(&["run"], &t.0) {
+    {
+        let o = run(&["run"], &t.0);
         assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     }
 }
@@ -4650,7 +4651,8 @@ end t.pick
     let t = Tmp::new("derived_ord_min_max", &src);
     let o = run(&["check", "--json"], &t.0);
     assert!(!codes(&text(&o.stdout)).iter().any(|c| c == "E1108"), "{}", text(&o.stdout));
-    if let Some(r) = run_vm_or_gap(&["run"], &t.0) {
+    {
+        let r = run(&["run"], &t.0);
         assert_eq!(r.status.code(), Some(0), "{}{}", text(&r.stdout), text(&r.stderr));
     }
 

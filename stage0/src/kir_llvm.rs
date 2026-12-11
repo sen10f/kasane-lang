@@ -33,8 +33,8 @@ pub const NATIVE_STACK_BYTES: u64 = 1 << 30;
 const THREAD_STACK_BYTES: u64 = 64 << 20;
 /// スタックの残りの検査の余白: スタックの底からこの量だけ手前で止める (C のランタイムや libc の呼び出しが使う分)。
 const STACK_MARGIN: u64 = 1 << 20;
-/// `spawn_deep` の深さの置き場 (スレッドの項目の `+248`。`depth + 1`、0 は既定。`kir_lower_thread.rs` の `DEPTH_OFF`)。
-const THREAD_DEPTH_OFF: u32 = 248;
+/// `spawn_deep` の深さの置き場 (スレッドの項目の `+24`。`depth + 1`、0 は既定。`kir_lower_thread.rs` の `DEPTH_OFF`)。
+const THREAD_DEPTH_OFF: u32 = 24;
 
 /// 主スレッドのスタックの大きさ: 既定の深さまでは `NATIVE_STACK_BYTES`、それを超える `depth M` は `M × 8 KiB + 64 MiB`。
 fn main_stack_bytes(depth: u64) -> u64 {

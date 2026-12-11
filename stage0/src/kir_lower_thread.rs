@@ -31,10 +31,10 @@ const FREED: i128 = 3;
 /// 項目の取り込み値の領域・結果の領域の大きさ (バイト)。
 const CAPB: u32 = 64;
 const RESB: u32 = 64;
-/// 項目の先頭 (`state`、`tag`、予備) の大きさ。取り込み値の領域は `HDR`、結果の領域は `HDR + CAPB` から。
-const HDR: u32 = 24;
+/// 項目の先頭 (`state`、`tag`、予備 (ネイティブは pthread_t)、深さ) の大きさ。取り込み値の領域は `HDR`、結果の領域は `HDR + CAPB` から。
+const HDR: u32 = 32;
 /// 項目の `spawn_deep` の深さの置き場 (`depth + 1`、0 は既定)。`kir_llvm.rs` の `THREAD_DEPTH_OFF` と同じ。
-const DEPTH_OFF: u32 = 248;
+const DEPTH_OFF: u32 = 24;
 /// 項目の大きさ。
 const ESZ: u32 = HDR + CAPB + RESB;
 /// 表の大きさ (`count` の 8 バイトを含む)。
@@ -450,6 +450,7 @@ pub(super) fn finish(ok: &mut Vec<(Func, BTreeSet<String>)>) {
         let z = b.c(Ty::Usize, 0);
         b.store(Ty::Usize, ent, 0, z);
         b.store(Ty::Usize, ent, 16, z);
+        b.store(Ty::Usize, ent, DEPTH_OFF as i128, z);
         b.term(Term::Ret(idx));
         ok.push((ax(b.build(TNEW, &[], Ty::Usize)), none()));
     }

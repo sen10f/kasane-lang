@@ -3300,6 +3300,42 @@ fn elem_addr(lw: &mut Lw, seq: Seq, i: VId, elem: Ty) -> LR<VId> {
     Ok(lw.emit(Ty::Ptr(0), Op::PtrAdd { p: base, off }))
 }
 
+/// `c[i].a.b` (配列の欄まで `Field` が続き、根が添字): 要素 (所有物を持たない構造体) の番地から欄を辿った配列の置き場。
+fn index_field_array_place(lw: &mut Lw, e: &V, line: usize) -> LR<Option<(Seq, Ty)>> {
+    let mut names = vec![];
+    let mut cur = e;
+    while nname(cur) == "Field" {
+        names.push(st(&nf(cur)[1]));
+        cur = &nf(cur)[0];
+    }
+    if nname(cur) != "Index" {
+        return Ok(None);
+    }
+    names.reverse();
+    let rf = nf(cur);
+    let (seq, elem) = vec_place(lw, &rf[0], line)?;
+    let Ty::Agg(ai) = elem else { return Ok(None) };
+    if owns_heap(lw, elem) || !matches!(lw.agg_def(ai).kind, crate::kir::AggKind::Struct(_)) {
+        return Ok(None);
+    }
+    let Some(i) = lw.expr(&rf[1])? else { return Ok(None) };
+    if lw.vty(i) != Ty::Usize {
+        return lw.err(line, "添字の型が usize ではない");
+    }
+    let addr = elem_addr(lw, seq, i, elem)?;
+    let mut c = lw.emit(Ty::Ref(true, Pointee::Agg(ai)), Op::Bitcast { src: Ty::Ptr(0), a: addr });
+    for name in &names {
+        if !matches!(lw.vty(c), Ty::Ref(_, Pointee::Agg(_))) {
+            return Ok(None);
+        }
+        c = lw.field_addr(c, name, line)?;
+    }
+    let Ty::Ref(_, Pointee::Agg(k)) = lw.vty(c) else { return Ok(None) };
+    let crate::kir::AggKind::Array(et, n) = lw.agg_def(k).kind else { return Ok(None) };
+    let p = lw.emit(Ty::Ptr(0), Op::Bitcast { src: lw.vty(c), a: c });
+    Ok(Some((Seq::Ptr(p, n), et)))
+}
+
 /// 添字・反復の対象になる Vec・スライスの変数または `b"..."` リテラル: (置き場, 要素の型)。要素型が分からなければ拒否する。
 fn vec_place(lw: &mut Lw, e: &V, line: usize) -> LR<(Seq, Ty)> {
     if let Some(s) = local_slot(lw, e) {
@@ -3356,6 +3392,12 @@ fn vec_place(lw: &mut Lw, e: &V, line: usize) -> LR<(Seq, Ty)> {
                     }
                 }
             }
+        }
+    }
+    // 添字の要素の配列の欄 (`os[i].inner.arr[j]`): 要素の番地から欄を辿り、配列の先頭を指す `Seq::Ptr` にする (番地へ直接なので、書き込みも元へ届く)。
+    if nname(e) == "Field" {
+        if let Some(r) = index_field_array_place(lw, e, line)? {
+            return Ok(r);
         }
     }
     // `b"..."` リテラルは式そのままなので fat 値を作る。

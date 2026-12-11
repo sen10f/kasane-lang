@@ -330,6 +330,31 @@ impl<'a> Lw<'a> {
         Ok(self.emit(Ty::Usize, Op::Call { callee: k, args: vec![a, b] }))
     }
 
+    /// `a.min(b)` / `a.max(b)` (派生の `Ord` を持つ構造体・列挙型): `cmp` で選ぶ。等しいとき `min` は `self`、`max` は `other` (仕様 4.3)。
+    pub(super) fn agg_minmax_call(&mut self, sa: Src, recv: VId, arg: &V, max: bool, line: usize) -> LR<Option<VId>> {
+        let Some(other) = self.expr_peek(arg)? else { return Ok(None) };
+        let load = |lw: &mut Self, v: VId| match lw.vty(v) {
+            Ty::Ref(_, p @ Pointee::Agg(_)) => lw.emit(p.ty(), Op::Load(v)),
+            _ => v,
+        };
+        let (a, b) = (load(self, recv), load(self, other));
+        let ta = self.vty(a);
+        let c = self.agg_cmp_usize(&sa, a, b, line, false)?;
+        let two = self.emit(Ty::Usize, Op::Const(2));
+        let gt = self.emit(Ty::Bool, Op::Cmp { cc: Cc::Eq, ty: Ty::Usize, a: c, b: two });
+        let (yes, _) = self.new_block(&[]);
+        let (no, _) = self.new_block(&[]);
+        let (jb, jp) = self.new_block(&[ta]);
+        self.branch(gt, (yes, vec![]), (no, vec![]));
+        // self が大きい: max は self、min は other。それ以外 (等しいを含む): max は other、min は self。
+        self.cur = Some(yes);
+        self.goto(jb, vec![if max { a } else { b }]);
+        self.cur = Some(no);
+        self.goto(jb, vec![if max { b } else { a }]);
+        self.cur = Some(jb);
+        Ok(Some(jp[0]))
+    }
+
     /// `a.eq(&b)` (`Option` / `Result` / 構造体・列挙型): `Gen::need_eq` の関数を呼ぶ。
     pub(super) fn agg_eq_call(&mut self, sa: Src, recv: VId, arg: &V, line: usize) -> LR<Option<VId>> {
         let operand = if nname(arg) == "Unary" && crate::check::st(&nf(arg)[0]) == "&" { &nf(arg)[1] } else { arg };
