@@ -1666,12 +1666,13 @@ pub struct Stats {
 
 /// 利用者の関数 (`origin = user`、extern でない) の借用を、署名の注記だけから確かめる。返すのは (関数の鍵, 理由)。理由は `BORROW_MARK` で始まる。
 /// 借用の検算から外れる関数: 本体のない extern (`link=`。本体を持つ link= は `verify_module` が拒む)、公理の表・生成の補助の表の鍵の rt の関数、標準ライブラリの関数 (鍵の頭と帰属は別の規則が照らす)。
-/// 表に無い鍵に `origin=rt` を付けても外れない (利用者の関数として扱う)。
+/// 表に無い鍵に `origin=rt` を付けても外れない (利用者の関数として扱う)。ただし `ksn.` の頭の rt は外す: 下ろしの後の段 (build・wasm) が足す補助 (`ksn.notes` など) で、注記を持たない。
+/// 残る前提: `origin=rt` で鍵を `ksn.` から始めた偽りは検算を外れる (鍵の頭 `ksn` を利用者のパッケージが持つかは K15 の帰属が照らす)。
 pub fn exempt(m: &Module, f: &Func) -> bool {
     use crate::kir::Origin;
     f.link.is_some() || match f.origin {
         Origin::User => false,
-        Origin::Rt => crate::kir_axioms::lookup(&f.key).is_some() || m.gen.contains(&f.key),
+        Origin::Rt => crate::kir_axioms::lookup(&f.key).is_some() || m.gen.contains(&f.key) || f.key.starts_with("ksn."),
         _ => true,
     }
 }
@@ -1736,16 +1737,18 @@ pub fn check_stats(m: &Module) -> (Vec<(String, String)>, Stats) {
                 h.ret_has_ref = false;
             }
         }
+        // 総称のインスタンスでは、関数値の型引数が KIR の引数を 0・2 個にして位置がずれうる: 型の照合は単相でない鍵にだけ掛ける。
+        let shape_ok = !o.weak && !f.key.contains('<');
         for (j, p) in o.params.iter().enumerate() {
             let kir_ref = matches!(f.params()[j].1, Ty::Ref(..));
             if p.frozen && (!p.ref_param || p.mut_ref) {
                 fail(&mut out, f, format!("frozen の印が共有参照でない引数 {} に付いている", j));
             }
             // 注記の参照の種類は KIR の引数の型と合うこと (注記が緩くて検算が弱くなるのを止める)。
-            if !o.weak && kir_ref && !matches!(f.params()[j].1, Ty::Ref(true, _)) && p.mut_ref {
+            if shape_ok && kir_ref && !matches!(f.params()[j].1, Ty::Ref(true, _)) && p.mut_ref {
                 fail(&mut out, f, format!("引数 {} は KIR で共有参照なのに注記は可変", j));
             }
-            if !o.weak && matches!(f.params()[j].1, Ty::Ref(true, _)) && !p.mut_ref {
+            if shape_ok && matches!(f.params()[j].1, Ty::Ref(true, _)) && !p.mut_ref {
                 fail(&mut out, f, format!("引数 {} は KIR で可変参照なのに注記は可変でない", j));
             }
         }

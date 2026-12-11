@@ -115,4 +115,6 @@ own <FQN> p<i> <flows><mut><ref><carries><frozen> <outer> <inner,..|-> <tps|-> <
 3. `print_own` は FQN・領域・型引数・説明文を逃がし (空・`,`・`;`・空白・`%` を含む)、読み戻しと一致する。単体の試験 `arbitrary_fqn_and_items_round_trip`。欄 (`fld`・`sfo`・省略領域の添字) の形は shape が見る。
 4. 型引数を持つ引数の関数の領域照合の見送りは外せなかった (`HashMap<K, V>::insert` の正しい形を拒む。前段の近似の精度)。見送った関数は `Stats::generic_sig_skipped` に数え、証明書の G1 の欄に「未検算」と出す。
 
+ただし `ksn.` 頭の rt は外す (build・wasm が下ろしの後に足す補助が注記を持たないため。偽りの残る前提)。型の照合は単相でない鍵にだけ掛ける。
+
 試験: ksn-verify 135 本 (追加 8 本)。測定: 36 パッケージ・linear_ok とも拒否 0。検算 4348 本のうち弱い注記 547・戻り値の照合なし 3・領域の照合を見送り 3。注記なし・引数の数の不一致は 0。unsound/ の自力の停止は 85 件のまま。
