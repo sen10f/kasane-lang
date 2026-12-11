@@ -550,26 +550,38 @@ fn table(kv: Vec<(&str, toml::Value)>) -> toml::Value {
     toml::Value::Table(kv.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
 }
 
-/// `unsafe "名前" "理由" { .. }` の本体 (最初の `{` から対応する `}` まで) の行。
-/// shortcut: 波括弧を数えるだけで文字列と文字の中の `{`・`}` を区別しない。本体の hash の食い違いは面の hash (E9063) でも止まる。
-fn block_body(lines: &[String], at: usize) -> String {
-    let (mut depth, mut started, mut out) = (0i64, false, String::new());
-    for l in &lines[at..] {
-        let l = l.trim_end_matches('\r');
-        let from = if started { 0 } else { l.find("unsafe \"").unwrap_or(0) };
-        for ch in l[from..].chars() {
-            if ch == '{' {
-                depth += 1;
-                started = true;
-            } else if ch == '}' {
-                depth -= 1;
+/// `unsafe "名前" "理由" { .. }` の本体 (最初の `{` から対応する `}` まで) の行。波括弧は字句解析器の字句 (`op`) で数えるので、
+/// 文字列・文字の中の `{`・`}` は数えない (sec1)。`end` は関数の終わりの行 (1 始まり、含む) で、字句に直せなければ
+/// 従来の文字の数え上げに落ちる (本体の hash の食い違いは面の hash (E9063) でも止まる)。
+fn block_body(lines: &[String], at: usize, end: usize) -> String {
+    let trimmed: Vec<&str> = lines[at..end.clamp(at + 1, lines.len())].iter().map(|l| l.trim_end_matches('\r')).collect();
+    let from = trimmed[0].find("unsafe \"").unwrap_or(0);
+    let mut src = trimmed[0][from..].to_string();
+    for l in &trimmed[1..] {
+        src.push('\n');
+        src.push_str(l);
+    }
+    let last = crate::lexer::lex(&src).ok().and_then(|toks| {
+        let mut depth = 0i64;
+        for t in toks.iter().filter(|t| t.kind == "op") {
+            match t.text.as_str() {
+                "{" => depth += 1,
+                "}" => {
+                    depth -= 1;
+                    if depth <= 0 {
+                        return Some(t.line);
+                    }
+                }
+                _ => {}
             }
         }
-        out.push_str(&l[from..]);
+        None
+    });
+    let last = last.unwrap_or(trimmed.len());
+    let mut out = String::new();
+    for (i, l) in trimmed.iter().take(last).enumerate() {
+        out.push_str(if i == 0 { &l[from..] } else { l });
         out.push('\n');
-        if started && depth <= 0 {
-            break;
-        }
     }
     out
 }
@@ -610,7 +622,7 @@ pub fn records_of(dp: &Package, why: &[&str], fns: &[String], row: Option<&[Stri
                 if q.len() < 4 {
                     continue;
                 }
-                let body: String = Sha256::digest(block_body(&s.lines, i).as_bytes()).iter().map(|b| format!("{:02x}", b)).collect();
+                let body: String = Sha256::digest(block_body(&s.lines, i, d.end_line).as_bytes()).iter().map(|b| format!("{:02x}", b)).collect();
                 blocks.push(table(vec![("fqn", toml::Value::String(d.name.clone())), ("tag", toml::Value::String(q[1].into())), ("reason", toml::Value::String(q[3].into())), ("body", toml::Value::String(format!("sha256:{}", body)))]));
             }
         }

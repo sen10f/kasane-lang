@@ -1334,9 +1334,16 @@ pub fn lock_upgrade_error(v: &toml::Value) -> Option<(String, String)> {
             })
             .collect();
         if !diff.is_empty() || !missing.is_empty() {
+            // stdlib の hash の食い違いは ksn の更新のほかに、展開した標準ライブラリ・KSN_STDLIB の改竄や置き場の破損でも起きる (sec1)。
+            let stdlib_hint = if diff.iter().any(|d| d.starts_with("stdlib ")) {
+                ". A stdlib hash that differs without a ksn upgrade can also mean the standard library in use was tampered with or its location is damaged (the extracted `stdlib-*` under the ksn cache, or the directory `KSN_STDLIB` points to): do not run `--upgrade` blindly; remove that directory so it is extracted again from this ksn, and run it only when the premises still differ"
+            } else {
+                ""
+            };
             return Some(("E9048".to_string(), format!(
-                "kasane.lock was written for other premises ({}); run `ksn lock --upgrade`: when the dependencies are unchanged it rewrites the premises and the records without a token, otherwise a person reviews `ksn lock --diff` and accepts each changed dependency with the token it prints. The root kasane.toml needs its [trusted] and [allow] rows first, which `ksn fix` does not write",
-                diff.into_iter().chain(missing).collect::<Vec<_>>().join("; ")
+                "kasane.lock was written for other premises ({}); run `ksn lock --upgrade`: when the dependencies are unchanged it rewrites the premises and the records without a token, otherwise a person reviews `ksn lock --diff` and accepts each changed dependency with the token it prints. The root kasane.toml needs its [trusted] and [allow] rows first, which `ksn fix` does not write{}",
+                diff.into_iter().chain(missing).collect::<Vec<_>>().join("; "),
+                stdlib_hint
             )));
         }
     }
@@ -1539,9 +1546,10 @@ pub fn lock_notes(pkg: &Package, deps: &[Package]) -> Vec<String> {
 
 /// `file` が標準ライブラリのファイルか。ディスクの `spec/stdlib` だけでなく、実行体に埋め込んだ標準ライブラリを
 /// 展開した場所 (`stdlib-<識別子>/`) も含める (2026-11-20: 道に `/stdlib/` を含むかで見ていたため、展開した場所の
-/// 標準ライブラリを利用者のコードと取り違えていた)。
+/// 標準ライブラリを利用者のコードと取り違えていた)。道の名前の部分一致 (`/stdlib/`) では判定しない
+/// (sec1: 道に `stdlib` を含む利用者・依存のファイルが Origin::Stdlib になり、全権の印・lock の KIR hash・const の unsafe 拒否を外れた)。
 pub fn is_stdlib_file(file: &str) -> bool {
-    in_stdlib_dir(file) || file.contains("/stdlib/")
+    in_stdlib_dir(file)
 }
 
 /// `file` が標準ライブラリの置き場 (stdlib_dir) の下か。道の名前 (`/stdlib/`) では判定しない (利用者のパッケージが
@@ -1604,42 +1612,80 @@ pub fn stdlib_matches_embedded(dir: &Path) -> bool {
         })
 }
 
-/// 実行体に埋め込んだ標準ライブラリの宣言 (`assets::STDLIB`) を、キャッシュの場所 (`KSN_CACHE_DIR` > `~/.cache/ksn` > 一時) の
-/// `stdlib-<実行体の識別子>/` に展開してその場所を返す (1 度だけ。展開済みなら再利用する)。ディスクに `spec/stdlib` があるときは使われない。
+/// 埋め込みの標準ライブラリ (`assets::STDLIB`) を `dst` に書き、`.done` を置く。
+fn extract_embedded(dst: &Path) -> Option<()> {
+    let mut b = crate::assets::STDLIB;
+    while b.len() >= 4 {
+        let n = u32::from_le_bytes(b[..4].try_into().ok()?) as usize;
+        let rel = std::str::from_utf8(b.get(4..4 + n)?).ok()?;
+        let m = u64::from_le_bytes(b.get(4 + n..12 + n)?.try_into().ok()?) as usize;
+        let data = b.get(12 + n..12 + n + m)?;
+        let p = dst.join(rel);
+        fs::create_dir_all(p.parent()?).ok()?;
+        fs::write(&p, data).ok()?;
+        b = &b[12 + n + m..];
+    }
+    fs::write(dst.join(".done"), "").ok()
+}
+
+/// 自分だけが入れる (所有者が自分・権限 0700) 新しいディレクトリを作る。名前は毎回違い、`create_dir` は既存の名前 (他人が先に
+/// 置いた道・シンボリックリンク) では失敗するので、共有の `/tmp` でも他の利用者が先に置いた場所を使わない。
+fn private_dir(parent: &Path, stem: &str) -> Option<PathBuf> {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    for i in 0..8u32 {
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+        let p = parent.join(format!("{}.{}.{}.{}", stem, std::process::id(), nanos, i));
+        #[cfg(unix)]
+        let made = {
+            use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+            std::fs::DirBuilder::new().mode(0o700).create(&p).is_ok()
+                && fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir() && m.uid() == unsafe { libc::geteuid() } && m.mode() & 0o077 == 0)
+        };
+        #[cfg(not(unix))]
+        let made = fs::create_dir(&p).is_ok();
+        if made {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// 実行体に埋め込んだ標準ライブラリの宣言 (`assets::STDLIB`) を、キャッシュの場所 (`KSN_CACHE_DIR` > `~/.cache/ksn` >
+/// `XDG_RUNTIME_DIR/ksn`) の `stdlib-<実行体の識別子>/` に展開してその場所を返す (1 度だけ。ディスクに `spec/stdlib` があるときは使われない)。
+/// 展開済み (`.done`) でも、使う前に毎回埋め込みとバイト列まで照合し (sec1)、食い違えば警告して作り直す。どの場所も使えない
+/// (HOME が無いなど) ときは、共有の一時ディレクトリの決まった名前ではなく、自分だけが入れる新しい一時ディレクトリ (0700) に展開する。
 fn embedded_stdlib_dir() -> Option<PathBuf> {
     static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     DIR.get_or_init(|| {
         let base = std::env::var_os("KSN_CACHE_DIR")
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache").join("ksn")))
-            .unwrap_or_else(std::env::temp_dir);
-        let dir = base.join(format!("stdlib-{}", env!("KSN_BUILD_ID")));
-        if dir.join(".done").exists() {
-            return Some(dir);
-        }
-        let tmp = base.join(format!("stdlib-{}.{}.tmp", env!("KSN_BUILD_ID"), std::process::id()));
-        let _ = fs::remove_dir_all(&tmp);
-        let mut b = crate::assets::STDLIB;
-        while b.len() >= 4 {
-            let n = u32::from_le_bytes(b[..4].try_into().ok()?) as usize;
-            let rel = std::str::from_utf8(b.get(4..4 + n)?).ok()?;
-            let m = u64::from_le_bytes(b.get(4 + n..12 + n)?.try_into().ok()?) as usize;
-            let data = b.get(12 + n..12 + n + m)?;
-            let p = tmp.join(rel);
-            fs::create_dir_all(p.parent()?).ok()?;
-            fs::write(&p, data).ok()?;
-            b = &b[12 + n + m..];
-        }
-        fs::write(tmp.join(".done"), "").ok()?;
-        if fs::rename(&tmp, &dir).is_err() {
-            // 別のプロセスが先に展開した。
-            let _ = fs::remove_dir_all(&tmp);
-            if !dir.join(".done").exists() {
-                return None;
+            .or_else(|| std::env::var_os("HOME").filter(|s| !s.is_empty()).map(|h| PathBuf::from(h).join(".cache").join("ksn")))
+            .or_else(|| std::env::var_os("XDG_RUNTIME_DIR").filter(|s| !s.is_empty()).map(|d| PathBuf::from(d).join("ksn")));
+        if let Some(base) = base {
+            let dir = base.join(format!("stdlib-{}", env!("KSN_BUILD_ID")));
+            if dir.join(".done").exists() {
+                if stdlib_matches_embedded(&dir) {
+                    return Some(dir);
+                }
+                eprintln!("ksn: warning: the extracted standard library `{}` differs from the one built into this ksn (tampered or damaged); extracting it again", dir.display());
+                let _ = fs::remove_dir_all(&dir);
             }
+            let tmp = base.join(format!("stdlib-{}.{}.tmp", env!("KSN_BUILD_ID"), std::process::id()));
+            let _ = fs::remove_dir_all(&tmp);
+            if extract_embedded(&tmp).is_some() {
+                if fs::rename(&tmp, &dir).is_err() {
+                    // 別のプロセスが先に展開した (中身は下で照合する)。
+                    let _ = fs::remove_dir_all(&tmp);
+                }
+                if dir.join(".done").exists() && stdlib_matches_embedded(&dir) {
+                    return Some(dir);
+                }
+            }
+            let _ = fs::remove_dir_all(&tmp);
         }
-        Some(dir)
+        let dir = private_dir(&std::env::temp_dir(), "ksn-stdlib")?;
+        extract_embedded(&dir).map(|_| dir)
     })
     .clone()
 }
