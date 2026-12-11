@@ -177,8 +177,8 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
     let attributed = c.trusted.iter().all(|t| m.trust.iter().any(|r| r.0 == t.0));
     let count = |s: Standing| standing.values().filter(|x| **x == s).count();
     let (n_listed, n_inst, n_demoted) = (count(Standing::Trusted), count(Standing::Instance), count(Standing::Demoted));
-    // 段 5 の列の強さで書けるのは、帰属が照合済みで、名前による免除 (STATIC_FN) を使う関数が無いモジュールだけ (G2・G6)。
-    let stage5 = attributed && !m.funcs.iter().any(|f| f.key.starts_with(crate::kir::STATIC_FN));
+    // 段 5 の列の強さで書けるのは、帰属が照合済みのモジュールだけ (G2・G6。名前による免除は無い)。
+    let stage5 = attributed;
     let full: BTreeSet<&str> =c.trusted.iter().map(|t| t.0.as_str()).chain(c.unsafe_modules.iter().map(|u| u.0.as_str())).collect();
 
     // 保証ごとの、検算器の事実 (文字列の行)。台帳に無い事実は書かない。
@@ -301,9 +301,6 @@ pub fn make(m: &Module, text: &str, c: &Ctx) -> Result<String, Vec<String>> {
     asm("generated_helper", format!("{} 本", m.gen.len()), "下ろしが作る生成の補助の効果の注釈 (前段)".into());
     asm("std_instance_origin", format!("{} 本", inst), "総称の std のインスタンスの origin は照らせない".into());
     asm("const_unchecked", format!("{} 本", c.const_unchecked), "検査のときの const の評価を KIR の参照実行と照らせなかった初期化式 (集成体・下ろせない・extern/unsafe/process に届く)".into());
-    if !stage5 || m.funcs.iter().any(|f| f.key.starts_with(crate::kir::STATIC_FN)) {
-        asm("exemption", "STATIC_FN".into(), "名前による効果・panic の免除 (static の場所の初期化。CONST_FN は撤廃済み)".into());
-    }
     if attributed {
         asm("user_generic_instance_origin", format!("{} 本", n_inst), "[trusted] の依存の総称のインスタンスの帰属は hash で照らせず前段の単相化を信じる (総称でない関数は信頼の表の hash の一覧と照合済み)".into());
     } else {

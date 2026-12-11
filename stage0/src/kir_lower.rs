@@ -1124,7 +1124,8 @@ impl<'a> Lw<'a> {
             fqn: d.name.clone(),
             key,
             uses,
-            may_panic: d.panics.as_deref() != Some("never"),
+            // static の初期化の関数は、初期化式の panic と効果をそのまま検算器に照らす (名前の免除は無い)。宣言に panics の欄が無いので never とみなす。
+            may_panic: !static_fn && d.panics.as_deref() != Some("never"),
             stack: d.stack,
             ret,
             link: None,

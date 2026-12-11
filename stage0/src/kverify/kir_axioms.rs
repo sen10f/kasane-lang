@@ -369,12 +369,11 @@ mod tests {
         assert_eq!(axioms_hash().len(), 64);
     }
 
-    /// 名前による免除は STATIC_FN だけ (信頼の変換 2.2 の 2、改修計画 CONS-1)。検算器の効果・panic の照合の本体 (`verify.rs`・`kir.rs`・
-    /// `kir_axioms.rs`) の試験より前の部分に、`starts_with` で関数の鍵の前置きを見る箇所が、許す前置きの外に無いこと。`CONST_FN` は w/s5d4 が外すまで
-    /// 許す (外れたら許す一覧からも消す)。`term.rs` の `ksn.atm.`・`ksn.thr.` は停止の解析 (G13) が待つ補助かを見る読みで、効果・panic の免除ではない。
+    /// 名前による免除は無い (信頼の変換 2.2 の 2、改修計画 CONS-1。STATIC_FN は段 5 の c で撤廃)。検算器の効果・panic の照合の本体 (`verify.rs`・`kir.rs`・
+    /// `kir_axioms.rs`) の試験より前の部分に、`starts_with` で関数の鍵の前置きを見る箇所が、許す前置きの外に無いこと。`term.rs` の `ksn.atm.`・`ksn.thr.` は停止の解析 (G13) が待つ補助かを見る読みで、効果・panic の免除ではない。
     #[test]
-    fn name_exemptions_are_static_fn_only() {
-        const ALLOWED: &[&str] = &["STATIC_FN", "CONST_FN"];
+    fn name_exemptions_are_none() {
+        const ALLOWED: &[&str] = &[];
         for (file, text) in [("verify.rs", include_str!("verify.rs")), ("kir.rs", include_str!("kir.rs")), ("kir_axioms.rs", include_str!("kir_axioms.rs"))] {
             let live = text.split("#[cfg(test)]").next().unwrap();
             for (n, l) in live.lines().enumerate() {
