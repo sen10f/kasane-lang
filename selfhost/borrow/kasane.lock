@@ -853,7 +853,7 @@ end resolve.load.Src"""
 [[package.api]]
 fqn = "resolve.load.base"
 sig = "fn resolve.load.base(name: &str) -> &str uses [] panics never pub"
-term = "may_diverge"
+term = "total"
 kir = "sha256:1d4c20c4588e5e51d28b1ead1d6d66e1ce6304141eeefef3c1c8522f006bb86a"
 [[package.api]]
 fqn = "resolve.load.collect"
@@ -863,7 +863,7 @@ kir = "sha256:31b5de2af947906f0910eabb2ed4399b6bb3cf4e9d709dc87ecc1dce63d9fff2"
 [[package.api]]
 fqn = "resolve.load.module_of"
 sig = "fn resolve.load.module_of(pfx: &str, base: &str) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never pub"
-term = "may_diverge"
+term = "total"
 kir = "sha256:486518836ed3b909d3c3c4d3bd2751154168beb0ce0ba535f88a2e3c195f86f6"
 [[package.api]]
 fqn = "resolve.load.read_bytes"
@@ -892,7 +892,7 @@ end resolve.manifest.Pkg"""
 [[package.api]]
 fqn = "resolve.manifest.dep"
 sig = "fn resolve.manifest.dep(name: &str, path: &str) -> Result<resolve.manifest.Dep, alloc.alloc.AllocError> uses [alloc] panics never pub"
-term = "may_diverge"
+term = "total"
 kir = "sha256:b864224d9e675cc84d7f02972798c9986733a86b5c52105635923b9befc5d20c"
 [[package.api]]
 fqn = "resolve.manifest.join"
@@ -902,7 +902,7 @@ kir = "sha256:5cd7b257352e1ec6855bab8e1b4d0b72ec4cbf70d0548db45f216b7b7a713e65"
 [[package.api]]
 fqn = "resolve.manifest.quoted"
 sig = "fn resolve.manifest.quoted(v: &str) -> &str uses [] panics never pub"
-term = "may_diverge"
+term = "total"
 kir = "sha256:32b97162c3af23372bf8beeb1e94d9705b5ef1c41fe2951c13e7737522864e54"
 [[package.api]]
 fqn = "resolve.manifest.read"
@@ -994,17 +994,17 @@ end resolve.scope.St"""
 [[package.api]]
 fqn = "resolve.scope.St.has_generic"
 sig = "fn resolve.scope.St.has_generic(self: &resolve.scope.St, name: &str) -> bool uses [] panics never pub"
-term = "may_diverge"
+term = "total"
 kir = "sha256:0d5fc98a68cbe5f404fd81cdb6d42e958530c6e8d88a69aa6f285ac5e81b4017"
 [[package.api]]
 fqn = "resolve.scope.St.has_local"
 sig = "fn resolve.scope.St.has_local(self: &resolve.scope.St, name: &str) -> bool uses [] panics never pub"
-term = "may_diverge"
+term = "total"
 kir = "sha256:00d48dd3a43103b119c3b1654f698759064650f906be669b82755ee2f31176a9"
 [[package.api]]
 fqn = "resolve.scope.St.import_index"
 sig = "fn resolve.scope.St.import_index(self: &resolve.scope.St, name: &str) -> usize uses [] panics never pub"
-term = "may_diverge"
+term = "total"
 kir = "sha256:bf1fb36e86d04c45e888ad28b67858561a37990bb1c990dadcc3e1f590f26e02"
 [[package.api]]
 fqn = "resolve.scope.St.mark"
@@ -1014,12 +1014,12 @@ kir = "sha256:9f640528f6bedc0e02381d386d004639b53bb287eb07bceb6c2e166769bb9f38"
 [[package.api]]
 fqn = "resolve.scope.St.push_generic"
 sig = "fn resolve.scope.St.push_generic(self: &mut resolve.scope.St, name: &str) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
-term = "may_diverge"
+term = "total"
 kir = "sha256:3f5e734e9bd620f664a5efd74f9af7c5ad238fa08c41047972114dab3a3b2d5c"
 [[package.api]]
 fqn = "resolve.scope.St.push_local"
 sig = "fn resolve.scope.St.push_local(self: &mut resolve.scope.St, name: &str) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
-term = "may_diverge"
+term = "total"
 kir = "sha256:d38b1a6a91741ba2263c1bdb52af7a1ddc7fbf902001a8d8cb68bb35d5424be8"
 [[package.api]]
 fqn = "resolve.scope.St.truncate"
@@ -1318,7 +1318,7 @@ kir = "sha256:08d203c3dd27d0d2b03efddaa804f659800747d906305be0b49e041f46eb3b9b"
 [[package.api]]
 fqn = "types.chk.find"
 sig = "fn types.chk.find(cx: &types.chk.Ctx, name: &str, generic: bool) -> usize uses [] panics never pub"
-term = "may_diverge"
+term = "total"
 kir = "sha256:709ba6a1f0a9003e5be6cf64e800b15966e69e4e5e49c212f7bec0a743517290"
 [[package.api]]
 fqn = "types.chk.mark"
@@ -1333,7 +1333,7 @@ kir = "sha256:6b8df491164b8e2a28032b0c16f8207b639288f7ea9b11ba2a4ede3b2fa495cf"
 [[package.api]]
 fqn = "types.chk.push"
 sig = "fn types.chk.push(cx: &mut types.chk.Ctx, name: &str, ty: usize, generic: bool) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
-term = "may_diverge"
+term = "total"
 kir = "sha256:831f2fcd8ddee25c22847f338017817c66c55314815fd0f9c04e5f9c133202cb"
 [[package.api]]
 fqn = "types.chk.truncate"
@@ -1440,7 +1440,7 @@ kir = "sha256:9eeb6081504e7d9cbeb43d9cb59efa0248b8e78ecab8c7776119244adc7e102d"
 [[package.api]]
 fqn = "types.env.prelude"
 sig = "fn types.env.prelude(first: &str, rest: &str) -> &'static str uses [] panics never pub"
-term = "may_diverge"
+term = "total"
 kir = "sha256:33ab1d608c88e6ebb35feff1e0333ed37eb84dcd391b58e907542502504dccd4"
 [[package.api]]
 fqn = "types.env.put"

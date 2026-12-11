@@ -21,7 +21,7 @@ props = { assumptions = ["unsafe_module cmix", "extern cmix.c_tag", "unsafe_bloc
 fqn = "cmix.tag"
 sig = "fn cmix.tag(x: u64) -> u64 uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:2f86a5b251fd55c2fc7cca1f0b342150c45e44b49086aab69e320ee20af58b8c"
+kir = "sha256:fb6a30f513201f0f64e0e3e2c57b1a5df9a111a4ed82241d668bf4bb00e1f28f"
 [[package.api]]
 fqn = "extern:cmix.c_tag"
 sig = 'extern cmix.c_tag(x: u64) -> u64 uses [] panics never link "cmix:cmix_tag"'
