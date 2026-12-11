@@ -39,6 +39,13 @@ fn is_system(a: &V) -> bool {
 }
 
 /// 値 `v` が `Box` (またはその参照) なら、`Box` の値を取り出す。参照は読む。
+fn unref_ty(_lw: &Lw, t: Ty) -> Ty {
+    match t {
+        Ty::Ref(_, Pointee::Agg(ai)) => Ty::Agg(ai),
+        t => t,
+    }
+}
+
 fn unref(lw: &mut Lw, v: VId) -> VId {
     match lw.vty(v) {
         Ty::Ref(_, Pointee::Agg(ai)) => lw.emit(Ty::Agg(ai), Op::Load(v)),
@@ -110,7 +117,7 @@ pub(super) fn try_call(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
             return Some(into_dyn_val(lw, e, consumed));
         }
         let _ = bt;
-        return Some(method(lw, e, recv, &m, &args));
+        return Some(box_user_call(lw, e, recv, &m, &args).unwrap_or_else(|| method(lw, e, recv, &m, &args)));
     }
     let name = canon(lw, &nf(e)[0])?;
     match name.as_str() {
@@ -144,10 +151,54 @@ pub(super) fn try_mcall(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
     }
     let recv = if m == "into_inner" { lw.expr(&f[0]) } else { lw.expr_peek(&f[0]) };
     match recv {
-        Ok(Some(v)) => Some(method(lw, e, v, &m, &args)),
+        Ok(Some(v)) => Some(box_user_call(lw, e, v, &m, &args).unwrap_or_else(|| method(lw, e, v, &m, &args))),
         Ok(None) => Some(Ok(None)),
         Err(x) => Some(Err(x)),
     }
+}
+
+/// `b.m(..)` で `b` が `Box<T>` (入れ子の `Box<Box<T>>` も) で、`m` が `T` の利用者のメソッド (検査器の自動の参照外し): 箱をたどって
+/// 中身への参照を作り、通常のメソッド呼び出しの受け手にする。`T` が `dyn` の箱や、`T` にそのメソッドがなければ `None`。
+fn box_user_call(lw: &mut Lw, e: &V, recv0: VId, m: &str, args: &[V]) -> Option<LR<Option<VId>>> {
+    // 型は KIR の型で見る (検査器の自動の参照外しで式の型表の受け手の型は中身になっていることがある)。
+    let mut k = unref_ty(lw, lw.vty(recv0));
+    let mut depth = 0;
+    while let Some(el) = lw.aggs.borrow().box_elem(k) {
+        k = el;
+        depth += 1;
+    }
+    if matches!(m, "as_ref" | "as_mut" | "into_inner" | "into_dyn") {
+        return None;
+    }
+    let Ty::Agg(ai) = k else { return None };
+    let tn = lw.aggs.borrow().defs[ai as usize].name.clone();
+    if depth == 0 || tn.contains('<') || !tn.contains('.') {
+        return None;
+    }
+    let t = Src::Named(tn.clone(), vec![], crate::types::Rgs::default());
+    let di = match lw.p.lookup_fqn(&format!("{}.{}", tn, m))? {
+        Tgt::Fn(di) if lw.p.defs[di].is_method() => di,
+        _ => return None,
+    };
+    let want_mut = matches!(from_v(&lw.p.defs[di].params[0].1, &std::collections::HashSet::new()), Src::Ref(true, ..));
+    let run = |lw: &mut Lw| -> LR<Option<VId>> {
+        let mut recv = recv0;
+        for i in 0..depth {
+            recv = unref(lw, recv);
+            let Some(elem) = lw.aggs.borrow().box_elem(lw.vty(recv)) else {
+                return lw.err(nline(e), "Box のメソッド呼び出し: 受け手が Box<T> でない");
+            };
+            let p = lw.emit(Ty::Ptr(0), Op::Field { a: recv, off: 0 });
+            if i + 1 < depth {
+                recv = coll::box_load(lw, p, elem);
+            } else {
+                let Some(pt) = Pointee::of(elem) else { return lw.err(nline(e), "Box の中身は参照できる型だけ対象") };
+                recv = lw.emit(Ty::Ref(want_mut, pt), Op::Bitcast { src: Ty::Ptr(0), a: p });
+            }
+        }
+        lw.call_method(e, di, super::method_lower::Place::Val(recv, t.clone()), args)
+    };
+    Some(run(lw))
 }
 
 /// `Box.new(std.alloc.SYSTEM, v)`: 確保して中身を書く。結果は `Ok(box)` (確保の失敗は起こさない)。

@@ -126,6 +126,8 @@ pub(super) fn sync_call(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
         }
         {
             if let Some(Tgt::Const(di)) = lw.path_res(&f[0]).filter(|r| r.rest.len() == 1).map(|r| r.target) {
+                // `static R: &Atomic = &C` (別の static の Atomic への共有参照の static) は、指す先の Atomic の static として扱う。
+                let di = static_atomic_alias(lw, di).unwrap_or(di);
                 if lw.p.defs[di].kw == "static" && static_atomic_kind(lw, di).is_some() {
                     return Some(static_atomic_call(lw, e, di, meth, &args, line));
                 }
@@ -566,6 +568,27 @@ fn sat_sub(lw: &mut Lw, a: VId, b: VId) -> VId {
 }
 
 /// `static` が `core.sync.Atomic*` なら (型名)。
+/// `static R: &Atomic = &C` の `R` なら、指す先の Atomic の static `C`。`R` が参照の static でなければ `None`。参照の連鎖は 4 段まで。
+fn static_atomic_alias(lw: &Lw, di: usize) -> Option<usize> {
+    let mut di = di;
+    for _ in 0..4 {
+        let d = &lw.p.defs[di];
+        if d.kw != "static" || !matches!(from_v(&d.ret, &std::collections::HashSet::new()), Src::Ref(false, ..)) {
+            return static_atomic_kind(lw, di).is_some().then_some(di);
+        }
+        let init = d.init.as_ref().filter(|v| nname(v) == "Unary" && st(&nf(v)[0]) == "&")?;
+        let inner = &nf(init)[1];
+        if nname(inner) != "Path" {
+            return None;
+        }
+        di = match lw.p.lookup_fqn(&strs(&nf(inner)[0]).join("."))? {
+            Tgt::Const(d2) if lw.p.defs[d2].kw == "static" => d2,
+            _ => return None,
+        };
+    }
+    None
+}
+
 fn static_atomic_kind(lw: &Lw, di: usize) -> Option<String> {
     let Src::Named(tn, _, _) = from_v(&lw.p.defs[di].ret, &std::collections::HashSet::new()) else { return None };
     atomic_kind(&tn).map(|_| tn)

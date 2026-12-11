@@ -2128,9 +2128,8 @@ fn static_reads_borrows_and_plain_consts_are_accepted() {
     let t = Tmp::new("v34_ok", include_str!("data/static_const/ok.ksn"));
     let o = run(&["check", "--json"], &t.0);
     assert_eq!(o.status.code(), Some(0), "{}", text(&o.stdout));
-    if let Some(r) = run_vm_or_gap(&["run", "--engine=vm"], &t.0) {
-        assert_eq!(text(&r.stdout).trim(), "14", "{}", text(&r.stderr));
-    }
+    let r = run(&["run", "--engine=vm"], &t.0);
+    assert_eq!(text(&r.stdout).trim(), "14", "{}", text(&r.stderr));
 }
 
 /// V4: Copy でない static から値で取り出す (関数に値で渡す・構造体に入れる・Copy でない欄を束縛するパターン) は E3002。

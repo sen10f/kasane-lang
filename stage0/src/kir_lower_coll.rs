@@ -2017,6 +2017,26 @@ pub(crate) fn try_call(lw: &mut Lw, e: &V) -> Option<LR<Option<VId>>> {
                 return Some(r);
             }
         }
+    }    // `NAME.m(..)` (NAME は `String` / `Vec` の static): ヘッダの番地 (`&NAME` と同じ) を借用の局所に束縛して、局所の `x.m(..)` と同じに下ろす。
+    if segs.len() >= 2 {
+        if let Some((di, rest)) = lw.path_res(&f[0]).and_then(|r| if let Target::Const(di) = r.target { Some((di, r.rest.clone())) } else { None }) {
+            if rest.len() == 1 && super::static_lower::is_place_static(lw, di) {
+                let src = from_v(&lw.p.defs[di].ret, &HashSet::new());
+                let rsrc = Src::Ref(false, Box::new(src), crate::types::Region::Unk);
+                if let Some(k @ (Kind::String | Kind::Vec(_))) = kind_of(lw, &rsrc) {
+                    let line = nline(e);
+                    let base = match super::static_lower::static_ptr(lw, di, line) {
+                        Ok(b) => b,
+                        Err(x) => return Some(Err(x)),
+                    };
+                    let hidden = format!("#static.{}", lw.p.defs[di].name);
+                    let t = lw.vty(base);
+                    bind_param(lw, &hidden, base, t, &rsrc);
+                    let sl = lw.lookup(&hidden).expect("直前に束縛した名前");
+                    return Some(try_local_method(lw, e, sl, k, &rest[0]));
+                }
+            }
+        }
     }
     // `import alloc.vec` の別名の形 (`vec.Vec.new`) も、解決した FQN で照合する。
     let segs: Vec<String> = match lw.path_res(&f[0]) {

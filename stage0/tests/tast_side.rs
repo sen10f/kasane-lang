@@ -311,10 +311,8 @@ fn g35_box_receiver_autoderef_marked() {
 #[test]
 fn g35_box_receiver_run_and_native_agree() {
     let t = Tmp::new("g35_c", G35_SRC);
-    // Box のメソッド呼び出しは VM が下ろせない既知の穴 (E9040)。走るなら結果を確かめる。
-    if let Some(o) = common::run_vm_or_gap(&["run"], &t.0) {
-        assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
-    }
+    let o = run(&["run"], &t.0);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
     let (_t, exe_path, out) = build_native_strict("g35_d", G35_SRC, true);
     let Some(p) = exe_path else {
         assert!(out.contains("E9040"), "{}", out);

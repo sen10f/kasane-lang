@@ -330,6 +330,58 @@ impl<'a> Lw<'a> {
         Ok(self.emit(Ty::Usize, Op::Call { callee: k, args: vec![a, b] }))
     }
 
+    /// `a.eq(&b)` (`Option` / `Result` / 構造体・列挙型): `Gen::need_eq` の関数を呼ぶ。
+    pub(super) fn agg_eq_call(&mut self, sa: Src, recv: VId, arg: &V, line: usize) -> LR<Option<VId>> {
+        let operand = if nname(arg) == "Unary" && crate::check::st(&nf(arg)[0]) == "&" { &nf(arg)[1] } else { arg };
+        let Some(other) = self.expr_peek(operand)? else { return Ok(None) };
+        let load = |lw: &mut Self, v: VId| match lw.vty(v) {
+            Ty::Ref(_, p @ Pointee::Agg(_)) => lw.emit(p.ty(), Op::Load(v)),
+            _ => v,
+        };
+        let (a, b) = (load(self, recv), load(self, other));
+        let ta = self.vty(a);
+        if self.vty(b) != ta || self.aggs.borrow().owns_real_heap(ta) {
+            return self.err(line, format!("型 {} の eq は段階 1 の対象外", ta.name()));
+        }
+        let file = self.def.file.clone();
+        let mut g = Gen::new(self.p, self.aggs);
+        let k = match g.need_eq(&sa, ta, &file) {
+            Ok(k) => k,
+            Err(w) => return self.err(line, format!("型 {} の eq は段階 1 の対象外: {}", ta.name(), w)),
+        };
+        for (f, c) in std::mem::take(&mut g.out) {
+            self.coll.extra.push((f, c));
+        }
+        self.callees.insert(k.clone());
+        Ok(Some(self.emit(Ty::Bool, Op::Call { callee: k, args: vec![a, b] })))
+    }
+
+    /// `x.hash(&mut state)` (`Option` / `Result` / 派生の `Hash` を持つ構造体・列挙型。受け手の型 `sa`): `Gen::need_hash` の関数を呼ぶ。
+    /// 所有物を持つ型は値渡しで所有が移るので対象外。
+    pub(super) fn agg_hash_call(&mut self, sa: Src, recv: VId, arg: &V, line: usize) -> LR<Option<VId>> {
+        let a = match self.vty(recv) {
+            Ty::Ref(_, p @ Pointee::Agg(_)) => self.emit(p.ty(), Op::Load(recv)),
+            _ => recv,
+        };
+        let ta = self.vty(a);
+        if self.aggs.borrow().owns_real_heap(ta) {
+            return self.err(line, format!("型 {} の hash は段階 1 の対象外: 所有物を持つ型は値渡しで所有が移るため", ta.name()));
+        }
+        let Some(state) = self.expr(arg)? else { return Ok(None) };
+        let st = self.vty(state);
+        let file = self.def.file.clone();
+        let mut g = Gen::new(self.p, self.aggs);
+        let k = match g.need_hash(&sa, ta, st, &file) {
+            Ok(k) => k,
+            Err(w) => return self.err(line, format!("型 {} の hash は段階 1 の対象外: {}", ta.name(), w)),
+        };
+        for (f, c) in std::mem::take(&mut g.out) {
+            self.coll.extra.push((f, c));
+        }
+        self.callees.insert(k.clone());
+        Ok(Some(self.emit(Ty::Unit, Op::Call { callee: k, args: vec![a, state] })))
+    }
+
     /// `x.display_fmt(&mut f)` / `x.debug_fmt(&mut f)` (x はスカラー): 一時の `String` へ `push_display` / `push_debug` と同じ表示の関数で書き、
     /// そのバイト列を `core.fmt.Formatter.push_bytes` へ渡す (戻り値は `push_bytes` の `Result<(), core.fmt.Error>`)。一時の領域は解放する。
     pub(super) fn scalar_fmt_call(&mut self, e: &V, recv: VId, mut sa: Src, debug: bool, farg: &V, line: usize) -> LR<Option<VId>> {

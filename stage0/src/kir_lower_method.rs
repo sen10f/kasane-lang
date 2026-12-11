@@ -50,6 +50,8 @@ pub(crate) enum Place<'v> {
     Path(Vec<String>),
     /// 式 (`*r` は参照をたどる)。
     Expr(&'v V),
+    /// 評価済みの参照 (`Box<T>` の中身への `&T` / `&mut T`) とその指す先の元の型。
+    Val(VId, Src),
 }
 
 /// 受け手を渡す形: (引数の値, 書き戻す局所 (スロット, アドレス, 値の型), call_method で tmp_hold するか)。
@@ -207,6 +209,7 @@ impl<'a> Lw<'a> {
     fn recv_src(&self, place: &Place) -> Option<Src> {
         match place {
             Place::Expr(r) => self.src_ty(r).ok(),
+            Place::Val(_, t) => Some(t.clone()),
             Place::Path(segs) => {
                 let s = self.lookup(&segs[0])?;
                 // 受け手がフィールド (`self.name.to_json(out)`) なら、構造体の定義が持つフィールドの型 (`String<System>` など)。
@@ -289,6 +292,8 @@ impl<'a> Lw<'a> {
         let Some((rv, copy_back, need_hold)) = (match place {
             Place::Path(segs) => self.recv_path(&segs, self_ty, by_ref, want_mut, line)?,
             Place::Expr(r) => self.recv_expr(r, self_ty, by_ref, want_mut, line)?,
+            Place::Val(rv, _) if by_ref => Some((self.coerce(rv, self_ty), None, false)),
+            Place::Val(..) => return self.err(line, format!("メソッド {} は self を値で取る: Box の中身は借用でしか呼べない", cd.name)),
         }) else {
             return Ok(None);
         };

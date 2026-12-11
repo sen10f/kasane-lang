@@ -1206,6 +1206,18 @@ impl<'a> Lw<'a> {
                 }
             }
         }
+        // 所有物を持つ static (`match t.E { .. }`) は、取り出さずに場所の値を読むだけ (所有は移らない。取り出す形は検査器が E3002 で拒む)。
+        if nname(e) == "Path" {
+            if let Some((di, rest)) = static_lower::static_root(self, e) {
+                if rest.is_empty() && static_lower::is_place_static(self, di) {
+                    if let Ok(ty) = self.ty_of(e) {
+                        if coll::owns(self, ty) && matches!(ty, Ty::Agg(_)) {
+                            return Ok(Some(static_lower::peek(self, di, ty, nline(e))?));
+                        }
+                    }
+                }
+            }
+        }
         self.expr(e)
     }
 
@@ -1965,6 +1977,16 @@ impl<'a> Lw<'a> {
                 if meth == "hash" && args.len() == 1 && rt.is_int() {
                     let Some(st) = self.expr(&args[0])? else { return Ok(None) };
                     return Ok(Some(self.int_hash(recv, st, line)?));
+                }
+                if meth == "eq" && args.len() == 1 && matches!(rt, Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_) | Ty::Ref(_, Pointee::Agg(_))) && !self.aggs.borrow().is_vec(rt) && self.str_kind_of_path(s, &segs).is_none() {
+                    if let Ok(sa) = self.src_ty(&f[0]) {
+                        return self.agg_eq_call(sa, recv, &args[0], line);
+                    }
+                }
+                if meth == "hash" && args.len() == 1 && matches!(rt, Ty::Opt(_) | Ty::Res(..) | Ty::Agg(_) | Ty::Ref(_, Pointee::Agg(_))) && !self.aggs.borrow().is_vec(rt) && self.str_kind_of_path(s, &segs).is_none() {
+                    if let Ok(sa) = self.src_ty(&f[0]) {
+                        return self.agg_hash_call(sa, recv, &args[0], line);
+                    }
                 }
                 // `&str` の値 (fat、または `&&str` の番地) の `eq` / `hash`: 文字列の下ろし。
                 if matches!(meth.as_str(), "eq" | "hash" | "cmp" | "partial_cmp" | "try_clone" | "as_str") {

@@ -2569,12 +2569,8 @@ end t.main
 ";
     let t = Tmp::new("struct_order_hash", src);
     let o = run(&["run"], &t.0);
-    if o.status.code() == Some(1) && text(&o.stderr).contains("E9040") {
-        // 構造体を HashMap のキーにする形は VM が下ろせない既知の穴。Debug の順の検査へ進む
-    } else {
-        assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
-        assert_eq!(text(&o.stdout), "len 1\nx -> 2\n");
-    }
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert_eq!(text(&o.stdout), "len 1\nx -> 2\n");
 
     // Debug の表示は宣言順 (リテラルの書き方に依らない)。左辺は逆順で書いた値。
     let src = "type t.P derive [Clone, Copy, Debug, PartialEq, Eq]

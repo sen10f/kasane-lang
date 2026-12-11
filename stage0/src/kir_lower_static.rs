@@ -304,6 +304,15 @@ pub(super) fn finish(lw: &mut Lw, g: VId, done: usize, v: Option<VId>) -> LR<()>
     Ok(())
 }
 
+/// static `di` (配列でない集成体) の場所の値を、所有を移さずに読む (`match` の対象。束縛しない部分は読むだけ)。
+pub(super) fn peek(lw: &mut Lw, di: usize, ty: Ty, line: usize) -> LR<VId> {
+    if is_array(lw, di) {
+        return lw.err(line, "static の配列の match は段階 1 の対象外");
+    }
+    let p = static_ptr(lw, di, line)?;
+    Ok(load_at(lw, p, 0, ty))
+}
+
 /// static `di` の値を読む (`t.S` を値として使う)。配列は枠へ写し (V1)、所有物を持つ型は取り出さない (V4)。
 pub(super) fn read(lw: &mut Lw, di: usize, ty: Ty, line: usize) -> LR<VId> {
     if coll::owns(lw, ty) {
