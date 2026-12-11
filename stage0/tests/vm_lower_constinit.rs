@@ -1,6 +1,6 @@
 //! 定数・static の初期化式 (関数の呼び出し・他の static の参照・配列リテラルへの添字) が KIR に下り、
 //! 木走査・VM・ネイティブで標準出力・標準エラー・終了コードがそろうことを確かめる。
-//! panics never の関数から使う定数は `ksn.const.<名前>` の関数に下ろして呼ぶ (検査で評価済みなので検証は呼び出しを免除する)。
+//! スカラーの const・static は検査のとき評価した値の定数になる (static の初期化の関数 `ksn.static.*` の本体は定数を書くだけで、免除は無い)。
 
 #[allow(dead_code, unused_imports)]
 mod common;
@@ -43,6 +43,17 @@ fn const_init_calling_fn_agrees() {
 fn static_init_chain_agrees() {
     let (_, _, code) = three_way("constinit_chain", include_str!("data/check_ok/static_init_chain_ok.ksn"));
     assert_eq!(code, Some(0));
+}
+
+/// 集成体の static の初期化式に panic しうる呼び先が残る形は、検算器が `ksn.static.*` を panics never として落とし、使う側ごと E9040 で止まる
+/// (免除を撤廃した w/s5d の既知の制限。集成体の評価値を KIR に畳めるようになったら下ろせる形へ直す)。
+#[test]
+fn aggregate_static_with_a_panicking_call_stops_with_e9040() {
+    let src = "static t.P: (u64, u64) = (t.g(4u64), 2u64)\n\nfn t.g(x: u64) -> u64 const uses [] panics may\n    x + 1u64\nend t.g\n\nfn t.main() -> Result<(), std.io.Error> uses [io.console.out] panics never\n    std.io.print_line(\"ok\")?\n    let (a, b) = t.P\n    core.mem.drop(a)\n    core.mem.drop(b)\n    Ok(())\nend t.main\n";
+    let t = Tmp::new("constinit_agg_panics", src);
+    let o = run(&["run"], &t.0);
+    let err = text(&o.stderr);
+    assert!(err.contains("E9040") && err.contains("ksn.static.t.P"), "{}", err);
 }
 
 /// panics may / never の両方から使う定数と、実行時の配列リテラルへの添字 (範囲外の panic まで) をそろえる。
