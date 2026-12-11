@@ -51,7 +51,7 @@ r = subprocess.run(['cargo', 'check', '--release', '-p', 'ksn-verify'], cwd=os.p
 step('stage0: cargo check -p ksn-verify (依存なしの別クレート)', r.returncode == 0, r.stderr[-800:])
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tests', 'kverify_lines.py')],
                    capture_output=True, text=True, encoding='utf-8')
-step('tests/kverify_lines.py (検算器の行数 <= 1 万行)', r.returncode == 0, r.stdout[-800:])
+step('tests/kverify_lines.py (検算器の行数の報告。上限なし)', r.returncode == 0, r.stdout[-800:])
 
 # 1. 仕様の機械検証
 r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'spec', 'tools', 'check_all.py')],

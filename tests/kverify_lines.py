@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""検算器 (別クレート ksn-verify = stage0/src/kverify) の行数が上限に収まることを確かめる (段 5・設計_改修計画.md の決定 39)。
+"""検算器 (別クレート ksn-verify = stage0/src/kverify) の行数を報告する (段 5・設計_改修計画.md の決定 39。上限は 2026-12-11 の利用者の決定で外した。代わりに段の区切りごとの独立のレビューが必須)。
 
 数え方: クレートの .rs (stage0/src/kverify/*.rs と、lib.rs が取り込む stage0/src/effects.rs) の、最初の `#[cfg(test)]` より前の物理行
-(空行・コメントも含む。試験は数えない)。上限は 1 万行 (設計_信頼の変換.md 3.3)。所有の注記を入れて上限を見直すときはここの LIMIT を直す。
-使い方: python3 tests/kverify_lines.py   (超えると終了コード 1)
+(空行・コメントも含む。試験は数えない)。報告するだけで落とさない。
+使い方: python3 tests/kverify_lines.py
 """
 import glob
 import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LIMIT = 10000
 
 
 def count(path):
@@ -30,10 +29,7 @@ def main():
         total += n
         code += b
         print(f'{n:6d} {b:6d}  {os.path.relpath(p, ROOT)}')
-    print(f'{total:6d} {code:6d}  計 (物理行 / 空行・コメントを除く行。上限 {LIMIT} は物理行で見る)')
-    if total > LIMIT:
-        print(f'FAIL 検算器の行数 {total} が上限 {LIMIT} を超えた')
-        return 1
+    print(f'{total:6d} {code:6d}  計 (物理行 / 空行・コメントを除く行。上限なし)')
     return 0
 
 
