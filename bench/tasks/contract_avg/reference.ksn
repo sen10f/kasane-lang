@@ -1,0 +1,12 @@
+type bench.Count = u32 range 1..=4294967295
+
+fn bench.mean(sum: u32, n: bench.Count) -> u32 uses [] panics never
+    sum / n.get()
+end bench.mean
+
+fn bench.mean_or_zero(sum: u32, n: u32) -> u32 uses [] panics never
+    match bench.Count.try_from_u32(n) {
+        Ok(c) => bench.mean(sum, c)
+        Err(_) => 0u32
+    }
+end bench.mean_or_zero

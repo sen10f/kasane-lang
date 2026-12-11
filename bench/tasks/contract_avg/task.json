@@ -1,0 +1,9 @@
+{
+  "id": "contract_avg",
+  "title": "0 除算を避ける平均 (範囲型 NonZero と panics never)",
+  "order": 34,
+  "spec": "個数を範囲型 `type bench.Count = u32 range 1..=4294967295` (1 以上) で表す (この型の宣言も答案に書く)。bench.mean は合計 sum を個数 n で割った商 (切り捨て) を返す。0 除算は Count の型で起きない。bench.mean_or_zero は u32 の個数 n を受け、n が 0 なら 0、そうでなければ sum を n で割った商を返す (n から Count は `bench.Count.try_from_u32(n)` (Result) で作る)。どちらも panic しない関数 (panics never) として宣言し、検査器に通すこと。",
+  "decl": "type bench.Count = u32 range 1..=4294967295\nfn bench.mean(sum: u32, n: bench.Count) -> u32\nfn bench.mean_or_zero(sum: u32, n: u32) -> u32",
+  "level": "basic",
+  "opt_in": true
+}

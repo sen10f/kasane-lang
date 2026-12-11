@@ -1,0 +1,14 @@
+test bench.slot_at.test_basic
+    let a = [10u8, 11u8, 12u8, 13u8, 14u8, 15u8, 16u8, 17u8]
+    core.check.eq(bench.slot_at(&a, bench.Slot.new(0usize)), 10u8)
+    core.check.eq(bench.slot_at(&a, bench.Slot.new(7usize)), 17u8)
+    core.check.eq(bench.slot_at(&a, bench.Slot.new(3usize)), 13u8)
+end bench.slot_at.test_basic
+
+test bench.pick.test_basic
+    let a = [10u8, 11u8, 12u8, 13u8, 14u8, 15u8, 16u8, 17u8]
+    core.check.eq(bench.pick(&a, 0usize), 10u8)
+    core.check.eq(bench.pick(&a, 7usize), 17u8)
+    core.check.eq(bench.pick(&a, 8usize), 0u8)
+    core.check.eq(bench.pick(&a, 1000usize), 0u8)
+end bench.pick.test_basic

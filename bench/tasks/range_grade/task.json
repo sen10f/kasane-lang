@@ -1,0 +1,9 @@
+{
+  "id": "range_grade",
+  "title": "範囲型の百分率で成績を付ける",
+  "order": 32,
+  "spec": "百分率を範囲型 `type bench.Percent = u8 range 0..=100` で表す (この型の宣言も答案に書く)。bench.grade は 0..=49 なら 0、50..=89 なら 1、90..=100 なら 2 を返す (match の範囲パターンで網羅する)。bench.make_percent は 0..=100 の値なら Some(Percent)、101 以上なら None を返す。範囲型の値は `bench.Percent.try_from_u8(x)` (Result) で作り、`.get()` で u8 を取り出す。panic しない関数として宣言すること。",
+  "decl": "type bench.Percent = u8 range 0..=100\nfn bench.grade(p: bench.Percent) -> u8\nfn bench.make_percent(x: u8) -> Option<bench.Percent>",
+  "level": "basic",
+  "opt_in": true
+}

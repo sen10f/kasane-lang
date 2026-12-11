@@ -1,0 +1,15 @@
+test bench.first_or.test_basic
+    core.check.eq(bench.first_or(&[7u32, 8u32], 0u32), 7u32)
+    core.check.eq(bench.first_or(&[], 9u32), 9u32)
+end bench.first_or.test_basic
+
+test bench.sum_even.test_basic
+    core.check.eq(bench.sum_even(&[1u32, 2u32, 3u32, 4u32]), 6u64)
+    core.check.eq(bench.sum_even(&[4294967294u32, 4294967294u32]), 8589934588u64)
+    core.check.eq(bench.sum_even(&[]), 0u64)
+end bench.sum_even.test_basic
+
+test bench.count_big.test_basic
+    core.check.eq(bench.count_big(&[1u32, 5u32, 9u32, 5u32], 5u32), 1usize)
+    core.check.eq(bench.count_big(&[1u32, 5u32, 9u32, 5u32], 0u32), 4usize)
+end bench.count_big.test_basic

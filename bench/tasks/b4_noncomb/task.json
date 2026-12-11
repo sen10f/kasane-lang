@@ -1,0 +1,9 @@
+{
+  "id": "b4_noncomb",
+  "title": "コンビネータを使わず Option・反復を書く",
+  "order": 35,
+  "spec": "bench.first_or は列の先頭を返す。空なら default を返す。bench.sum_even は列の偶数だけの合計を u64 で返す。bench.count_big は列のうち limit より大きい要素の個数を返す。Option・Result の map・and_then・unwrap_or・ok_or・map_err と、反復子の map・filter・enumerate・take・fold・count は使えない (E2076・E2077)。match と for・while で書くこと。panic しない関数 (panics never) として宣言すること。",
+  "decl": "fn bench.first_or(xs: &[u32], default: u32) -> u32\nfn bench.sum_even(xs: &[u32]) -> u64\nfn bench.count_big(xs: &[u32], limit: u32) -> usize",
+  "level": "basic",
+  "opt_in": true
+}
