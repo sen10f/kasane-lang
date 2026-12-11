@@ -1,0 +1,10 @@
+{
+  "id": "order_status",
+  "title": "注文の状態遷移",
+  "order": 112,
+  "spec": "注文の状態を、出来事の文字の列で進めた結果の状態を返す。最初は New。出来事は `p` (支払い: New → Paid)、`s` (発送: Paid → Shipped)、`d` (配達: Shipped → Delivered)、`c` (取り消し: New か Paid → Cancelled)。今の状態で起こせない出来事と、それ以外の文字は無視する。Delivered と Cancelled からは動かない。状態の enum OrderState (New, Paid, Shipped, Delivered, Cancelled の順) は Debug と PartialEq を持たせて定義する。",
+  "decl": "enum bench.OrderState derive [Debug, PartialEq]: variants New, Paid, Shipped, Delivered, Cancelled\nfn bench.order_status(events: &str) -> bench.OrderState",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

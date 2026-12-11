@@ -1,0 +1,10 @@
+{
+  "id": "parse_kv_sum",
+  "title": "key=value の列の合計",
+  "order": 108,
+  "spec": "\"a=1;b=22;c=3\" のように `;` で区切った `キー=値` の並びの、値 (10 進数の u32) の合計を返す。空文字列は Ok(0)。各組を左から順に調べ、`=` が無ければ MissingEquals、キーが空なら EmptyKey、値が 10 進数でない (空・数字以外・u32 に収まらない) なら BadValue、合計が u32 に収まらなければ BadValue を返す。組の中で `=` は最初の 1 つで分ける。エラーの enum KvErr (MissingEquals, EmptyKey, BadValue の順) は Debug と PartialEq を持たせて定義する。",
+  "decl": "enum bench.KvErr derive [Debug, PartialEq]: variants MissingEquals, EmptyKey, BadValue\nfn bench.parse_kv_sum(text: &str) -> Result<u32, bench.KvErr>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

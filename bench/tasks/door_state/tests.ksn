@@ -1,0 +1,19 @@
+test bench.door_state.test_basic
+    core.check.eq(bench.door_state(""), bench.DoorState.Closed)
+    core.check.eq(bench.door_state("o"), bench.DoorState.Open)
+    core.check.eq(bench.door_state("oc"), bench.DoorState.Closed)
+    core.check.eq(bench.door_state("l"), bench.DoorState.Locked)
+    core.check.eq(bench.door_state("lu"), bench.DoorState.Closed)
+    core.check.eq(bench.door_state("ol"), bench.DoorState.Open)
+    core.check.eq(bench.door_state("cl"), bench.DoorState.Locked)
+end bench.door_state.test_basic
+
+test bench.door_state.test_edges
+    core.check.eq(bench.door_state("lo"), bench.DoorState.Locked)
+    core.check.eq(bench.door_state("luo"), bench.DoorState.Open)
+    core.check.eq(bench.door_state("olc"), bench.DoorState.Closed)
+    core.check.eq(bench.door_state("ocl"), bench.DoorState.Locked)
+    core.check.eq(bench.door_state("uu"), bench.DoorState.Closed)
+    core.check.eq(bench.door_state("lxoo"), bench.DoorState.Locked)
+    core.check.eq(bench.door_state("ocolu"), bench.DoorState.Open)
+end bench.door_state.test_edges

@@ -1,0 +1,31 @@
+enum bench.DoorState derive [Debug, PartialEq] pub
+    Open
+    Closed
+    Locked
+end bench.DoorState
+
+fn bench.door_state(events: &str) -> bench.DoorState uses [] panics may
+    let mut state = bench.DoorState.Closed
+    for c in events.as_bytes().iter() {
+        state = match state {
+            bench.DoorState.Open => if *c == b'c' {
+                bench.DoorState.Closed
+            } else {
+                bench.DoorState.Open
+            }
+            bench.DoorState.Closed => if *c == b'o' {
+                bench.DoorState.Open
+            } else if *c == b'l' {
+                bench.DoorState.Locked
+            } else {
+                bench.DoorState.Closed
+            }
+            bench.DoorState.Locked => if *c == b'u' {
+                bench.DoorState.Closed
+            } else {
+                bench.DoorState.Locked
+            }
+        }
+    }
+    state
+end bench.door_state

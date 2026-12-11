@@ -1,0 +1,20 @@
+test bench.classify_token.test_basic
+    core.check.eq(bench.classify_token(""), bench.TokenKind.Empty)
+    core.check.eq(bench.classify_token("123"), bench.TokenKind.Number)
+    core.check.eq(bench.classify_token("0"), bench.TokenKind.Number)
+    core.check.eq(bench.classify_token("foo"), bench.TokenKind.Ident)
+    core.check.eq(bench.classify_token("_x1"), bench.TokenKind.Ident)
+    core.check.eq(bench.classify_token("+"), bench.TokenKind.Symbol)
+    core.check.eq(bench.classify_token("("), bench.TokenKind.Symbol)
+    core.check.eq(bench.classify_token("~"), bench.TokenKind.Symbol)
+end bench.classify_token.test_basic
+
+test bench.classify_token.test_edges
+    core.check.eq(bench.classify_token("1a"), bench.TokenKind.Other)
+    core.check.eq(bench.classify_token("a-b"), bench.TokenKind.Other)
+    core.check.eq(bench.classify_token("++"), bench.TokenKind.Other)
+    core.check.eq(bench.classify_token(" "), bench.TokenKind.Other)
+    core.check.eq(bench.classify_token("é"), bench.TokenKind.Other)
+    core.check.eq(bench.classify_token("_"), bench.TokenKind.Ident)
+    core.check.eq(bench.classify_token("9_"), bench.TokenKind.Other)
+end bench.classify_token.test_edges

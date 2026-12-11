@@ -1,0 +1,20 @@
+test bench.run_commands.test_basic
+    core.check.eq(bench.run_commands("inc 5;dec 2;mul 3"), Ok(9i32))
+    core.check.eq(bench.run_commands("inc 4"), Ok(4i32))
+    core.check.eq(bench.run_commands(""), Ok(0i32))
+    core.check.eq(bench.run_commands("inc 3;neg"), Ok(-3i32))
+    core.check.eq(bench.run_commands("dec 10;neg;neg"), Ok(-10i32))
+    core.check.eq(bench.run_commands("mul 5"), Ok(0i32))
+    core.check.eq(bench.run_commands("jump 1"), Err(bench.CmdErr.Unknown))
+    core.check.eq(bench.run_commands("inc 1;;inc 2"), Err(bench.CmdErr.Unknown))
+end bench.run_commands.test_basic
+
+test bench.run_commands.test_edges
+    core.check.eq(bench.run_commands("inc"), Err(bench.CmdErr.MissingArg))
+    core.check.eq(bench.run_commands("inc 1;mul"), Err(bench.CmdErr.MissingArg))
+    core.check.eq(bench.run_commands("inc x"), Err(bench.CmdErr.BadArg))
+    core.check.eq(bench.run_commands("neg 1"), Err(bench.CmdErr.BadArg))
+    core.check.eq(bench.run_commands("inc 1 2"), Err(bench.CmdErr.BadArg))
+    core.check.eq(bench.run_commands("inc 1;bad;inc"), Err(bench.CmdErr.Unknown))
+    core.check.eq(bench.run_commands("Inc 1"), Err(bench.CmdErr.Unknown))
+end bench.run_commands.test_edges

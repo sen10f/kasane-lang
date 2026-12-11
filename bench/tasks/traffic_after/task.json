@@ -1,0 +1,10 @@
+{
+  "id": "traffic_after",
+  "title": "信号の周期",
+  "order": 115,
+  "spec": "信号は Red → Green → Yellow → Red の順に 1 歩ごとに変わる。状態 start から steps 歩進めた後の状態を返す。状態の enum Light (Red, Green, Yellow の順) は Debug と PartialEq を持たせて定義する。",
+  "decl": "enum bench.Light derive [Debug, PartialEq]: variants Red, Green, Yellow\nfn bench.traffic_after(start: bench.Light, steps: u32) -> bench.Light",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

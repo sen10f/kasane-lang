@@ -1,0 +1,10 @@
+{
+  "id": "run_commands",
+  "title": "命令列の実行",
+  "order": 109,
+  "spec": "値 0 から始めて、`;` で区切った命令を左から順に実行して最後の値 (i32) を返す。命令は `inc N` (N を足す)、`dec N` (N を引く)、`mul N` (N を掛ける)、`neg` (符号を反転する)。名前と引数はスペース 1 個で区切り、N は 10 進数の u32 (i32 に収まる値だけが来る)。空文字列は Ok(0)。エラー: 知らない名前 (空の命令を含む) は Unknown、`inc`・`dec`・`mul` に引数が無ければ MissingArg、引数が 10 進数でない、または `neg` に引数が付いていれば BadArg。左から順に最初に見つかったエラーを返す。算術のあふれは起きない。エラーの enum CmdErr (Unknown, MissingArg, BadArg の順) は Debug と PartialEq を持たせて定義する。",
+  "decl": "enum bench.CmdErr derive [Debug, PartialEq]: variants Unknown, MissingArg, BadArg\nfn bench.run_commands(cmds: &str) -> Result<i32, bench.CmdErr>",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}

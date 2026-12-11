@@ -1,0 +1,10 @@
+{
+  "id": "door_state",
+  "title": "扉の状態遷移",
+  "order": 114,
+  "spec": "扉の状態を、出来事の文字の列で進めた結果の状態を返す。最初は Closed。出来事は `o` (開ける: Closed → Open)、`c` (閉める: Open → Closed)、`l` (鍵をかける: Closed → Locked)、`u` (鍵を開ける: Locked → Closed)。今の状態で起こせない出来事と、それ以外の文字は無視する。状態の enum DoorState (Open, Closed, Locked の順) は Debug と PartialEq を持たせて定義する。",
+  "decl": "enum bench.DoorState derive [Debug, PartialEq]: variants Open, Closed, Locked\nfn bench.door_state(events: &str) -> bench.DoorState",
+  "level": "hard",
+  "opt_in": true,
+  "split": "heldout"
+}
