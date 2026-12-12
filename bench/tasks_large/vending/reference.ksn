@@ -37,24 +37,27 @@ end bench.Coin.value
 fn bench.Machine.add_product(self: &mut bench.Machine, name: &str, price: u32, qty: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
     let probe = std.string.String.from_str(name)?
     let mut idx: Option<usize> = None
-    let mut i = core.num.Wrapping.new(0usize)
-    while i.get() < self.shelf.len() {
-        match self.shelf.get(i.get()) {
+    for i in core.iter.range(0usize, self.shelf.len()) {
+        match self.shelf.get(i) {
             Some(p) => {
                 if p.name == probe {
-                    idx = Some(i.get())
+                    idx = Some(i)
                 }
                 ()
             }
             None => break
         }
-        i = i + core.num.Wrapping.new(1usize)
     }
     match idx {
         Some(k) => {
             match self.shelf.get_mut(k) {
                 Some(p) => {
-                    p.qty = (core.num.Wrapping.new(p.qty) + core.num.Wrapping.new(qty)).get()
+                    p.qty = match p.qty.checked_add(qty) {
+                        Some(n) => n
+                        None => return Err(alloc.alloc.AllocError {
+                            code: 2u32
+                        })
+                    }
                     ()
                 }
                 None => ()

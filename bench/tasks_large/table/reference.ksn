@@ -114,16 +114,20 @@ end bench.render_row
 fn bench.separator(widths: &std.vec.Vec<usize>) -> Result<std.string.String, alloc.alloc.AllocError> uses [alloc] panics never
     let mut line = std.string.String.new()
     line.push_str("+")?
-    let mut j = core.num.Wrapping.new(0usize)
-    while j.get() < widths.len() {
-        let w = match widths.get(j.get()) {
+    for j in core.iter.range(0usize, widths.len()) {
+        let w = match widths.get(j) {
             Some(w) => *w
             None => 0usize
         }
-        let d = bench.dashes((core.num.Wrapping.new(w) + core.num.Wrapping.new(2usize)).get())?
+        let span = match w.checked_add(2usize) {
+            Some(n) => n
+            None => return Err(alloc.alloc.AllocError {
+                code: 2u32
+            })
+        }
+        let d = bench.dashes(span)?
         line.push_str(d.as_str())?
         line.push_str("+")?
-        j = j + core.num.Wrapping.new(1usize)
     }
     Ok(line)
 end bench.separator
