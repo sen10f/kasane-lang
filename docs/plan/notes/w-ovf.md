@@ -61,6 +61,10 @@
 - cargo check (`--release`・`--release --no-default-features --bins`・`-p ksn-verify`) OK。試験: wrapping_types・check_diag・fmt_fix OK。`spec/tools/check_all.py` OK。`engine_compare.py --floor ... --ref-ksn` (全群) mismatches 0。bench の `verify_reference.py` (通常・--large) 全通過。
 - selfhost/emit の compare.py は、基準の ksn との比較をしていないので参考 (「unsupported type in KIR」は元からの制限)。
 
+- `par_test --tier full --profile dev-fast --jobs 4` (コミット 74cc9a3a): 2503 passed、2 failed。失敗は `ksn fix` の仕様変更に伴う試験の期待 2 本 (arith_proof `fix_rewrites_only_proven_wrapping`、ksnr_translate `basic_translates_checks_and_runs` の入力 basic.ksnr の fib の `wrapping_add`) で、期待と入力を直して 2 本とも通した (全体の再実行はしていない)。
+- `tests/native_ratio.py`: examples 17/19 (下限 18) は `examples/ui_demo` の lock (E9022、ui の公開関数の hash 変更) が原因で、lock の受け入れ後に戻る見込み。
+- selfhost/lower の compare.py・emit の compare.py は負荷で時間切れ/参考のみ (上記)。
+
 ## 残り
 
 1. (c) の checked_* 化 (tsv の 201 関数。特に selfhost/lower の `get_val(..) - 1` は `Option<Handle>` 化が筋)。

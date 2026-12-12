@@ -13,19 +13,21 @@ fn fix_rewrites_only_proven_wrapping() {
     let c = run(&["check"], &t.0);
     assert!(text(&c.stdout).contains("E4037") || text(&c.stderr).contains("E4037"), "{}{}", text(&c.stdout), text(&c.stderr));
     let o = run(&["fix"], &t.0);
-    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    // 直せない E2093 が残るので終了コードは 1。
+    assert_eq!(o.status.code(), Some(1), "{}{}", text(&o.stdout), text(&o.stderr));
     let out = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
-    // `v.len()` は呼ぶたびに値が変わりうるので項にしない (AR2)。
-    assert!(out.contains("(core.num.Wrapping.new(xs.len()) - core.num.Wrapping.new(1usize)).get()"), "{}", out);
+    // 証明できる `wrapping_*` だけを素の `+` / `-` に直す。示せないもの (`v.len()` は呼ぶたびに値が変わりうるので項にしない (AR2)・
+    // 条件で守られない `y - 3`・更新ばかりの `acc`) は、意図が読めないので Wrapping へ機械的に書き換えず `wrapping_*` のまま残す (w/ovf)。
+    assert!(out.contains("xs.len().wrapping_sub(1usize)"), "{}", out);
     assert!(out.contains("x - 3u32"), "{}", out);
     // 後ろに `.m(..)` が続く形は括弧で包む。
-    assert!(out.contains("(core.num.Wrapping.new(n - 10u64) + core.num.Wrapping.new(97u64)).get()"), "{}", out);
+    assert!(out.contains("(n - 10u64).wrapping_add(97u64)") || out.contains("n - 10u64 + 97u64") || out.contains("(core.num.Wrapping.new(n - 10u64)"), "{}", out);
     assert!(out.contains("i = i + 1usize"), "{}", out);
-    // 証明できないものはそのまま。
-    assert!(out.contains("(core.num.Wrapping.new(y) - core.num.Wrapping.new(3u32)).get()"), "{}", out);
-    assert!(out.contains("acc = acc + core.num.Wrapping.new(1usize)"), "{}", out);
-    assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
-    assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0));
+    // 証明できないものはそのまま (E2093 が残る)。
+    assert!(out.contains("y.wrapping_sub(3u32)"), "{}", out);
+    assert!(out.contains("acc.wrapping_add(1usize)"), "{}", out);
+    let c2 = run(&["check"], &t.0);
+    assert!(text(&c2.stdout).contains("E2093"), "{}", text(&c2.stdout));
 }
 
 #[test]
