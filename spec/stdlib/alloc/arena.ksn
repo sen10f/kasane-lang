@@ -44,6 +44,12 @@ fn alloc.arena.Arena.get_mut[T, A: alloc.alloc.Allocator](self: &mut alloc.arena
 end alloc.arena.Arena.get_mut
 
 fn alloc.arena.Arena.insert[T, A: alloc.alloc.Allocator](self: &mut alloc.arena.Arena<T, A>, value: T) -> Result<alloc.arena.Handle<T>, alloc.alloc.AllocError> uses [alloc] panics never pub
+    let live = match self.live.checked_add(1usize) {
+        Some(n) => n
+        None => return Err(alloc.alloc.AllocError {
+            code: 2u32
+        })
+    }
     if self.free != core.num.usize.MAX {
         let index = self.free
         let mut generation = 0u32
@@ -69,7 +75,7 @@ fn alloc.arena.Arena.insert[T, A: alloc.alloc.Allocator](self: &mut alloc.arena.
             })
         }
         self.free = free_head
-        self.live = (core.num.Wrapping.new(self.live) + core.num.Wrapping.new(1usize)).get()
+        self.live = live
         match self.slots.get_mut(index) {
             Some(slot) => {
                 let fresh = alloc.arena.Slot.Taken {
@@ -88,8 +94,12 @@ fn alloc.arena.Arena.insert[T, A: alloc.alloc.Allocator](self: &mut alloc.arena.
         }
     } else {
         if self.slots.len() >= self.slots.cap() {
-            let w70 = core.num.Wrapping.new(self.slots.cap())
-            let want = (w70 * core.num.Wrapping.new(2usize) + core.num.Wrapping.new(4usize)).get()
+            let want = match alloc.vec.grow_target(self.slots.cap()) {
+                Some(n) => n
+                None => return Err(alloc.alloc.AllocError {
+                    code: 2u32
+                })
+            }
             match self.slots.grow(want) {
                 Ok(_grown) => {
                 }
@@ -100,13 +110,16 @@ fn alloc.arena.Arena.insert[T, A: alloc.alloc.Allocator](self: &mut alloc.arena.
             generation: 0u32
             value: value
         }) {
-            Ok(_done) => {
-                let w79 = core.num.Wrapping.new(self.slots.len())
-                let index = (w79 - core.num.Wrapping.new(1usize)).get()
-                self.live = (core.num.Wrapping.new(self.live) + core.num.Wrapping.new(1usize)).get()
-                Ok(alloc.arena.Handle {
-                    index: index
-                    generation: 0u32
+            Ok(_done) => match self.slots.len().checked_sub(1usize) {
+                Some(index) => {
+                    self.live = live
+                    Ok(alloc.arena.Handle {
+                        index: index
+                        generation: 0u32
+                    })
+                }
+                None => Err(alloc.alloc.AllocError {
+                    code: 1u32
                 })
             }
             Err(_) => Err(alloc.alloc.AllocError {
@@ -154,9 +167,16 @@ fn alloc.arena.Arena.remove[T, A: alloc.alloc.Allocator](self: &mut alloc.arena.
     if generation != h.generation {
         return None
     }
-    let bumped = (core.num.Wrapping.new(generation) + core.num.Wrapping.new(1u32)).get()
+    let bumped = match generation.checked_add(1u32) {
+        Some(ck) => ck
+        None => return None
+    }
+    let live = match self.live.checked_sub(1usize) {
+        Some(n) => n
+        None => return None
+    }
     self.free = h.index
-    self.live = (core.num.Wrapping.new(self.live) - core.num.Wrapping.new(1usize)).get()
+    self.live = live
     match self.slots.get_mut(h.index) {
         Some(slot) => {
             let past = core.mem.replace(slot, alloc.arena.Slot.Free {

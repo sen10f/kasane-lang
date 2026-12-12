@@ -47,15 +47,21 @@ end std.log.debug
 fn std.log.emit(level: std.log.Level, msg: &str, fields: &[(&str, &str)]) -> Result<(), std.io.Error> uses [alloc, io.console.err, time.wall] panics never pub
     let line = std.log.line(level, msg, fields)?
     let bytes = line.as_bytes()
-    let mut done = core.num.Wrapping.new(0usize)
-    while done.get() < bytes.len() {
-        match bytes.sub(done.get(), bytes.len()) {
+    let mut done = 0usize
+    while done < bytes.len() {
+        match bytes.sub(done, bytes.len()) {
             Some(rest) => {
                 let n = std.io.write_stderr(rest)?
                 if n == 0usize {
                     break
                 }
-                done = done + core.num.Wrapping.new(n)
+                done = match done.checked_add(n) {
+                    Some(ck) => ck
+                    None => return Err(std.io.Error {
+                        kind: std.io.ErrorKind.InvalidInput
+                        code: 0i32
+                    })
+                }
             }
             None => break
         }
