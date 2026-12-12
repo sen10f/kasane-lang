@@ -23,7 +23,12 @@ pub fn attrs(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
         if parse::cur::kind(p) != parse::tok::Kind::Int {
             return Err(parse::cur::fail(p, parse::err::E_EXPECT, 0u32))
         }
-        stack = (core::num::Wrapping::new(p.pos) + core::num::Wrapping::new(1usize)).get();
+        stack = match p.pos.checked_add(1usize) {
+            Some(ck) => ck,
+            None => return Err(parse::err::Error::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
         parse::cur::advance(p)
     }
     if parse::cur::accept_kw(p, parse::tok::CX_IMPLS) {
@@ -163,7 +168,12 @@ pub fn panic_val(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
         parse::cur::advance(p);
         return Ok(3usize)
     }
-    let code = (core::num::Wrapping::new(1000u32) + core::num::Wrapping::new(parse::tok::KW_NEVER)).get();
+    let code = match 1000u32.checked_add(parse::tok::KW_NEVER) {
+        Some(ck) => ck,
+        None => return Err(parse::err::Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     Err(parse::cur::fail(p, parse::err::E_EXPECT, code))
 }
 
@@ -195,7 +205,12 @@ fn ref_rest(p: &mut parse::cur::P) -> Result<usize, parse::err::Error> {
     let at = p.pos;
     let mut life = 0usize;
     if parse::cur::kind(p) == parse::tok::Kind::Life {
-        life = (core::num::Wrapping::new(p.pos) + core::num::Wrapping::new(1usize)).get();
+        life = match p.pos.checked_add(1usize) {
+            Some(ck) => ck,
+            None => return Err(parse::err::Error::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
         parse::cur::advance(p)
     }
     let mut m = 0usize;
@@ -350,7 +365,12 @@ fn ty_kw(p: &mut parse::cur::P, code: u32) -> Result<usize, parse::err::Error> {
         let tr = trait_ref(p)?;
         let mut life = 0usize;
         if parse::cur::accept_ch(p, b'+') {
-            life = (core::num::Wrapping::new(p.pos) + core::num::Wrapping::new(1usize)).get();
+            life = match p.pos.checked_add(1usize) {
+                Some(ck) => ck,
+                None => return Err(parse::err::Error::Alloc(alloc::alloc::AllocError {
+                    code: 2u32,
+                })),
+            };
             parse::cur::advance(p)
         }
         return parse::ast::add2(&mut p.ast, parse::ast::Kind::TDyn, at, tr, life)

@@ -93,8 +93,8 @@ pub fn const_value(env: &types::env::Env, c: &mut lower::cx::Cx, item: usize, t:
 
 // 列挙子の構築: Some / Ok / Err (Option・Result) と、利用者の列挙型の変種 (`make.vK(..)`)。
 pub fn ctor(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::P, src: &[u8], n: parse::ast::Node, t: usize, item: usize) -> Result<lower::cx::R, resolve::Failure> {
-    let v89 = core::num::Wrapping::new(types::infer::item_owner(env, item));
-    let owner = (v89 - core::num::Wrapping::new(1usize)).get();
+    let v89 = types::infer::item_owner(env, item);
+    let owner = v89 - 1usize;
     let k = kind(env, owner);
     let fq = lower::tyk::item_fqn(env, item);
     let vname = lower::expr::last_seg(fq.as_str());
@@ -315,7 +315,7 @@ pub fn kind(env: &types::env::Env, item: usize) -> usize {
 
 // 局所 k の値 (スロットなら読み出す)。t は局所の型。
 pub fn local_val(env: &types::env::Env, c: &mut lower::cx::Cx, k: usize, t: usize) -> Result<usize, resolve::Failure> {
-    let v = (core::num::Wrapping::new(lower::cx::get_val(c, k)) - core::num::Wrapping::new(1usize)).get();
+    let v = lower::cx::get_val(c, k) - 1usize;
     if lower::cx::is_slot(c, k) {
         if lower::vec::is_hdr(env, c, t) {
             return lower::vec::load_hdr(env, c, v, t, !c.s.peek)
@@ -690,8 +690,8 @@ pub fn two_op(op: &str, a: usize, b: usize) -> Result<std::string::String, resol
 
 // 変種の値 (値のない変種 `E.B`): `make.vK()`。Option / Result の変種は対象外 (None は path で扱う)。
 pub fn unit_variant(env: &types::env::Env, c: &mut lower::cx::Cx, item: usize, t: usize) -> Result<lower::cx::R, resolve::Failure> {
-    let v653 = core::num::Wrapping::new(types::infer::item_owner(env, item));
-    let owner = (v653 - core::num::Wrapping::new(1usize)).get();
+    let v653 = types::infer::item_owner(env, item);
+    let owner = v653 - 1usize;
     if kind(env, owner) != 0usize {
         lower::cx::fail(c, "Option / Result の変種の値 (未対応)")?;
         return lower::expr::dummy(c, t)
@@ -759,11 +759,11 @@ pub fn user_method(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur:
             lower::own::emit(c, loc - 1usize, "own.use ")?
         }
         if lower::cx::is_slot(c, loc - 1usize) && self_ref && hdr_recv {
-            let v716 = core::num::Wrapping::new(lower::cx::get_val(c, loc - 1usize));
-            recv = (v716 - core::num::Wrapping::new(1usize)).get()
+            let v716 = lower::cx::get_val(c, loc - 1usize);
+            recv = v716 - 1usize
         } else if lower::cx::is_slot(c, loc - 1usize) && self_ref {
-            let v718 = core::num::Wrapping::new(lower::cx::get_val(c, loc - 1usize));
-            let slot = (v718 - core::num::Wrapping::new(1usize)).get();
+            let v718 = lower::cx::get_val(c, loc - 1usize);
+            let slot = v718 - 1usize;
             let inner_t = types::ty::strip(&c.ar, bt);
             let st0 = lower::tyk::text(env, c, inner_t)?;
             let st = refty(sdn.m, st0.as_str())?;

@@ -58,8 +58,13 @@ impl Store {
                 Some(e) => if e.kind == std::fs::FileKind::File {
                     let name = e.name.as_str();
                     if name.len() > 5usize && name.ends_with(".json") {
-                        let v60 = core::num::Wrapping::new(name.len());
-                        let w60 = (v60 - core::num::Wrapping::new(5usize)).get();
+                        let v60 = name.len();
+                        let w60 = match v60.checked_sub(5usize) {
+                            Some(ck) => ck,
+                            None => return Err(error::Error::Alloc(alloc::alloc::AllocError {
+                                code: 2u32,
+                            })),
+                        };
                         let base = match name.split_at(w60) {
                             Some((b, _)) => b,
                             None => name,
@@ -105,7 +110,13 @@ impl Store {
                 max = memo.id
             }
         }
-        Ok((core::num::Wrapping::new(max) + core::num::Wrapping::new(1i64)).get())
+        let ck1 = match max.checked_add(1i64) {
+            Some(ck) => ck,
+            None => return Err(error::Error::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
+        Ok(ck1)
     }
 
     pub fn path(&self) -> &str {

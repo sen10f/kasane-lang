@@ -61,11 +61,11 @@ fn client_receive(stream: &mut std::net::TcpStream) -> Result<usize, Error> {
         return Err(Error::BadResponse)
     }
     let length = content_length(bytes, head_end)?;
-    let v62 = core::num::Wrapping::new(head_end);
-    let w62 = (v62 + core::num::Wrapping::new(length)).get();
+    let v62 = head_end;
+    let w62 = v62 + length;
     read_body(stream, &mut data, w62)?;
     let full = data.as_slice();
-    if full.len() != (core::num::Wrapping::new(head_end) + core::num::Wrapping::new(length)).get() {
+    if full.len() != head_end + length {
         return Err(Error::BadResponse)
     }
     if !has_prefix(full, head_end, b"Hello, Kasane!") {
@@ -84,17 +84,17 @@ fn content_length(buf: &[u8], head_end: usize) -> Result<usize, Error> {
     let key = b"Content-Length: ";
     for i in core::iter::range(0usize, head_end) {
         if has_prefix(buf, i, key) {
-            let mut j = (core::num::Wrapping::new(i) + core::num::Wrapping::new(key.len())).get();
+            let mut j = i + key.len();
             let mut value = 0usize;
             let mut seen = false;
             loop {
                 match buf.get(j) {
                     Some(c) => if *c >= b'0' && *c <= b'9' {
-                        let v89 = core::num::Wrapping::new(*c);
-                        let w89 = (v89 - core::num::Wrapping::new(b'0')).get();
+                        let v89 = *c;
+                        let w89 = v89 - b'0';
                         value = value * 10usize + usize.from_u8(w89);
                         seen = true;
-                        j = (core::num::Wrapping::new(j) + core::num::Wrapping::new(1usize)).get()
+                        j = j + 1usize
                     } else {
                         break
                     },
@@ -198,9 +198,9 @@ fn parse_request_line(buf: &[u8]) -> Result<Request, Error> {
         return Err(Error::BadRequest)
     }
     let path_start = 4usize;
-    let mut i = core::num::Wrapping::new(path_start);
+    let mut i = path_start;
     loop {
-        match buf.get(i.get()) {
+        match buf.get(i) {
             Some(c) => {
                 if *c == b' ' {
                     break
@@ -208,16 +208,21 @@ fn parse_request_line(buf: &[u8]) -> Result<Request, Error> {
                 if *c == b'\r' || *c == b'\n' {
                     return Err(Error::BadRequest)
                 }
-                i = i + core::num::Wrapping::new(1usize)
+                i = match i.checked_add(1usize) {
+                    Some(ck) => ck,
+                    None => return Err(Error::Alloc(alloc::alloc::AllocError {
+                        code: 2u32,
+                    })),
+                }
             },
             None => return Err(Error::BadRequest),
         }
     }
-    if !has_prefix(buf, i.get(), b" HTTP/1.1\r\n") {
+    if !has_prefix(buf, i, b" HTTP/1.1\r\n") {
         return Err(Error::BadRequest)
     }
     Ok(Request {
-        path_end: i.get(),
+        path_end: i,
         path_start: path_start,
     })
 }

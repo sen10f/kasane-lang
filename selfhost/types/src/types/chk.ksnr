@@ -42,7 +42,12 @@ pub fn diag(cx: &mut Ctx, code: &str, line: usize, msg: &str) -> Result<(), allo
     cx.rep.out.push_str(": ")?;
     cx.rep.out.push_str(msg)?;
     cx.rep.out.push('\n')?;
-    cx.rep.errors = (core::num::Wrapping::new(cx.rep.errors) + core::num::Wrapping::new(1usize)).get();
+    cx.rep.errors = match cx.rep.errors.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(alloc::alloc::AllocError {
+            code: 2u32,
+        }),
+    };
     Ok(())
 }
 

@@ -76,11 +76,14 @@ pub fn make_token() -> Result<std::string::String, todo::error::Error> {
     bytes_to_hex(&buf)
 }
 
-#[uses()]
-#[panics(never)]
 pub fn nibble_to_char(n: u64) -> Result<char, todo::error::Error> {
     if n < 10u64 {
-        let code = (core::num::Wrapping::new(n) + core::num::Wrapping::new(48u64)).get();
+        let code = match n.checked_add(48u64) {
+            Some(ck) => ck,
+            None => return Err(error::Error::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
         let code32 = match u32.try_from_u64(code) {
             Ok(c32) => c32,
             Err(_) => return Err(error::Error::BadRequest),
@@ -90,7 +93,19 @@ pub fn nibble_to_char(n: u64) -> Result<char, todo::error::Error> {
             None => Err(error::Error::BadRequest),
         }
     } else {
-        let code = (core::num::Wrapping::new(n - 10u64) + core::num::Wrapping::new(97u64)).get();
+        let ck1 = match n.checked_sub(10u64) {
+            Some(ck) => ck,
+            None => return Err(error::Error::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
+        let ck2 = match ck1.checked_add(97u64) {
+            Some(ck) => ck,
+            None => return Err(error::Error::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
+        let code = ck2;
         let code32 = match u32.try_from_u64(code) {
             Ok(c32) => c32,
             Err(_) => return Err(error::Error::BadRequest),
@@ -102,9 +117,6 @@ pub fn nibble_to_char(n: u64) -> Result<char, todo::error::Error> {
     }
 }
 
-// u64 を 16 文字の 16 進数文字列に変換する。
-#[uses(alloc)]
-#[panics(never)]
 pub fn u64_to_hex(n: u64) -> Result<std::string::String, todo::error::Error> {
     let mut out = std::string::String::new();
     for i in core::iter::range(0u32, 16u32) {

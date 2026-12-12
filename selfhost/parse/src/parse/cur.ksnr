@@ -45,7 +45,12 @@ pub fn dot_continues(p: &P) -> bool {
 }
 
 pub fn enter(p: &mut P) -> Result<(), parse::err::Error> {
-    p.depth = (core::num::Wrapping::new(p.depth) + core::num::Wrapping::new(1usize)).get();
+    p.depth = match p.depth.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(parse::err::Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     if p.depth > MAX_DEPTH {
         return Err(fail(p, parse::err::E_DEPTH, 0u32))
     }
@@ -58,8 +63,13 @@ pub fn expect_ch(p: &mut P, ch: u8) -> Result<(), parse::err::Error> {
 
 pub fn expect_kw(p: &mut P, code: u32) -> Result<(), parse::err::Error> {
     if !accept_kw(p, code) {
-        let v60 = core::num::Wrapping::new(code);
-        let w60 = (v60 + core::num::Wrapping::new(1000u32)).get();
+        let v60 = code;
+        let w60 = match v60.checked_add(1000u32) {
+            Some(ck) => ck,
+            None => return Err(parse::err::Error::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
         return Err(fail(p, parse::err::E_EXPECT, w60))
     }
     Ok(())

@@ -35,17 +35,24 @@ pub fn acc_new() -> Result<Acc, alloc::alloc::AllocError> {
     Ok(acc)
 }
 
+#[uses(alloc)]
+#[panics(never)]
 pub fn check(acc: &mut effects::walk::Acc, tout: &types::export::Out) -> Result<(), resolve::Failure> {
     let mut d = acc_new()?;
-    let mut i = core::num::Wrapping::new(0usize);
+    let mut i = 0usize;
     for s in tout.env.srcs.as_slice().iter() {
         if s.own && !s.sig {
-            match types::env::unit(&tout.env, i.get()) {
-                Some(p) => collect(&mut d, p, s.text.as_slice(), i.get())?,
+            match types::env::unit(&tout.env, i) {
+                Some(p) => collect(&mut d, p, s.text.as_slice(), i)?,
                 None => core::mem::drop(0u8),
             }
         }
-        i = i + core::num::Wrapping::new(1usize)
+        i = match i.checked_add(1usize) {
+            Some(ck) => ck,
+            None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        }
     }
     // 辺: 型 f の欄に名前 j が出る (書かれた名前が一致する) ならば f → j。
     let mut edges = std::vec::Vec::new();

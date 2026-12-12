@@ -48,13 +48,19 @@ impl Ring {
             Some(x) => Some(*x),
             None => None,
         };
-        let v47 = core::num::Wrapping::new(self.head);
-        let w47 = (v47 + core::num::Wrapping::new(1usize)).get();
+        let v47 = self.head;
+        let w47 = match v47.checked_add(1usize) {
+            Some(ck) => ck,
+            None => return None,
+        };
         self.head = match w47.checked_rem(self.cap) {
             Some(w) => w,
             None => 0usize,
         };
-        self.len = (core::num::Wrapping::new(self.len) - core::num::Wrapping::new(1usize)).get();
+        self.len = match self.len.checked_sub(1usize) {
+            Some(ck) => ck,
+            None => return None,
+        };
         v
     }
 

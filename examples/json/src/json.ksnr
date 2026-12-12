@@ -40,15 +40,26 @@ pub enum Node {
 #[stack(4096)]
 fn array(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
     let mut items = std::vec::Vec::new();
-    let v26 = core::num::Wrapping::new(pos);
-    let w26 = (v26 + core::num::Wrapping::new(1usize)).get();
+    let v26 = pos;
+    let w26 = match v26.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     let mut i = skip_ws(src, w26);
     if src.get(i) == Some(&b']') {
         let at = push_node(doc, Node::Array {
             first: doc.links.len(),
             count: 0usize,
         })?;
-        return Ok((at, (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()))
+        let ck7x1 = match i.checked_add(1usize) {
+            Some(ck) => ck,
+            None => return Err(Error::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
+        return Ok((at, ck7x1))
     }
     let mut close = 0usize;
     loop {
@@ -57,8 +68,13 @@ fn array(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error>
         let j = skip_ws(src, after);
         match src.get(j) {
             Some(b',') => {
-                let v38 = core::num::Wrapping::new(j);
-                let w38 = (v38 + core::num::Wrapping::new(1usize)).get();
+                let v38 = j;
+                let w38 = match v38.checked_add(1usize) {
+                    Some(ck) => ck,
+                    None => return Err(Error::Alloc(alloc::alloc::AllocError {
+                        code: 2u32,
+                    })),
+                };
                 i = skip_ws(src, w38)
             },
             Some(b']') => {
@@ -76,7 +92,13 @@ fn array(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error>
         first: first,
         count: count,
     })?;
-    Ok((at, (core::num::Wrapping::new(close) + core::num::Wrapping::new(1usize)).get()))
+    let ck6x1 = match close.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
+    Ok((at, ck6x1))
 }
 
 #[uses(alloc)]
@@ -106,11 +128,27 @@ fn digits(src: &[u8], pos: usize) -> usize {
 #[uses()]
 #[panics(never)]
 fn escape(src: &[u8], pos: usize) -> Result<usize, Error> {
-    match src.get((core::num::Wrapping::new(pos) + core::num::Wrapping::new(1usize)).get()) {
+    let ck4x1 = match pos.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
+    match src.get(ck4x1) {
         None => Err(Error::Eof),
         Some(b'u') => {
-            let mut k = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(2usize)).get();
-            let stop = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(6usize)).get();
+            let mut k = match pos.checked_add(2usize) {
+                Some(ck) => ck,
+                None => return Err(Error::Alloc(alloc::alloc::AllocError {
+                    code: 2u32,
+                })),
+            };
+            let stop = match pos.checked_add(6usize) {
+                Some(ck) => ck,
+                None => return Err(Error::Alloc(alloc::alloc::AllocError {
+                    code: 2u32,
+                })),
+            };
             loop {
                 if k >= stop {
                     break
@@ -126,7 +164,13 @@ fn escape(src: &[u8], pos: usize) -> Result<usize, Error> {
             Ok(stop)
         },
         Some(c) => if *c == b'"' || *c == b'\\' || *c == b'/' || *c == b'b' || *c == b'f' || *c == b'n' || *c == b'r' || *c == b't' {
-            Ok((core::num::Wrapping::new(pos) + core::num::Wrapping::new(2usize)).get())
+            let ck1 = match pos.checked_add(2usize) {
+                Some(ck) => ck,
+                None => return Err(Error::Alloc(alloc::alloc::AllocError {
+                    code: 2u32,
+                })),
+            };
+            Ok(ck1)
         } else {
             Err(Error::BadEscape(pos))
         },
@@ -150,7 +194,12 @@ fn is_hex(c: u8) -> bool {
 
 fn literal(doc: &mut Doc, src: &[u8], pos: usize, word: &str, node: Node) -> Result<(usize, usize), Error> {
     let want = word.as_bytes();
-    let stop = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(want.len())).get();
+    let stop = match pos.checked_add(want.len()) {
+        Some(ck) => ck,
+        None => return Err(Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     match src.sub(pos, stop) {
         Some(got) => if got == want {
             let at = push_node(doc, node)?;
@@ -176,7 +225,12 @@ fn main() -> Result<(), Error> {
 fn number(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
     let mut i = pos;
     if src.get(i) == Some(&b'-') {
-        i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
+        i = match i.checked_add(1usize) {
+            Some(ck) => ck,
+            None => return Err(Error::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        }
     }
     let int_end = digits(src, i);
     if int_end == i {
@@ -184,20 +238,41 @@ fn number(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error
     }
     i = int_end;
     if src.get(i) == Some(&b'.') {
-        let v154 = core::num::Wrapping::new(i);
-        let w154 = (v154 + core::num::Wrapping::new(1usize)).get();
+        let v154 = i;
+        let w154 = match v154.checked_add(1usize) {
+            Some(ck) => ck,
+            None => return Err(Error::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
         let frac_end = digits(src, w154);
-        if frac_end == (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get() {
+        let ck3x1 = match i.checked_add(1usize) {
+            Some(ck) => ck,
+            None => return Err(Error::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
+        if frac_end == ck3x1 {
             return Err(Error::BadNumber(pos))
         }
         i = frac_end
     }
     let e = src.get(i);
     if e == Some(&b'e') || e == Some(&b'E') {
-        let mut k = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get();
+        let mut k = match i.checked_add(1usize) {
+            Some(ck) => ck,
+            None => return Err(Error::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
         let sign = src.get(k);
         if sign == Some(&b'+') || sign == Some(&b'-') {
-            k = (core::num::Wrapping::new(k) + core::num::Wrapping::new(1usize)).get()
+            k = match k.checked_add(1usize) {
+                Some(ck) => ck,
+                None => return Err(Error::Alloc(alloc::alloc::AllocError {
+                    code: 2u32,
+                })),
+            }
         }
         let exp_end = digits(src, k);
         if exp_end == k {
@@ -329,7 +404,12 @@ fn skip_ws(src: &[u8], pos: usize) -> usize {
 #[uses(alloc)]
 #[panics(never)]
 fn string(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error> {
-    let mut i = (core::num::Wrapping::new(pos) + core::num::Wrapping::new(1usize)).get();
+    let mut i = match pos.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     loop {
         match src.get(i) {
             None => return Err(Error::Eof),
@@ -341,15 +421,32 @@ fn string(doc: &mut Doc, src: &[u8], pos: usize) -> Result<(usize, usize), Error
                 if *c < 32u8 {
                     return Err(Error::Unexpected(i))
                 }
-                i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
+                i = match i.checked_add(1usize) {
+                    Some(ck) => ck,
+                    None => return Err(Error::Alloc(alloc::alloc::AllocError {
+                        code: 2u32,
+                    })),
+                }
             },
         }
     }
+    let ck5x1 = match pos.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     let at = push_node(doc, Node::Str {
-        start: (core::num::Wrapping::new(pos) + core::num::Wrapping::new(1usize)).get(),
+        start: ck5x1,
         stop: i,
     })?;
-    Ok((at, (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()))
+    let ck4x1 = match i.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
+    Ok((at, ck4x1))
 }
 
 #[uses(alloc)]

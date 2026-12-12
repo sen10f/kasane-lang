@@ -141,9 +141,12 @@ pub fn write_i64<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, v
     if value < 0i64 {
         let mut mag = 9_223_372_036_854_775_808u64;
         if value != core::num::i64::MIN {
-            mag = match u64.try_from_i64((-core::num::Wrapping::new(value)).get()) {
-                Ok(w) => w,
-                Err(_) => 0u64,
+            mag = match 0i64.checked_sub(value) {
+                Some(m) => match u64.try_from_i64(m) {
+                    Ok(w) => w,
+                    Err(_) => 0u64,
+                },
+                None => 0u64,
             }
         }
         write_mag(b, true, mag, spec)
@@ -160,28 +163,43 @@ pub fn write_i64<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, v
 #[panics(never)]
 fn write_mag<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, neg: bool, mag: u64, spec: &Spec) -> Result<(), alloc::alloc::AllocError> {
     let radix = u64.from_u32(spec.radix);
-    let mut n = core::num::Wrapping::new(1usize);
+    let mut n = 1usize;
     let mut div = 1u64;
     let mut quot = match mag.checked_div(div) {
         Some(w) => w,
         None => 0u64,
     };
     while quot >= radix {
-        div = (core::num::Wrapping::new(div) * core::num::Wrapping::new(radix)).get();
-        n = n + core::num::Wrapping::new(1usize);
+        div = match div.checked_mul(radix) {
+            Some(w) => w,
+            None => return Err(alloc::alloc::AllocError {
+                code: 2u32,
+            }),
+        };
+        n = match n.checked_add(1usize) {
+            Some(w) => w,
+            None => return Err(alloc::alloc::AllocError {
+                code: 2u32,
+            }),
+        };
         quot = match mag.checked_div(div) {
             Some(w) => w,
             None => 0u64,
         }
     }
-    let mut total = n.get();
+    let mut total = n;
     if neg {
-        total = (n + core::num::Wrapping::new(1usize)).get()
+        total = match n.checked_add(1usize) {
+            Some(w) => w,
+            None => return Err(alloc::alloc::AllocError {
+                code: 2u32,
+            }),
+        }
     }
-    let mut fill_n = 0usize;
-    if spec.width > total {
-        fill_n = (core::num::Wrapping::new(spec.width) - core::num::Wrapping::new(total)).get()
-    }
+    let fill_n = match spec.width.checked_sub(total) {
+        Some(w) => w,
+        None => 0usize,
+    };
     let zeros = spec.fill == '0' && !spec.left;
     if neg && zeros {
         b.push('-')?
@@ -217,10 +235,10 @@ fn write_mag<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, neg: 
 #[uses(alloc)]
 #[panics(never)]
 pub fn write_str<A: alloc::alloc::Allocator>(b: &mut alloc::string::String<A>, text: &str, spec: &Spec) -> Result<(), alloc::alloc::AllocError> {
-    let mut fill_n = 0usize;
-    if spec.width > text.len() {
-        fill_n = (core::num::Wrapping::new(spec.width) - core::num::Wrapping::new(text.len())).get()
-    }
+    let fill_n = match spec.width.checked_sub(text.len()) {
+        Some(w) => w,
+        None => 0usize,
+    };
     if !spec.left {
         pad(b, spec.fill, fill_n)?
     }

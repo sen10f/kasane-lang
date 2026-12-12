@@ -126,8 +126,12 @@ impl Vec {
         match self.buf.insert_within_cap(index, value) {
             Ok(_) => Ok(()),
             Err(back) => {
-                let gw = core::num::Wrapping::new(self.buf.cap());
-                let grow_to = (gw * core::num::Wrapping::new(2usize) + core::num::Wrapping::new(4usize)).get();
+                let grow_to = match grow_target(self.buf.cap()) {
+                    Some(n) => n,
+                    None => return Err(InsertError::Alloc(alloc::alloc::AllocError {
+                        code: 2u32,
+                    })),
+                };
                 match self.buf.grow(grow_to) {
                     Ok(_grown) => {
                     },
@@ -167,8 +171,12 @@ impl Vec {
         match self.buf.push_within_cap(value) {
             Ok(_) => Ok(()),
             Err(back) => {
-                let gw = core::num::Wrapping::new(self.buf.cap());
-                let grow_to = (gw * core::num::Wrapping::new(2usize) + core::num::Wrapping::new(4usize)).get();
+                let grow_to = match grow_target(self.buf.cap()) {
+                    Some(n) => n,
+                    None => return Err(alloc::alloc::AllocError {
+                        code: 2u32,
+                    }),
+                };
                 match self.buf.grow(grow_to) {
                     Ok(_grown) => {
                     },
@@ -193,15 +201,21 @@ impl Vec {
     #[uses(alloc)]
     #[panics(never)]
     pub fn reserve<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, additional: usize) -> Result<(), alloc::alloc::AllocError> {
-        let want = (core::num::Wrapping::new(self.buf.len()) + core::num::Wrapping::new(additional)).get();
+        let want = match self.buf.len().checked_add(additional) {
+            Some(n) => n,
+            None => return Err(alloc::alloc::AllocError {
+                code: 2u32,
+            }),
+        };
         let cap = self.buf.cap();
         if want > cap {
-            let w164 = core::num::Wrapping::new(cap);
-            let doubled = (w164 * core::num::Wrapping::new(2usize) + core::num::Wrapping::new(4usize)).get();
-            let target = if want > doubled {
-                want
-            } else {
-                doubled
+            let target = match grow_target(cap) {
+                Some(doubled) => if want > doubled {
+                    want
+                } else {
+                    doubled
+                },
+                None => want,
             };
             match self.buf.grow(target) {
                 Ok(_grown) => {
@@ -216,5 +230,14 @@ impl Vec {
     #[panics(never)]
     pub fn truncate<T, A: alloc::alloc::Allocator>(self: &mut Vec<T, A>, length: usize) {
         self.buf.truncate(length)
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn grow_target(cap: usize) -> Option<usize> {
+    match cap.checked_mul(2usize) {
+        Some(d) => d.checked_add(4usize),
+        None => None,
     }
 }

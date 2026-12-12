@@ -81,7 +81,10 @@ pub fn column_stats(tbl: &csvtool::table::Table, col: usize) -> Result<Stats, cs
 // ASCII の 1 桁を i64 にする (数字以外は None)。
 fn digit(c: char) -> Option<i64> {
     if c >= '0' && c <= '9' {
-        let d = (core::num::Wrapping::new(c.to_u32()) - core::num::Wrapping::new('0'.to_u32())).get();
+        let d = match c.to_u32().checked_sub('0'.to_u32()) {
+            Some(ck) => ck,
+            None => return None,
+        };
         Some(i64.from_u32(d))
     } else {
         None
@@ -230,7 +233,7 @@ pub fn parse_num(text: &str) -> Option<i64> {
     }
     let mut it = body.chars();
     let mut int_part = 0i64;
-    let mut int_len = core::num::Wrapping::new(0usize);
+    let mut int_len = 0usize;
     loop {
         match it.next() {
             Some('.') => break,
@@ -239,7 +242,10 @@ pub fn parse_num(text: &str) -> Option<i64> {
                     Some(m) => match m.checked_add(d) {
                         Some(v) => {
                             int_part = v;
-                            int_len = int_len + core::num::Wrapping::new(1usize)
+                            int_len = match int_len.checked_add(1usize) {
+                                Some(ck) => ck,
+                                None => return None,
+                            }
                         },
                         None => return None,
                     },
@@ -250,14 +256,22 @@ pub fn parse_num(text: &str) -> Option<i64> {
             None => break,
         }
     }
-    let mut frac = core::num::Wrapping::new(0i64);
+    let mut frac = 0i64;
     let mut frac_len = 0usize;
     loop {
         // 小数第 3 位以降は切り捨て
         match it.next() {
             Some(c) => match digit(c) {
                 Some(d) => if frac_len < 2usize {
-                    frac = frac * core::num::Wrapping::new(10i64) + core::num::Wrapping::new(d);
+                    let ck1 = match frac.checked_mul(10i64) {
+                        Some(ck) => ck,
+                        None => return None,
+                    };
+                    let ck2 = match ck1.checked_add(d) {
+                        Some(ck) => ck,
+                        None => return None,
+                    };
+                    frac = ck2;
                     frac_len = frac_len + 1usize
                 },
                 None => return None,
@@ -265,14 +279,17 @@ pub fn parse_num(text: &str) -> Option<i64> {
             None => break,
         }
     }
-    if int_len.get() == 0usize && frac_len == 0usize {
+    if int_len == 0usize && frac_len == 0usize {
         return None
     }
     if frac_len == 1usize {
-        frac = frac * core::num::Wrapping::new(10i64)
+        frac = match frac.checked_mul(10i64) {
+            Some(ck) => ck,
+            None => return None,
+        }
     }
     match int_part.checked_mul(100i64) {
-        Some(base) => match base.checked_add(frac.get()) {
+        Some(base) => match base.checked_add(frac) {
             Some(v) => {
                 if neg {
                     return v.checked_neg()

@@ -16,31 +16,41 @@ fn main() -> Result<(), resolve::Failure> {
     let tout = types::export::run(pkg, std_dir)?;
     let mut rep = resolve::report::new()?;
     let mut tab = borrow::base::tab_new();
-    let mut k = core::num::Wrapping::new(0usize);
+    let mut k = 0usize;
     for s in tout.env.srcs.as_slice().iter() {
         if s.own && !s.sig {
-            match types::env::unit(&tout.env, k.get()) {
+            match types::env::unit(&tout.env, k) {
                 Some(p) => borrow::tabfill::types(&mut tab, p, s.text.as_slice())?,
                 None => core::mem::drop(0u8),
             }
         }
-        k = k + core::num::Wrapping::new(1usize)
+        k = match k.checked_add(1usize) {
+            Some(ck) => ck,
+            None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        }
     }
-    k = core::num::Wrapping::new(0usize);
+    k = 0usize;
     for s in tout.env.srcs.as_slice().iter() {
         if s.own && !s.sig {
-            match types::env::unit(&tout.env, k.get()) {
+            match types::env::unit(&tout.env, k) {
                 Some(p) => borrow::tabfill::fns(&mut tab, p, s.text.as_slice())?,
                 None => core::mem::drop(0u8),
             }
         }
-        k = k + core::num::Wrapping::new(1usize)
+        k = match k.checked_add(1usize) {
+            Some(ck) => ck,
+            None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        }
     }
     let mut out = std::string::String::new();
-    let mut errors = core::num::Wrapping::new(0usize);
-    let mut undec = core::num::Wrapping::new(0usize);
-    let mut files = core::num::Wrapping::new(0usize);
-    k = core::num::Wrapping::new(0usize);
+    let mut errors = 0usize;
+    let mut undec = 0usize;
+    let mut files = 0usize;
+    k = 0usize;
     for s in tout.env.srcs.as_slice().iter() {
         if s.own && !s.sig {
             match resolve::parse_file(s.text.as_slice(), s.path.as_str(), s.sig, &mut rep)? {
@@ -50,24 +60,44 @@ fn main() -> Result<(), resolve::Failure> {
                         buf.push(*b)?
                     }
                     let mut cx = borrow::cx::new(p, buf, s.path.as_str())?;
-                    cx.tcls = borrow::tcls::table(&tout, k.get(), &tab)?;
+                    cx.tcls = borrow::tcls::table(&tout, k, &tab)?;
                     borrow::fns::check_file(&tab, &mut cx)?;
                     out.push_str(cx.rep.out.as_str())?;
-                    errors = errors + core::num::Wrapping::new(cx.rep.errors);
-                    undec = undec + core::num::Wrapping::new(cx.rep.undec);
-                    files = files + core::num::Wrapping::new(1usize)
+                    errors = match errors.checked_add(cx.rep.errors) {
+                        Some(ck) => ck,
+                        None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                            code: 2u32,
+                        })),
+                    };
+                    undec = match undec.checked_add(cx.rep.undec) {
+                        Some(ck) => ck,
+                        None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                            code: 2u32,
+                        })),
+                    };
+                    files = match files.checked_add(1usize) {
+                        Some(ck) => ck,
+                        None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                            code: 2u32,
+                        })),
+                    }
                 },
                 None => core::mem::drop(0u8),
             }
         }
-        k = k + core::num::Wrapping::new(1usize)
+        k = match k.checked_add(1usize) {
+            Some(ck) => ck,
+            None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        }
     }
     out.push_str("summary errors ")?;
-    out.push_u64(u64.from_usize(errors.get()))?;
+    out.push_u64(u64.from_usize(errors))?;
     out.push_str(" undec ")?;
-    out.push_u64(u64.from_usize(undec.get()))?;
+    out.push_u64(u64.from_usize(undec))?;
     out.push_str(" files ")?;
-    out.push_u64(u64.from_usize(files.get()))?;
+    out.push_u64(u64.from_usize(files))?;
     out.push('\n')?;
     std::io::print_line(out.as_str())?;
     Ok(())

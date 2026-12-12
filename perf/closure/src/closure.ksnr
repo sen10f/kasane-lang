@@ -16,8 +16,8 @@ fn main() -> Result<(), std::io::Error> {
     let k = 7u64;
     let total = apply_n(
         |x: u64| -> u64 {
-            let v17 = core::num::Wrapping::new(x);
-            (v17 * core::num::Wrapping::new(k) + core::num::Wrapping::new(1u64)).get()
+            let v17 = x;
+            v17 * k + 1u64
         },
         N,
     );

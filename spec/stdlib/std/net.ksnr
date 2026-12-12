@@ -161,23 +161,36 @@ pub fn connect_timeout(address: &str, ms: u64) -> Result<TcpStream, Error> {
 #[uses()]
 #[panics(never)]
 fn dec(s: &[u8], from: usize, to: usize, max: usize) -> usize {
-    let bad = (core::num::Wrapping::new(max) + core::num::Wrapping::new(1usize)).get();
-    let n = (core::num::Wrapping::new(to) - core::num::Wrapping::new(from)).get();
-    if to <= from || n > 5usize || n > 1usize && at(s, from) == 48usize {
+    let bad = (core::num::Saturating::new(max) + core::num::Saturating::new(1usize)).get();
+    if to <= from {
         return bad
     }
-    let mut v = core::num::Wrapping::new(0usize);
+    let n = match to.checked_sub(from) {
+        Some(d) => d,
+        None => return bad,
+    };
+    if n > 5usize || n > 1usize && at(s, from) == 48usize {
+        return bad
+    }
+    let mut v = 0usize;
     for i in core::iter::range(from, to) {
         let c = at(s, i);
         if c < 48usize || c > 57usize {
             return bad
         }
-        v = v * core::num::Wrapping::new(10usize) + core::num::Wrapping::new(c - 48usize)
+        let scaled = match v.checked_mul(10usize) {
+            Some(m) => m,
+            None => return bad,
+        };
+        v = match scaled.checked_add(c - 48usize) {
+            Some(x) => x,
+            None => return bad,
+        }
     }
-    if v.get() > max {
+    if v > max {
         bad
     } else {
-        v.get()
+        v
     }
 }
 
@@ -186,9 +199,14 @@ fn dec(s: &[u8], from: usize, to: usize, max: usize) -> usize {
 fn hexnum(s: &[u8], from: usize, to: usize) -> usize {
     let mut v = 0usize;
     for i in core::iter::range(from, to) {
-        let w157 = core::num::Wrapping::new(v);
-        let w157a = w157 * core::num::Wrapping::new(16usize);
-        v = (w157a + core::num::Wrapping::new(hexval(at(s, i)) & 15usize)).get()
+        let scaled = match v.checked_mul(16usize) {
+            Some(m) => m,
+            None => return v,
+        };
+        v = match scaled.checked_add(hexval(at(s, i)) & 15usize) {
+            Some(x) => x,
+            None => return v,
+        }
     }
     v
 }
@@ -474,7 +492,7 @@ pub fn resolve(host: &str, port: u16) -> Result<std::vec::Vec<std::string::Strin
                 },
                 Err(_) => return Err(oom()),
             }
-            start = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
+            start = i + 1usize
         }
     }
     Ok(out)

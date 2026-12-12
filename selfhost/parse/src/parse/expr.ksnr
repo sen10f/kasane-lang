@@ -57,8 +57,13 @@ fn bin_level(p: &mut parse::cur::P, lv: usize, ns: bool) -> Result<usize, parse:
     if lv == 5usize {
         return unary(p, ns)
     }
-    let v49 = core::num::Wrapping::new(lv);
-    let w49 = (v49 + core::num::Wrapping::new(1usize)).get();
+    let v49 = lv;
+    let w49 = match v49.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(parse::err::Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     let mut l = bin_level(p, w49, ns)?;
     loop {
         let op = parse::cur::tok(p);
@@ -66,8 +71,13 @@ fn bin_level(p: &mut parse::cur::P, lv: usize, ns: bool) -> Result<usize, parse:
             break
         }
         parse::cur::advance(p);
-        let v56 = core::num::Wrapping::new(lv);
-        let w56 = (v56 + core::num::Wrapping::new(1usize)).get();
+        let v56 = lv;
+        let w56 = match v56.checked_add(1usize) {
+            Some(ck) => ck,
+            None => return Err(parse::err::Error::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
         let r = bin_level(p, w56, ns)?;
         l = bin(p, op, l, r)?
     }

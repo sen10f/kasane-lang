@@ -178,7 +178,7 @@ pub fn format_source(text: &str) -> Result<std::string::String, Failure> {
             let (s, e) = def_range(d, &lines);
             let chunk = def_text(s, e, &lines)?;
             out.push_str(chunk.as_str())?;
-            if (core::num::Wrapping::new(ki) + core::num::Wrapping::new(1usize)).get() < g0len {
+            if ki + 1usize < g0len {
                 out.push('\n')?
             }
         }
@@ -760,12 +760,22 @@ pub fn scan_defs(lines: &[std::string::String]) -> Result<std::vec::Vec<Def>, Fa
             i = i + 1usize;
             continue
         }
-        let ln = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get();
+        let ln = match i.checked_add(1usize) {
+            Some(ck) => ck,
+            None => return Err(Failure::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
         let name = name_of(kw, s.as_str())?;
         let mut end_line = 0usize;
         if has_body(kw) {
-            let v738 = core::num::Wrapping::new(i);
-            let w738 = (v738 + core::num::Wrapping::new(1usize)).get();
+            let v738 = i;
+            let w738 = match v738.checked_add(1usize) {
+                Some(ck) => ck,
+                None => return Err(Failure::Alloc(alloc::alloc::AllocError {
+                    code: 2u32,
+                })),
+            };
             for j in core::iter::range(w738, n) {
                 let sj = match lines.get(j) {
                     Some(x) => match std::string::String::from_str(x.as_str()) {
@@ -775,7 +785,7 @@ pub fn scan_defs(lines: &[std::string::String]) -> Result<std::vec::Vec<Def>, Fa
                     None => break,
                 };
                 if is_end_line(sj.as_str(), name.as_str()) {
-                    end_line = (core::num::Wrapping::new(j) + core::num::Wrapping::new(1usize)).get();
+                    end_line = j + 1usize;
                     break
                 }
             }

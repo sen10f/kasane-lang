@@ -421,8 +421,8 @@ pub fn recv_call(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::P
     if loc != 0usize {
         rty = lower::cx::tyof_t(c, loc - 1usize);
         if lower::cx::is_slot(c, loc - 1usize) && lower::vec::is_hdr(env, c, rty) {
-            let v394 = core::num::Wrapping::new(lower::cx::get_val(c, loc - 1usize));
-            let w394 = (v394 - core::num::Wrapping::new(1usize)).get();
+            let v394 = lower::cx::get_val(c, loc - 1usize);
+            let w394 = v394 - 1usize;
             vs.push(w394)?
         } else {
             let rv = lower::opt::local_val(env, c, loc - 1usize, rty)?;

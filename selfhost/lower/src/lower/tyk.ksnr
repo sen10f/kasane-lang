@@ -949,8 +949,8 @@ pub fn vec_item(env: &types::env::Env, c: &mut lower::cx::Cx, f: usize) -> Resul
     };
     let mut v = 0usize;
     for b in num.as_bytes().iter() {
-        let v900 = core::num::Wrapping::new(*b);
-        let w900 = (v900 - core::num::Wrapping::new(48u8)).get();
+        let v900 = *b;
+        let w900 = v900 - 48u8;
         v = v * 10usize + usize.from_u8(w900)
     }
     Ok(VECO + v)

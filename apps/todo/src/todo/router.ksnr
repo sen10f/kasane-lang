@@ -56,7 +56,10 @@ pub fn extract_session_token(cookie_header: &str) -> Option<std::string::String>
         Some(p) => p,
         None => return None,
     };
-    let after_name_start = (core::num::Wrapping::new(start) + core::num::Wrapping::new(name.len())).get();
+    let after_name_start = match start.checked_add(name.len()) {
+        Some(ck) => ck,
+        None => return None,
+    };
     let (_, after_name) = match cookie_header.split_at(after_name_start) {
         Some(pair) => pair,
         None => return None,
@@ -124,7 +127,12 @@ pub fn login(db: &mut todo::store::Store, body: &str, ttl_seconds: u64) -> Resul
         Ok(n) => n,
         Err(_) => return error_response(400u16, "bad ttl"),
     };
-    let expires_at = (core::num::Wrapping::new(now_secs) + core::num::Wrapping::new(ttl_i64)).get();
+    let expires_at = match now_secs.checked_add(ttl_i64) {
+        Some(ck) => ck,
+        None => return Err(error::Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     let token = auth::make_token()?;
     let added = db.add_session(token.as_str(), user.id, expires_at)?;
     let mut response = http::json_response(200u16, model::session_to_json(added)?);

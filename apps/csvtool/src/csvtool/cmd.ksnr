@@ -110,8 +110,13 @@ pub fn cols(start: usize) -> Result<(), csvtool::error::Error> {
         match h.get(i) {
             Some(name) => {
                 let mut line = std::string::String::new();
-                let v104 = core::num::Wrapping::new(i);
-                let w104 = (v104 + core::num::Wrapping::new(1usize)).get();
+                let v104 = i;
+                let w104 = match v104.checked_add(1usize) {
+                    Some(ck) => ck,
+                    None => return Err(error::Error::Alloc(alloc::alloc::AllocError {
+                        code: 2u32,
+                    })),
+                };
                 line.push_u64(u64.from_usize(w104))?;
                 core::mem::drop(line.push('\t')?);
                 line.push_str(name.as_str())?;
@@ -140,11 +145,21 @@ pub fn count(start: usize) -> Result<(), csvtool::error::Error> {
 #[panics(never)]
 pub fn groupby(start: usize) -> Result<(), csvtool::error::Error> {
     let path = arg_at(start)?;
-    let v126 = core::num::Wrapping::new(start);
-    let w126 = (v126 + core::num::Wrapping::new(1usize)).get();
+    let v126 = start;
+    let w126 = match v126.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(error::Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     let key_spec = arg_at(w126)?;
-    let v127 = core::num::Wrapping::new(start);
-    let w127 = (v127 + core::num::Wrapping::new(2usize)).get();
+    let v127 = start;
+    let w127 = match v127.checked_add(2usize) {
+        Some(ck) => ck,
+        None => return Err(error::Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     let val_spec = arg_at(w127)?;
     let tbl = load_table(path)?;
     let key_col = match tbl.col_index(key_spec) {
@@ -175,8 +190,13 @@ pub fn grow_one(cur: usize, text: &str) -> usize {
 #[panics(never)]
 pub fn head(start: usize) -> Result<(), csvtool::error::Error> {
     let path = arg_at(start)?;
-    let v152 = core::num::Wrapping::new(start);
-    let w152 = (v152 + core::num::Wrapping::new(1usize)).get();
+    let v152 = start;
+    let w152 = match v152.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(error::Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     let n_text = arg_at(w152)?;
     let n = match usize.parse(n_text) {
         Ok(v) => v,
@@ -289,7 +309,12 @@ pub fn read_text(path: &str) -> Result<std::string::String, csvtool::error::Erro
 #[panics(never)]
 pub fn resolve_cols(tbl: &csvtool::table::Table, start: usize) -> Result<std::vec::Vec<usize>, csvtool::error::Error> {
     let mut cols = std::vec::Vec::new();
-    let mut i = (core::num::Wrapping::new(start) + core::num::Wrapping::new(1usize)).get();
+    let mut i = match start.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(error::Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     let n = std::env::arg_count();
     while i < n {
         match arg_at(i) {

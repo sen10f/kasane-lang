@@ -293,8 +293,8 @@ pub fn sig_ty(env: &types::env::Env, c: &mut lower::cx::Cx, item: usize, j: usiz
     let mut i = 0usize;
     while i < tps.len() {
         let tk = lower::tyk::at(tps.as_slice(), i);
-        let v275 = core::num::Wrapping::new(item);
-        let w275 = (v275 * core::num::Wrapping::new(64usize)).get();
+        let v275 = item;
+        let w275 = v275 * 64usize;
         let no = 1_000_000usize + w275 + i;
         let pt = types::ty::param(&mut c.ar, no)?;
         types::chk::push(&mut c.tc, resolve::ast::tok_text(cp, src, tk), pt, true)?;

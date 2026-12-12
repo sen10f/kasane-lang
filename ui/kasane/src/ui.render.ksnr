@@ -228,11 +228,13 @@ pub fn batch_rects(list: &[Item], out: &mut [std::display::Rect]) -> usize {
     wi
 }
 
+#[uses()]
+#[panics(never)]
 pub fn current_clip(stack: &[Clip], stack_len: usize) -> Option<Clip> {
     if stack_len == 0usize {
         None
     } else {
-        match stack.get((core::num::Wrapping::new(stack_len) - core::num::Wrapping::new(1usize)).get()) {
+        match stack.get(stack_len - 1usize) {
             Some(c) => Some(*c),
             None => None,
         }

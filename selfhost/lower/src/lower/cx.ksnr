@@ -72,16 +72,20 @@ pub struct Vs {
 
 // 並びの値を、局所 ks に順に入れる (合流の後)。
 pub fn bind_vals(c: &mut Cx, ks: &std::vec::Vec<usize>, vs: &std::vec::Vec<usize>) -> Result<(), resolve::Failure> {
-    let mut i = core::num::Wrapping::new(0usize);
-    for k in ks.as_slice().iter() {
-        match vs.as_slice().get(i.get()) {
-            Some(v) => {
-                let next = (core::num::Wrapping::new(*v) + core::num::Wrapping::new(1usize)).get();
-                set_val(c, *k, next)?
+    for i in core::iter::range(0usize, ks.len()) {
+        match ks.as_slice().get(i) {
+            Some(k) => match vs.as_slice().get(i) {
+                Some(v) => {
+                    let next = match v.checked_add(1usize) {
+                        Some(n) => n,
+                        None => return Err(overflow()),
+                    };
+                    set_val(c, *k, next)?
+                },
+                None => core::mem::drop(0u8),
             },
             None => core::mem::drop(0u8),
         }
-        i = i + core::num::Wrapping::new(1usize)
     }
     Ok(())
 }
@@ -126,13 +130,18 @@ pub fn copy_u(xs: &std::vec::Vec<usize>) -> Result<std::vec::Vec<usize>, resolve
     Ok(out)
 }
 
+fn cur_val(c: &Cx, k: usize) -> Result<usize, resolve::Failure> {
+    match get_val(c, k).checked_sub(1usize) {
+        Some(v) => Ok(v),
+        None => Err(overflow()),
+    }
+}
+
 // 可変の局所の現在の値の並び (mlist の順)。
 pub fn cur_vals(c: &Cx, ks: &std::vec::Vec<usize>) -> Result<std::vec::Vec<usize>, resolve::Failure> {
     let mut out = std::vec::Vec::new();
     for k in ks.as_slice().iter() {
-        let v116 = core::num::Wrapping::new(get_val(c, *k));
-        let w116 = (v116 - core::num::Wrapping::new(1usize)).get();
-        out.push(w116)?
+        out.push(cur_val(c, *k)?)?
     }
     Ok(out)
 }
@@ -213,8 +222,7 @@ pub fn finish(c: &mut Cx, op: std::string::String) -> Result<(), resolve::Failur
 pub fn fresh_vals(c: &mut Cx, ks: &std::vec::Vec<usize>) -> Result<std::vec::Vec<usize>, resolve::Failure> {
     let mut out = std::vec::Vec::new();
     for k in ks.as_slice().iter() {
-        let v188 = core::num::Wrapping::new(get_val(c, *k));
-        let cur = (v188 - core::num::Wrapping::new(1usize)).get();
+        let cur = cur_val(c, *k)?;
         let t = tyof(c, cur);
         out.push(newval(c, t.as_str())?)?
     }
@@ -268,20 +276,18 @@ pub fn item_at(c: &Cx, k: usize) -> usize {
 pub fn lt(a: &str, b: &str) -> bool {
     let ab = a.as_bytes();
     let bb = b.as_bytes();
-    let mut i = core::num::Wrapping::new(0usize);
-    loop {
-        match ab.get(i.get()) {
-            Some(x) => match bb.get(i.get()) {
+    for i in core::iter::range(0usize, ab.len()) {
+        match ab.get(i) {
+            Some(x) => match bb.get(i) {
                 Some(y) => if *x != *y {
                     return *x < *y
                 },
                 None => return false,
             },
-            None => return i.get() < bb.len(),
+            None => return false,
         }
-        i = i + core::num::Wrapping::new(1usize)
     }
-    false
+    ab.len() < bb.len()
 }
 
 // 可変の局所 (sc の添字 < base) の添字の並び。ループと分岐の合流で引き回す。
@@ -402,6 +408,12 @@ pub fn newval(c: &mut Cx, ty: &str) -> Result<usize, resolve::Failure> {
     let v = c.v.vty.len();
     c.v.vty.push(own(ty)?)?;
     Ok(v)
+}
+
+fn overflow() -> resolve::Failure {
+    resolve::Failure::Alloc(alloc::alloc::AllocError {
+        code: 2u32,
+    })
 }
 
 // 文字列の複製。

@@ -44,7 +44,12 @@ pub fn diag(rep: &mut Report, code: &str, line: usize, msg: &str, name: &str) ->
         rep.text.push_str(name)?
     }
     rep.text.push('\n')?;
-    rep.errors = (core::num::Wrapping::new(rep.errors) + core::num::Wrapping::new(1usize)).get();
+    rep.errors = match rep.errors.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(alloc::alloc::AllocError {
+            code: 2u32,
+        }),
+    };
     Ok(())
 }
 
@@ -137,6 +142,11 @@ pub fn syntax(rep: &mut Report, line: usize, code: u32, want: u32) -> Result<(),
         parse::tok::push_code_name(&mut rep.text, want)?
     }
     rep.text.push('\n')?;
-    rep.errors = (core::num::Wrapping::new(rep.errors) + core::num::Wrapping::new(1usize)).get();
+    rep.errors = match rep.errors.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     Ok(())
 }

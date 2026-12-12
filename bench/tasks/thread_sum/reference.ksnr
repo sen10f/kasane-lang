@@ -2,13 +2,13 @@ fn sum_in_thread(n: u64) -> u64 {
     let spawned = std::thread::spawn(
         std::alloc::SYSTEM,
         move || -> u64 {
-            let mut total = core::num::Wrapping::new(0u64);
-            let mut i = core::num::Wrapping::new(1u64);
-            while i.get() <= n {
+            let mut total = 0u64;
+            let mut i = 1u64;
+            while i <= n {
                 total = total + i;
-                i = i + core::num::Wrapping::new(1u64)
+                i = i + 1u64
             }
-            total.get()
+            total
         },
     );
     spawned.join()

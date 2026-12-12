@@ -40,8 +40,20 @@ pub fn encode(n: u64) -> Result<std::string::String, shortener::error::Error> {
     let mut out = std::string::String::new();
     let len = digits.len();
     for k in core::iter::range(0usize, len) {
-        let v41 = core::num::Wrapping::new(len);
-        let at = (v41 - core::num::Wrapping::new(k) - core::num::Wrapping::new(1usize)).get();
+        let v41 = len;
+        let ck1 = match v41.checked_sub(k) {
+            Some(ck) => ck,
+            None => return Err(error::Error::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
+        let ck2 = match ck1.checked_sub(1usize) {
+            Some(ck) => ck,
+            None => return Err(error::Error::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
+        let at = ck2;
         match digits.as_slice().get(at) {
             Some(d) => out.push(digit_char(*d))?,
             None => return Err(error::Error::Corrupt),

@@ -152,16 +152,16 @@ pub fn line_starts(text: &str) -> std::vec::Vec<usize> {
     let mut starts: std::vec::Vec<usize> = std::vec::Vec::new();
     emit::util::vec_push(&mut starts, 0usize);
     let b = text.as_bytes();
-    let mut k = core::num::Wrapping::new(0usize);
-    while k.get() < b.len() {
-        let c = match b.get(k.get()) {
+    let mut k = 0usize;
+    while k < b.len() {
+        let c = match b.get(k) {
             Some(x) => *x,
             None => 0u8,
         };
         if c == 10u8 {
-            emit::util::vec_push(&mut starts, (k + core::num::Wrapping::new(1usize)).get())
+            emit::util::vec_push(&mut starts, k + 1usize)
         }
-        k = k + core::num::Wrapping::new(1usize)
+        k = k + 1usize
     }
     starts
 }
@@ -201,7 +201,7 @@ pub fn module(g: &mut G, text: &str, entry: &str) {
         if l.starts_with("agg#") {
             emit::agg::parse_line(g, l)
         }
-        i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
+        i = i + 1usize
     }
     let mut entry_found = false;
     let mut entry_params = 0usize;
@@ -211,9 +211,9 @@ pub fn module(g: &mut G, text: &str, entry: &str) {
     while i < n {
         let l = line_at(text, &starts, i);
         if l.starts_with("fn ") {
-            let mut j = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get();
+            let mut j = i + 1usize;
             while j < n && !line_at(text, &starts, j).starts_with("end ") {
-                j = (core::num::Wrapping::new(j) + core::num::Wrapping::new(1usize)).get()
+                j = j + 1usize
             }
             if j >= n {
                 core::panic::panic("the function has no end line")
@@ -222,18 +222,18 @@ pub fn module(g: &mut G, text: &str, entry: &str) {
                 entry_found = true;
                 entry_ret = emit::ty::parse(g, emit::func::ret_text(l));
                 entry_res = emit::func::ret_text(l).starts_with("Result<");
-                let v209 = core::num::Wrapping::new(i);
-                let w209 = (v209 + core::num::Wrapping::new(1usize)).get();
+                let v209 = i;
+                let w209 = v209 + 1usize;
                 let hd = line_at(text, &starts, w209);
                 if hd.contains("%") {
-                    let v211 = core::num::Wrapping::new(emit::util::piece_count(hd, "%"));
-                    entry_params = (v211 - core::num::Wrapping::new(1usize)).get()
+                    let v211 = emit::util::piece_count(hd, "%");
+                    entry_params = v211 - 1usize
                 }
             }
             emit::func::emit_fn(g, text, &starts, i, j);
-            i = (core::num::Wrapping::new(j) + core::num::Wrapping::new(1usize)).get()
+            i = j + 1usize
         } else {
-            i = (core::num::Wrapping::new(i) + core::num::Wrapping::new(1usize)).get()
+            i = i + 1usize
         }
     }
     if !entry_found {

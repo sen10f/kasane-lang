@@ -137,7 +137,12 @@ pub fn access_at(cx: &mut Cx, idx: usize, kind: usize, tok: usize, ps: usize, pe
 // 局所 k を借用の借り手にする: 借り先 target (番号) の欄の道 [ps, pe) を借り、借り手の参照先を記録する。
 pub fn add_borrow(cx: &mut Cx, k: usize, target: usize, mutb: usize, ps: usize, pe: usize) -> Result<(), alloc::alloc::AllocError> {
     let mut l = loc(cx, k);
-    l.rf = (core::num::Wrapping::new(target) + core::num::Wrapping::new(1usize)).get();
+    l.rf = match target.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(alloc::alloc::AllocError {
+            code: 2u32,
+        }),
+    };
     match cx.dat.locs.as_mut_slice().get_mut(k) {
         Some(x) => {
             *x = l
@@ -219,7 +224,12 @@ pub fn diag(cx: &mut Cx, code: &str, tok: usize, msg: &str) -> Result<(), alloc:
     cx.rep.out.push_str(": ")?;
     cx.rep.out.push_str(msg)?;
     cx.rep.out.push('\n')?;
-    cx.rep.errors = (core::num::Wrapping::new(cx.rep.errors) + core::num::Wrapping::new(1usize)).get();
+    cx.rep.errors = match cx.rep.errors.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(alloc::alloc::AllocError {
+            code: 2u32,
+        }),
+    };
     Ok(())
 }
 

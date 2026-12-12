@@ -78,7 +78,7 @@ pub fn block(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::c
     for j in core::iter::range(0usize, cnt) {
         let s = resolve::ast::item(p, l, j);
         let sn = parse::ast::get(&p.ast, s);
-        let last = (core::num::Wrapping::new(j) + core::num::Wrapping::new(1usize)).get() == cnt;
+        let last = j + 1usize == cnt;
         out = types::ty::UNIT;
         if sn.kind == parse::ast::Kind::Let {
             let_stmt(env, ar, cx, p, src, sn)?
@@ -129,7 +129,7 @@ pub fn call(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::ch
             it = types::env::lookup(env, cx.file, name)?
         }
         if it != 0usize {
-            let item = (core::num::Wrapping::new(it) - core::num::Wrapping::new(1usize)).get();
+            let item = it - 1usize;
             let kind = item_kind(env, item);
             if kind == parse::ast::Kind::FnDef {
                 let (params, ret) = sig_of(env, ar, cx, item)?;
@@ -139,8 +139,13 @@ pub fn call(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::ch
                 return Ok(ret)
             }
             if kind == parse::ast::Kind::Variant {
-                let v126 = core::num::Wrapping::new(item_owner(env, item));
-                let enum_item = (v126 - core::num::Wrapping::new(1usize)).get();
+                let v126 = item_owner(env, item);
+                let enum_item = match v126.checked_sub(1usize) {
+                    Some(ck) => ck,
+                    None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                        code: 2u32,
+                    })),
+                };
                 let args = fresh_args(env, ar, enum_item)?;
                 let mut params = std::vec::Vec::new();
                 for j in core::iter::range(0usize, variant_arity(env, item)) {
@@ -153,8 +158,13 @@ pub fn call(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::ch
             }
         }
         if loc != 0usize {
-            let v139 = core::num::Wrapping::new(loc);
-            let w139 = (v139 - core::num::Wrapping::new(1usize)).get();
+            let v139 = loc;
+            let w139 = match v139.checked_sub(1usize) {
+                Some(ck) => ck,
+                None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                    code: 2u32,
+                })),
+            };
             let lt = types::ty::strip(ar, types::chk::ty_at(cx, w139));
             let ln = types::ty::node(ar, lt);
             if ln.k == types::ty::K::Fnty {
@@ -192,15 +202,25 @@ pub fn check_args(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut typ
     let nargs = resolve::ast::count(p, l);
     let mut expect = 0usize;
     if params.len() >= skip {
-        expect = (core::num::Wrapping::new(params.len()) - core::num::Wrapping::new(skip)).get()
+        expect = match params.len().checked_sub(skip) {
+            Some(ck) => ck,
+            None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        }
     }
     if nargs != expect {
         types::chk::diag(cx, "E2001", callline, "wrong number of arguments")?
     }
     for j in core::iter::range(0usize, resolve::ast::count(p, l)) {
         let arg = resolve::ast::item(p, l, j);
-        let v179 = core::num::Wrapping::new(j);
-        let w179 = (v179 + core::num::Wrapping::new(skip)).get();
+        let v179 = j;
+        let w179 = match v179.checked_add(skip) {
+            Some(ck) => ck,
+            None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
         let want = match params.as_slice().get(w179) {
             Some(w) => *w,
             None => types::ty::UNKNOWN,
@@ -653,14 +673,24 @@ pub fn item_of(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types:
     let rs = types::ty::strip(ar, it);
     let key = method_key(env, ar, rs, "next")?;
     let fi = types::env::get_def(&env.tab, key.as_str());
-    let v590 = core::num::Wrapping::new(fi);
-    let w590 = (v590 - core::num::Wrapping::new(1usize)).get();
+    let v590 = fi;
+    let w590 = match v590.checked_sub(1usize) {
+        Some(ck) => ck,
+        None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     let fk = item_kind(env, w590);
     if fi == 0usize || fk != parse::ast::Kind::FnDef {
         return Ok(types::ty::UNKNOWN)
     }
-    let v594 = core::num::Wrapping::new(fi);
-    let w594 = (v594 - core::num::Wrapping::new(1usize)).get();
+    let v594 = fi;
+    let w594 = match v594.checked_sub(1usize) {
+        Some(ck) => ck,
+        None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     let (params, ret) = sig_of(env, ar, cx, w594)?;
     if !params.is_empty() {
         let s0 = param_at(&params, 0usize);
@@ -896,8 +926,13 @@ pub fn method_call(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut ty
     }
     let mut fk = parse::ast::Kind::Nil;
     if it != 0usize {
-        let v803 = core::num::Wrapping::new(it);
-        let w803 = (v803 - core::num::Wrapping::new(1usize)).get();
+        let v803 = it;
+        let w803 = match v803.checked_sub(1usize) {
+            Some(ck) => ck,
+            None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
         fk = item_kind(env, w803)
     }
     if it == 0usize || fk != parse::ast::Kind::FnDef {
@@ -908,8 +943,13 @@ pub fn method_call(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut ty
         types::rec::resolved(&mut cx.rec, 2usize, 0usize);
         return Ok(types::ty::UNKNOWN)
     }
-    let v813 = core::num::Wrapping::new(it);
-    let w813 = (v813 - core::num::Wrapping::new(1usize)).get();
+    let v813 = it;
+    let w813 = match v813.checked_sub(1usize) {
+        Some(ck) => ck,
+        None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     let (params, ret) = sig_of(env, ar, cx, w813)?;
     if !params.is_empty() {
         let s0 = param_at(&params, 0usize);
@@ -1005,9 +1045,14 @@ pub fn pat(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk
             }
             return Ok(())
         }
-        let vitem = (core::num::Wrapping::new(it) - core::num::Wrapping::new(1usize)).get();
-        let v902 = core::num::Wrapping::new(item_owner(env, vitem));
-        let enum_item = (v902 - core::num::Wrapping::new(1usize)).get();
+        let vitem = it - 1usize;
+        let v902 = item_owner(env, vitem);
+        let enum_item = match v902.checked_sub(1usize) {
+            Some(ck) => ck,
+            None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
         let rn = types::ty::node(ar, rs);
         let by_ref = types::ty::node(ar, types::ty::find(ar, ty)).k == types::ty::K::Ref;
         let args = if rn.k == types::ty::K::Adt && rn.a == enum_item {
@@ -1038,8 +1083,13 @@ pub fn pat(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk
             if it != 0usize {
                 let rs = types::ty::strip(ar, ty);
                 let args = adt_args(ar, rs)?;
-                let v933 = core::num::Wrapping::new(it);
-                let w933 = (v933 - core::num::Wrapping::new(1usize)).get();
+                let v933 = it;
+                let w933 = match v933.checked_sub(1usize) {
+                    Some(ck) => ck,
+                    None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                        code: 2u32,
+                    })),
+                };
                 fty = field_ty(env, ar, cx, w933, &args, fname)?
             }
             let mut fty2 = fty;
@@ -1086,8 +1136,13 @@ pub fn path_text(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut type
     };
     let loc = types::chk::find(cx, first, false);
     if loc != 0usize {
-        let v973 = core::num::Wrapping::new(loc);
-        let w973 = (v973 - core::num::Wrapping::new(1usize)).get();
+        let v973 = loc;
+        let w973 = match v973.checked_sub(1usize) {
+            Some(ck) => ck,
+            None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
         let t = types::chk::ty_at(cx, w973);
         if rest != "" {
             // 局所に続くフィールド (`p.x`)。呼び出しの前の段でも使うので、呼び出しが決めた種別は後で上書きされる。
@@ -1099,7 +1154,7 @@ pub fn path_text(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut type
     if it == 0usize {
         return Ok(types::ty::UNKNOWN)
     }
-    let item = (core::num::Wrapping::new(it) - core::num::Wrapping::new(1usize)).get();
+    let item = it - 1usize;
     let kind = item_kind(env, item);
     if kind == parse::ast::Kind::ConstDef || kind == parse::ast::Kind::StaticDef {
         let file = item_file(env, item);
@@ -1107,8 +1162,13 @@ pub fn path_text(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut type
         return Ok(lower_in(env, ar, cx, file, cn.c)?)
     }
     if kind == parse::ast::Kind::Variant && variant_arity(env, item) == 0usize {
-        let v991 = core::num::Wrapping::new(item_owner(env, item));
-        let enum_item = (v991 - core::num::Wrapping::new(1usize)).get();
+        let v991 = item_owner(env, item);
+        let enum_item = match v991.checked_sub(1usize) {
+            Some(ck) => ck,
+            None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
         let args = fresh_args(env, ar, enum_item)?;
         return Ok(types::ty::adt(ar, enum_item, &args)?)
     }
@@ -1173,15 +1233,20 @@ pub fn push_generics(env: &types::env::Env, cx: &mut types::chk::Ctx, item: usiz
             Some(s2) => {
                 let n = parse::ast::get(&p2.ast, node);
                 let toks = types::lower::tparams(p2, n.c)?;
-                let mut k = core::num::Wrapping::new(0usize);
+                let mut k = 0usize;
                 for tk in toks.as_slice().iter() {
                     let nm = resolve::ast::tok_text(p2, s2.text.as_slice(), *tk);
-                    let v = match args.as_slice().get(k.get()) {
+                    let v = match args.as_slice().get(k) {
                         Some(a) => *a,
                         None => types::ty::UNKNOWN,
                     };
                     types::chk::push(cx, nm, v, true)?;
-                    k = k + core::num::Wrapping::new(1usize)
+                    k = match k.checked_add(1usize) {
+                        Some(ck) => ck,
+                        None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                            code: 2u32,
+                        })),
+                    }
                 }
             },
             None => core::mem::drop(0u8),
@@ -1244,10 +1309,10 @@ pub fn sig_of(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::
 #[stack(8192)]
 pub fn structlit(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::chk::Ctx, p: &parse::cur::P, src: &[u8], n: parse::ast::Node) -> Result<usize, resolve::Failure> {
     let it = types::env::lookup(env, cx.file, resolve::ast::text(src, n.a, n.b))?;
-    let v1115 = core::num::Wrapping::new(it);
-    let w1115 = (v1115 - core::num::Wrapping::new(1usize)).get();
-    let ik = item_kind(env, w1115);
-    let is_ty = it != 0usize && ik == parse::ast::Kind::TypeDef;
+    let is_ty = match it.checked_sub(1usize) {
+        Some(w) => item_kind(env, w) == parse::ast::Kind::TypeDef,
+        None => false,
+    };
     if !is_ty {
         for j in core::iter::range(0usize, resolve::ast::count(p, n.c)) {
             let fi = parse::ast::get(&p.ast, resolve::ast::item(p, n.c, j));
@@ -1255,7 +1320,12 @@ pub fn structlit(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut type
         }
         return Ok(types::ty::UNKNOWN)
     }
-    let item = (core::num::Wrapping::new(it) - core::num::Wrapping::new(1usize)).get();
+    let item = match it.checked_sub(1usize) {
+        Some(ck) => ck,
+        None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     let args = fresh_args(env, ar, item)?;
     for j in core::iter::range(0usize, resolve::ast::count(p, n.c)) {
         let fi = parse::ast::get(&p.ast, resolve::ast::item(p, n.c, j));
@@ -1314,7 +1384,12 @@ pub fn unary(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::c
 }
 
 pub fn unknown_bind(cx: &mut types::chk::Ctx, line: usize, name: &str) -> Result<(), alloc::alloc::AllocError> {
-    cx.unknown = (core::num::Wrapping::new(cx.unknown) + core::num::Wrapping::new(1usize)).get();
+    cx.unknown = match cx.unknown.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(alloc::alloc::AllocError {
+            code: 2u32,
+        }),
+    };
     types::chk::diag(cx, "E2044", line, name)
 }
 

@@ -58,7 +58,12 @@ pub fn new(env: &types::env::Env) -> Result<Rec, alloc::alloc::AllocError> {
     let mut total = 0usize;
     for p in env.units.as_slice().iter() {
         rec.base.push(total)?;
-        total = (core::num::Wrapping::new(total) + core::num::Wrapping::new(p.ast.nodes.len())).get()
+        total = match total.checked_add(p.ast.nodes.len()) {
+            Some(ck) => ck,
+            None => return Err(alloc::alloc::AllocError {
+                code: 2u32,
+            }),
+        }
     }
     for k in core::iter::range(0usize, total) {
         rec.ty.push(0usize)?;

@@ -21,8 +21,13 @@ pub fn add(start: usize) -> Result<(), notes::error::Error> {
         Some(t) => t,
         None => return Err(error::Error::Usage),
     };
-    let v20 = core::num::Wrapping::new(start);
-    let w20 = (v20 + core::num::Wrapping::new(1usize)).get();
+    let v20 = start;
+    let w20 = match v20.checked_add(1usize) {
+        Some(ck) => ck,
+        None => return Err(error::Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     let body = match std::env::arg(w20) {
         Some(b) => b,
         None => return Err(error::Error::Usage),
@@ -32,7 +37,12 @@ pub fn add(start: usize) -> Result<(), notes::error::Error> {
     let dt = std::datetime::from_unix_seconds(secs);
     let created_at = dt.to_rfc3339()?;
     let mut tags = std::vec::Vec::new();
-    let mut i = (core::num::Wrapping::new(start) + core::num::Wrapping::new(2usize)).get();
+    let mut i = match start.checked_add(2usize) {
+        Some(ck) => ck,
+        None => return Err(error::Error::Alloc(alloc::alloc::AllocError {
+            code: 2u32,
+        })),
+    };
     let n = std::env::arg_count();
     while i < n {
         match std::env::arg(i) {
@@ -210,7 +220,12 @@ pub fn pad_left(text: &str, width: usize) -> Result<std::string::String, alloc::
         out.push_str(text)?
     } else {
         out.push_str(text)?;
-        let pad_count = (core::num::Wrapping::new(width) - core::num::Wrapping::new(text.len())).get();
+        let pad_count = match width.checked_sub(text.len()) {
+            Some(ck) => ck,
+            None => return Err(alloc::alloc::AllocError {
+                code: 2u32,
+            }),
+        };
         for _ in core::iter::range(0usize, pad_count) {
             out.push(' ')?
         }

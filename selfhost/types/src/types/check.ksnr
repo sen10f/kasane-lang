@@ -54,7 +54,12 @@ pub fn fn_def(env: &types::env::Env, ar: &mut types::ty::Arena, cx: &mut types::
     let tps_tk = types::lower::tparams(p, sg.a)?;
     for tk in tps_tk.as_slice().iter() {
         let no = ar.params;
-        ar.params = (core::num::Wrapping::new(no) + core::num::Wrapping::new(1usize)).get();
+        ar.params = match no.checked_add(1usize) {
+            Some(ck) => ck,
+            None => return Err(resolve::Failure::Alloc(alloc::alloc::AllocError {
+                code: 2u32,
+            })),
+        };
         let pt = types::ty::param(ar, no)?;
         types::chk::push(cx, resolve::ast::tok_text(p, src, *tk), pt, true)?
     }

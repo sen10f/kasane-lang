@@ -317,8 +317,8 @@ pub fn forvec_path(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur:
         let loc = lower::cx::find(c, bname);
         if loc != 0usize {
             let lt = lower::cx::tyof_t(c, loc - 1usize);
-            let v306 = core::num::Wrapping::new(lower::cx::get_val(c, loc - 1usize));
-            let hv = (v306 - core::num::Wrapping::new(1usize)).get();
+            let v306 = lower::cx::get_val(c, loc - 1usize);
+            let hv = v306 - 1usize;
             return forvec(env, c, p, src, n, t, true, hv, lt)
         }
     } else {
@@ -387,8 +387,8 @@ pub fn forx(env: &types::env::Env, c: &mut lower::cx::Cx, p: &parse::cur::P, src
                 let lt = lower::cx::tyof_t(c, loc - 1usize);
                 let (_di, is_thr, _dm) = lower::opt::deref_ty(c, lt);
                 if lower::tyk::is_vec_ty(env, c, lt) || is_thr {
-                    let v374 = core::num::Wrapping::new(lower::cx::get_val(c, loc - 1usize));
-                    let hv = (v374 - core::num::Wrapping::new(1usize)).get();
+                    let v374 = lower::cx::get_val(c, loc - 1usize);
+                    let hv = v374 - 1usize;
                     return forvec(env, c, p, src, n, t, by_ref, hv, lt)
                 }
             }

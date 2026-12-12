@@ -76,14 +76,14 @@ pub fn assemble(g: &mut emit::G, entry: &str, nparams: usize, res: bool, rty: us
 pub fn cstr(g: &mut emit::G, name: &str, text: &str) {
     let mut bytes: std::vec::Vec<u8> = std::vec::Vec::new();
     let bb_b_ak = text.as_bytes();
-    let mut kk_b_ak = core::num::Wrapping::new(0usize);
-    while kk_b_ak.get() < bb_b_ak.len() {
-        let b = match bb_b_ak.get(kk_b_ak.get()) {
+    let mut kk_b_ak = 0usize;
+    while kk_b_ak < bb_b_ak.len() {
+        let b = match bb_b_ak.get(kk_b_ak) {
             Some(x) => *x,
             None => 0u8,
         };
         emit::util::push_byte(&mut bytes, b);
-        kk_b_ak = kk_b_ak + core::num::Wrapping::new(1usize)
+        kk_b_ak = kk_b_ak + 1usize
     }
     emit::util::push_byte(&mut bytes, 0u8);
     let mut esc = emit::util::new_str();
