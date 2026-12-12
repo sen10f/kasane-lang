@@ -146,7 +146,7 @@ fn t.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics neve
     std.io.print_line(r)
 end t.main
 "#;
-    let (vm, rf) = run_both("kexec_uaf", src, &[("KSN_SKIP_BORROW_DIAGS", "1")]);
+    let (vm, rf) = run_both("kexec_uaf", src, &[("KSN_SKIP_BORROW_DIAGS", "1"), ("KSN_SKIP_BORROW_VERIFY", "1")]);
     assert_eq!(vm.0, Some(101), "vm: {} {}", vm.1, vm.2);
     assert!(vm.2.contains("use after free"), "vm: {}", vm.2);
     assert_eq!(rf.0, Some(101), "kir_exec: {} {}", rf.1, rf.2);

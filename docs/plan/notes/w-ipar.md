@@ -32,3 +32,5 @@ dev 988948e7 で `cargo test --release --features test-hooks --test interp_parit
 ## par_test と test-hooks
 
 feature `test-hooks` がないと、`#![cfg(feature = "test-hooks")]` のファイル全体の試験 (interp_parity・kir_check_roots・kir_effect_link・kir_exec_holes ほか) は 0 件で「通る」。tests/run_tests.py の 2a・2b は feature 付きで別に回していたが、par_test の fast/full は回さず、取り込みの検証で漏れた。`tests/par_test.py` は `--features kasane-lang/test-hooks` を既定で付けてビルドする (外すのは `--no-test-hooks`)。
+
+追記: par_test を feature 付きで full に回すと kir_exec_holes の dead_read_is_a_use_after_free_panic も同じ原因 (検算器が先に止める) で落ちた。同じ KSN_SKIP_BORROW_VERIFY を渡して直した。full の結果: 2599 passed、他は全通過。
