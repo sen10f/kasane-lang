@@ -46,9 +46,9 @@ end bench.Inventory.count
 
 fn bench.Inventory.find_below(self: &bench.Inventory, min_qty: u32) -> Result<std.vec.Vec<std.string.String>, bench.InvError> uses [alloc] panics never
     let mut out = std.vec.Vec.new()
-    let mut i = core.num.Wrapping.new(0usize)
-    while i.get() < self.order.len() {
-        match self.order.get(i.get()) {
+    let mut i = 0usize
+    while i < self.order.len() {
+        match self.order.get(i) {
             Some(n) => {
                 let key = std.string.String.from_str(n.as_str())?
                 match self.stock.get(&key) {
@@ -64,7 +64,7 @@ fn bench.Inventory.find_below(self: &bench.Inventory, min_qty: u32) -> Result<st
             }
             None => break
         }
-        i = i + core.num.Wrapping.new(1usize)
+        i = i + 1usize
     }
     Ok(out)
 end bench.Inventory.find_below
@@ -75,13 +75,13 @@ end bench.Inventory.is_empty
 
 fn bench.Inventory.names(self: &bench.Inventory) -> Result<std.vec.Vec<std.string.String>, bench.InvError> uses [alloc] panics never
     let mut out = std.vec.Vec.new()
-    let mut i = core.num.Wrapping.new(0usize)
-    while i.get() < self.order.len() {
-        match self.order.get(i.get()) {
+    let mut i = 0usize
+    while i < self.order.len() {
+        match self.order.get(i) {
             Some(n) => out.push(n.try_clone()?)?
             None => break
         }
-        i = i + core.num.Wrapping.new(1usize)
+        i = i + 1usize
     }
     Ok(out)
 end bench.Inventory.names
@@ -101,19 +101,19 @@ fn bench.Inventory.remove(self: &mut bench.Inventory, name: &str) -> Result<benc
         Some(v) => v
         None => return Err(bench.InvError.NotFound)
     }
-    let mut j = core.num.Wrapping.new(0usize)
-    while j.get() < self.order.len() {
-        match self.order.get(j.get()) {
+    let mut j = 0usize
+    while j < self.order.len() {
+        match self.order.get(j) {
             Some(n) => {
                 if *n == probe {
-                    core.mem.drop(self.order.remove(j.get()))
+                    core.mem.drop(self.order.remove(j))
                     break
                 }
                 ()
             }
             None => break
         }
-        j = j + core.num.Wrapping.new(1usize)
+        j = j + 1usize
     }
     Ok(item)
 end bench.Inventory.remove

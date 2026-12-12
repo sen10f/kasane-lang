@@ -2,7 +2,7 @@ fn bench.fact_checked(n: u64) -> Option<u64> uses [] panics never stack 4096
     if n == 0u64 {
         return Some(1u64)
     }
-    match bench.fact_checked((core.num.Wrapping.new(n) - core.num.Wrapping.new(1u64)).get()) {
+    match bench.fact_checked(n - 1u64) {
         Some(r) => r.checked_mul(n)
         None => None
     }

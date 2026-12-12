@@ -98,13 +98,13 @@ end bench.Pricer.count
 
 fn bench.Pricer.kinds(self: &bench.Pricer) -> Result<std.vec.Vec<bench.RuleKind>, alloc.alloc.AllocError> uses [alloc] panics never
     let mut out = std.vec.Vec.new()
-    let mut i = core.num.Wrapping.new(0usize)
-    while i.get() < self.rules.len() {
-        match self.rules.get(i.get()) {
+    let mut i = 0usize
+    while i < self.rules.len() {
+        match self.rules.get(i) {
             Some(slot) => out.push(slot.rule.kind())?
             None => break
         }
-        i = i + core.num.Wrapping.new(1usize)
+        i = i + 1usize
     }
     Ok(out)
 end bench.Pricer.kinds
@@ -117,16 +117,16 @@ end bench.Pricer.new
 
 fn bench.Pricer.price(self: &bench.Pricer, base: u32) -> u32 uses [] panics never
     let mut p = base
-    let mut i = core.num.Wrapping.new(0usize)
-    while i.get() < self.rules.len() {
-        match self.rules.get(i.get()) {
+    let mut i = 0usize
+    while i < self.rules.len() {
+        match self.rules.get(i) {
             Some(slot) => {
                 p = slot.rule.apply(p)
                 ()
             }
             None => break
         }
-        i = i + core.num.Wrapping.new(1usize)
+        i = i + 1usize
     }
     p
 end bench.Pricer.price

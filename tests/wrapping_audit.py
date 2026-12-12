@@ -120,6 +120,32 @@ def simple(inner):
     return True
 
 
+def drop_parens(text):
+    """`(a + b).get()` が式の頭 (`= `・`(`・`, `・`return `・行頭) にあり、直後が行末・`,`・`)`・` {` なら、`.get()` と一緒に括弧も外す (fmt の正規形)。"""
+    i = 0
+    while True:
+        i = text.find(").get()", i)
+        if i < 0:
+            return text
+        d, o = 0, i
+        while o >= 0:
+            if text[o] == ")":
+                d += 1
+            elif text[o] == "(":
+                d -= 1
+                if d == 0:
+                    break
+            o -= 1
+        before, after = text[:o], text[i + 7:]
+        if o >= 0 and re.search(r"(= |\(|, |return |if |while |^\s*)$", before.split("\n")[-1] if "\n" in before else before) is not None \
+                and (after == "" or after[0] in "\n,)" or after.startswith(" {")):
+            inner = text[o + 1:i]
+            text = before + inner + after
+            i = o
+        else:
+            i += 1
+
+
 def strip_wrapping(text):
     new = WRAP + ".new("
     while True:
@@ -133,6 +159,7 @@ def strip_wrapping(text):
         inner = text[o + 1:c]
         text = text[:i] + (inner if simple(inner) else "(" + inner + ")") + text[c + 1:]
     text = re.sub(re.escape(WRAP) + r"<([^<>]*)>", r"\1", text)
+    text = drop_parens(text)
     text = text.replace(".get()", "")
     return None if WRAP in text else text
 
@@ -280,7 +307,7 @@ def rewrite_std(ksn):
                 if new is not None:
                     alive.setdefault(p, []).append((fn, new.split("\n"), c[1]))
     left = collections.Counter()
-    for _ in range(10):
+    for _ in range(14):
         for p, lines in orig.items():
             out = list(lines)
             for (fn, new, _n) in alive.get(p, []):
@@ -306,6 +333,13 @@ def rewrite_std(ksn):
                     left[code] += t[2]
                     print(f"  残す {os.path.relpath(p, ROOT)} {t[0][2]} {code} ({t[2]})")
             alive[p] = [t for t in alive[p] if t[0][0] != s0]
+    for p, lines in orig.items():
+        out = list(lines)
+        for (fn, new, _n) in alive.get(p, []):
+            out[fn[0]:fn[1] + 1] = new
+        open(p, "w", encoding="utf-8").write("\n".join(out))
+    errs, out = check()
+    print("最終 check-stdlib:", "通った" if errs == [] else out[:300])
     done = sum(t[2] for v in alive.values() for t in v)
     print("stdlib: 戻した", done, "残した", dict(left))
 
