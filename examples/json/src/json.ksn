@@ -35,15 +35,26 @@ end json.Node
 
 fn json.array(doc: &mut json.Doc, src: &[u8], pos: usize) -> Result<(usize, usize), json.Error> uses [alloc] panics never stack 4096
     let mut items = std.vec.Vec.new()
-    let v26 = core.num.Wrapping.new(pos)
-    let w26 = (v26 + core.num.Wrapping.new(1usize)).get()
+    let v26 = pos
+    let w26 = match v26.checked_add(1usize) {
+        Some(ck) => ck
+        None => return Err(json.Error.Alloc(alloc.alloc.AllocError {
+            code: 2u32
+        }))
+    }
     let mut i = json.skip_ws(src, w26)
     if src.get(i) == Some(&b']') {
         let at = json.push_node(doc, json.Node.Array {
             first: doc.links.len()
             count: 0usize
         })?
-        return Ok((at, (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()))
+        let ck7x1 = match i.checked_add(1usize) {
+            Some(ck) => ck
+            None => return Err(json.Error.Alloc(alloc.alloc.AllocError {
+                code: 2u32
+            }))
+        }
+        return Ok((at, ck7x1))
     }
     let mut close = 0usize
     loop {
@@ -52,8 +63,13 @@ fn json.array(doc: &mut json.Doc, src: &[u8], pos: usize) -> Result<(usize, usiz
         let j = json.skip_ws(src, after)
         match src.get(j) {
             Some(b',') => {
-                let v38 = core.num.Wrapping.new(j)
-                let w38 = (v38 + core.num.Wrapping.new(1usize)).get()
+                let v38 = j
+                let w38 = match v38.checked_add(1usize) {
+                    Some(ck) => ck
+                    None => return Err(json.Error.Alloc(alloc.alloc.AllocError {
+                        code: 2u32
+                    }))
+                }
                 i = json.skip_ws(src, w38)
             }
             Some(b']') => {
@@ -71,7 +87,13 @@ fn json.array(doc: &mut json.Doc, src: &[u8], pos: usize) -> Result<(usize, usiz
         first: first
         count: count
     })?
-    Ok((at, (core.num.Wrapping.new(close) + core.num.Wrapping.new(1usize)).get()))
+    let ck6x1 = match close.checked_add(1usize) {
+        Some(ck) => ck
+        None => return Err(json.Error.Alloc(alloc.alloc.AllocError {
+            code: 2u32
+        }))
+    }
+    Ok((at, ck6x1))
 end json.array
 
 fn json.compact(text: &str) -> Result<std.string.String, json.Error> uses [alloc] panics never
@@ -364,7 +386,12 @@ fn json.skip_ws(src: &[u8], pos: usize) -> usize uses [] panics never
 end json.skip_ws
 
 fn json.string(doc: &mut json.Doc, src: &[u8], pos: usize) -> Result<(usize, usize), json.Error> uses [alloc] panics never
-    let mut i = (core.num.Wrapping.new(pos) + core.num.Wrapping.new(1usize)).get()
+    let mut i = match pos.checked_add(1usize) {
+        Some(ck) => ck
+        None => return Err(json.Error.Alloc(alloc.alloc.AllocError {
+            code: 2u32
+        }))
+    }
     loop {
         match src.get(i) {
             None => return Err(json.Error.Eof)
@@ -376,15 +403,32 @@ fn json.string(doc: &mut json.Doc, src: &[u8], pos: usize) -> Result<(usize, usi
                 if *c < 32u8 {
                     return Err(json.Error.Unexpected(i))
                 }
-                i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
+                i = match i.checked_add(1usize) {
+                    Some(ck) => ck
+                    None => return Err(json.Error.Alloc(alloc.alloc.AllocError {
+                        code: 2u32
+                    }))
+                }
             }
         }
     }
+    let ck5x1 = match pos.checked_add(1usize) {
+        Some(ck) => ck
+        None => return Err(json.Error.Alloc(alloc.alloc.AllocError {
+            code: 2u32
+        }))
+    }
     let at = json.push_node(doc, json.Node.Str {
-        start: (core.num.Wrapping.new(pos) + core.num.Wrapping.new(1usize)).get()
+        start: ck5x1
         stop: i
     })?
-    Ok((at, (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()))
+    let ck4x1 = match i.checked_add(1usize) {
+        Some(ck) => ck
+        None => return Err(json.Error.Alloc(alloc.alloc.AllocError {
+            code: 2u32
+        }))
+    }
+    Ok((at, ck4x1))
 end json.string
 
 fn json.value(doc: &mut json.Doc, src: &[u8], pos: usize) -> Result<(usize, usize), json.Error> uses [alloc] panics never stack 4096

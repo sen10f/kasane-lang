@@ -506,8 +506,12 @@ def main():
                 pkgs.append(d)
     tot = [0, 0]
     order = ["selfhost/borrow", "selfhost/effects", "selfhost/lower", "selfhost/emit", "selfhost/fmt", "selfhost/types", "selfhost/resolve", "selfhost/parse"]
-    rank = lambda d: next((i for i, o in enumerate(order) if os.path.relpath(d, wa.ROOT) == o), -1)
-    for pkg in sorted(pkgs, key=lambda d: (rank(d) if rank(d) >= 0 else -1, d)):
+    def key(d):
+        rel = os.path.relpath(d, wa.ROOT)
+        g = 2 if rel.startswith("selfhost") else 1 if rel.startswith("ui") else 0  # 利用する側 (examples・apps) から、ui、selfhost の順
+        r = next((i for i, o in enumerate(order) if rel == o), -1)
+        return (g, r, -rel.count("/"), rel)
+    for pkg in sorted(pkgs, key=key):
         if a.only and a.only not in os.path.relpath(pkg, wa.ROOT):
             continue
         d, f = run(a.ksn, pkg)
