@@ -124,6 +124,12 @@ pub(crate) mod agg;
 pub mod debug;
 
 /// 下ろしの結果: 対象になった関数と、未対応の関数 (鍵, 理由)。
+/// 隠しの切り替え (試験用。debug か feature `test-hooks` のときだけ): `KSN_SKIP_BORROW_VERIFY` のとき、検算器の借用の検算 (所有の注記) の拒否を外す。
+/// 前段の借用診断を `KSN_SKIP_BORROW_DIAGS` で外した穴の形を実行時の検査 (解放済みの値の読み) で確かめる試験が、検算器に先に止められないため。
+pub fn skip_borrow_verify() -> bool {
+    cfg!(any(debug_assertions, feature = "test-hooks")) && std::env::var_os("KSN_SKIP_BORROW_VERIFY").is_some()
+}
+
 pub struct Lowered {
     pub module: Module,
     /// 検算器の借用の検算 (`kverify::borrow`) が拒んだ関数 (鍵, 理由)。関数は落とさない (`module` に残る)。
@@ -3520,7 +3526,9 @@ fn lower_defs_with(p: &Program, user: &[usize], entry: Option<&str>, test_def: O
             let mut borrow_rej: Vec<(String, String)> = vec![];
             for (key, msg) in kir::verify_module(&m) {
                 if msg.contains(crate::kverify::borrow::BORROW_MARK) {
-                    borrow_rej.push((key, msg));
+                    if !skip_borrow_verify() {
+                        borrow_rej.push((key, msg));
+                    }
                     continue;
                 }
                 if std::env::var_os("KSN_DUMP_BAD").is_some() {

@@ -4,7 +4,7 @@
 使い方 (stage0 の中でも、リポジトリのどこからでも可):
   python3 tests/par_test.py [--tier fast|slow|full] [--jobs N]
 
-- 試験のバイナリの一覧は `cargo test --release --no-run --message-format=json` で取る。
+- 試験のバイナリの一覧は `cargo test --release --features test-hooks --no-run --message-format=json` で取る (feature test-hooks が要る試験を 0 件で通さないため。外すのは `--no-test-hooks`)。
 - `--jobs N` 本ずつ並列に走らせ、各バイナリには `--test-threads = CPU の数 / N` を渡す。
   既定の N は CPU の数の 1/4 (最小 2)。cargo-nextest は使わない。
 - `--tier fast` は tests/slow_tests.txt の遅いバイナリを除く。`--tier slow` はその遅いバイナリだけ。`--tier full` は全部 (既定)。
@@ -41,7 +41,7 @@ def read_slow():
     return names
 
 
-def list_binaries(profile='release', no_llvm=False, only_tests=None):
+def list_binaries(profile='release', no_llvm=False, only_tests=None, hooks=True):
     """試験のバイナリ (name, exe) の一覧。ビルドに失敗したら (None, 出力)。"""
     cmd = ['cargo', 'test']
     if profile == 'release':
@@ -50,6 +50,9 @@ def list_binaries(profile='release', no_llvm=False, only_tests=None):
         cmd.extend(['--profile', profile])
     if no_llvm:
         cmd.append('--no-default-features')
+    # 隠しの切り替え (feature test-hooks) が要る試験 (interp_parity・kir_check_roots ほか) は、feature なしだと 0 件で通ってしまう。既定で付ける。
+    if hooks:
+        cmd.extend(['--features', 'kasane-lang/test-hooks'])
     if only_tests:
         for t in only_tests:
             cmd.extend(['--test', t])
@@ -100,6 +103,7 @@ def main():
     ap.add_argument('--jobs', type=int, default=None)
     ap.add_argument('--profile', choices=['release', 'dev-fast', 'dev'], default='release')
     ap.add_argument('--no-llvm', action='store_true', help='--no-default-features でビルド (CARGO_TARGET_DIR=stage0/target/nodef)')
+    ap.add_argument('--no-test-hooks', action='store_true', help='feature test-hooks を付けずにビルド (既定は付ける。隠しの切り替えが要る試験が 0 件で通るのを防ぐ)')
     ap.add_argument('--test', action='append', default=[], help='対象バイナリ名を限定 (複数回またはカンマ区切り)')
     args = ap.parse_args()
 
@@ -112,7 +116,7 @@ def main():
     threads = max(1, cpu // jobs)
 
     t_all = time.monotonic()
-    bins, err = list_binaries(profile=args.profile, no_llvm=args.no_llvm, only_tests=only_tests or None)
+    bins, err = list_binaries(profile=args.profile, no_llvm=args.no_llvm, only_tests=only_tests or None, hooks=not args.no_test_hooks)
     build_dt = time.monotonic() - t_all
     if bins is None:
         print('FAIL cargo test --no-run (ビルド)')

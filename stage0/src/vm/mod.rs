@@ -61,7 +61,7 @@ fn prepare_roots(lo: &Lowered, entry: &str, extra: &[&str]) -> Result<bc::Prog, 
     roots.extend(extra.iter().copied().filter(|k| lo.module.find(k).is_some()));
     let m = lo.module.reachable_from(&roots);
     tick("reachable");
-    let errs = crate::kir::verify_module(&m);
+    let errs: Vec<_> = crate::kir::verify_module(&m).into_iter().filter(|e| !(kir_lower::skip_borrow_verify() && e.1.contains(crate::kverify::borrow::BORROW_MARK))).collect();
     tick("verify");
     if let Some(e) = errs.first() {
         return Err(format!("KIR の検査に失敗: {} {}", e.0, e.1));
@@ -164,7 +164,7 @@ fn run_ref(lo: &Lowered, entry: &str, args: &[String]) -> Result<i32, String> {
         return Err(root_reason(lo, entry));
     }
     let m = lo.module.reachable_from(&[entry, kir_lower::debug::ENTRY_DEBUG]);
-    if let Some(e) = crate::kir::verify_module(&m).first() {
+    if let Some(e) = crate::kir::verify_module(&m).iter().find(|e| !(kir_lower::skip_borrow_verify() && e.1.contains(crate::kverify::borrow::BORROW_MARK))) {
         return Err(format!("KIR の検査に失敗: {} {}", e.0, e.1));
     }
     *crate::kir_exec::PANIC_BUF.lock().unwrap_or_else(|e| e.into_inner()) = Some(vec![]);
