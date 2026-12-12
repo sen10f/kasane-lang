@@ -1,6 +1,6 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:b46cf44cea4acd93ce855136b39ec9591c67b409f84d0b8b6581fb93a3b16e36"
+stdlib = "sha256:3c32c0d09fca3996172962e937c374e6ad2da15ef5d7ce8f5e17a8c6fa4d5db1"
 effect_table = 2
 kir_hash = 2
 ruleset = "edition=1;rules=1;effect_table=2;rules_hash=bc6aaa2089febf36e8096ae3ed5b8a38fb4f66eac75ed035cca21893988a783f"

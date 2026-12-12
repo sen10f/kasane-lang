@@ -1,6 +1,6 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:b46cf44cea4acd93ce855136b39ec9591c67b409f84d0b8b6581fb93a3b16e36"
+stdlib = "sha256:3c32c0d09fca3996172962e937c374e6ad2da15ef5d7ce8f5e17a8c6fa4d5db1"
 effect_table = 2
 kir_hash = 2
 scope = { "io.fs.read" = ["/usr/share/fonts"], "io.fs.write" = ["/tmp/opencode"] }
@@ -9,7 +9,7 @@ ruleset = "edition=1;rules=1;effect_table=2;rules_hash=bc6aaa2089febf36e8096ae3e
 [[package]]
 name = "ui"
 source = "path+../../ui/kasane"
-hash = "sha256:e3bb0553561e30863c1827e1ab4cebdba5281d543f3c35547ec78eee8f2da5c5"
+hash = "sha256:b34b9412da47f72ebf6794e51699c8782d778e951bddaefcd0cddd2e73cef255"
 deps = ["ui_event"]
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -310,7 +310,7 @@ kir = "sha256:a84705fe056af9110b73754d7aea056c25ff9cf15fc6da1edd093426701325fb"
 fqn = "ui.render.current_clip"
 sig = "fn ui.render.current_clip(stack: &[ui.render.Clip], stack_len: usize) -> Option<ui.render.Clip> uses [] panics never pub"
 term = "total"
-kir = "sha256:b4391f5ec8b70241709ac7d7e70e8b8ca9d80230d4d6959fb0e34b04b910da40"
+kir = "sha256:fd723bcb421f781a27434c9f1dfa85bb3ec770a5998c586ac145c047589f1920"
 [[package.api]]
 fqn = "ui.render.emit_glyph"
 sig = "fn ui.render.emit_glyph(g: ui.render.GlyphRun, out: &mut [std.display.GlyphQuad], wi: usize) -> usize uses [] panics never pub"

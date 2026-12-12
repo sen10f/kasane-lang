@@ -1,6 +1,6 @@
 version = 4
 ksn = "0.1.0-alpha.1"
-stdlib = "sha256:b46cf44cea4acd93ce855136b39ec9591c67b409f84d0b8b6581fb93a3b16e36"
+stdlib = "sha256:3c32c0d09fca3996172962e937c374e6ad2da15ef5d7ce8f5e17a8c6fa4d5db1"
 effect_table = 2
 kir_hash = 2
 scope = { "io.fs.read" = ["/"] }
@@ -9,7 +9,7 @@ ruleset = "edition=1;rules=1;effect_table=2;rules_hash=bc6aaa2089febf36e8096ae3e
 [[package]]
 name = "parse"
 source = "path+../parse"
-hash = "sha256:9cfc91c27ae44ec47ae1f2f25c82cc092eeb0dc07660e884722df2d2c0c220cc"
+hash = "sha256:6682a4104ad755ac4c4e9b48a2e65f04113d265fc1d4bd35c1f32545a62b014a"
 deps = []
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -255,7 +255,7 @@ kir = "sha256:ee0bd0caaaaadf6e4a6e0f96065ca492a70ac8da13eb59a63ce8254a343392c7"
 fqn = "parse.cur.enter"
 sig = "fn parse.cur.enter(p: &mut parse.cur.P) -> Result<(), parse.err.Error> uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:f6f8d26b855d7c1507a010ade4ef9f61b92dfe9915f3aea7654c5cf6157bce6f"
+kir = "sha256:75b9c5da2b08db62990c739709002ab52d642312c59e3572fbac9789882a81ed"
 [[package.api]]
 fqn = "parse.cur.expect_ch"
 sig = "fn parse.cur.expect_ch(p: &mut parse.cur.P, ch: u8) -> Result<(), parse.err.Error> uses [] panics never pub"
@@ -265,7 +265,7 @@ kir = "sha256:65f641e86e53382cb1b843169cc9becac17047e676c6c17d8a3c235b473e2fe4"
 fqn = "parse.cur.expect_kw"
 sig = "fn parse.cur.expect_kw(p: &mut parse.cur.P, code: u32) -> Result<(), parse.err.Error> uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:b0bf99431fa64034dd501592f931da667ea1eb9ec7633264d94060fd67eecd23"
+kir = "sha256:dcb8a949ae0a1bd5fc8c10e32f0e0259ff4f291f3ee422386f335e4a609ac2e2"
 [[package.api]]
 fqn = "parse.cur.expect_nl"
 sig = "fn parse.cur.expect_nl(p: &mut parse.cur.P) -> Result<(), parse.err.Error> uses [] panics never pub"
@@ -445,7 +445,7 @@ kir = "sha256:7789a0b8fa9f1d644a4c862c31462f4f066b9d6acec27829b5d1bda549cf58b0"
 fqn = "parse.lex.lex"
 sig = "fn parse.lex.lex(src: &[u8], toks: &mut std.vec.Vec<parse.tok.Tok>) -> Result<(), parse.err.Error> uses [alloc] panics never pub"
 term = "may_diverge"
-kir = "sha256:4b0bb94c29d272f9b9d4a1edb1690ceba827360e9f6400969b7f22e72b15b3f2"
+kir = "sha256:66fbf90340b75b450a4d6cf05b664fb6529d37577859410fb04d36711a8349bd"
 [[package.api]]
 fqn = "parse.pat.bool_node"
 sig = "fn parse.pat.bool_node(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
@@ -731,7 +731,7 @@ kir = "sha256:17deb4e557958ce4eb7ebd4089c4a59470f77a57850ebb75bd5bc977c88c7c96"
 fqn = "parse.tok.push_word"
 sig = "fn parse.tok.push_word(out: &mut std.string.String, table: &str, n: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
 term = "may_diverge"
-kir = "sha256:658e5a645c10570aefdffba67c4ab66055cddfb6573b1b98333560067e0d7813"
+kir = "sha256:28296f7f3b6594f64431974231bff35dba339b41d9f716ede5f6fb7a8413805f"
 [[package.api]]
 fqn = "parse.tok.word_code"
 sig = "fn parse.tok.word_code(table: &str, word: &[u8]) -> u32 uses [] panics never pub"
@@ -741,7 +741,7 @@ kir = "sha256:8092131f5beffde9720852e02f847170c528aa8a102f34c04f9357746d7afc0b"
 fqn = "parse.ty.attrs"
 sig = "fn parse.ty.attrs(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
 term = "may_diverge"
-kir = "sha256:f303afba7768fba21a7615620ca299b9c9102e48cf5fe520a0b624251dda4dd2"
+kir = "sha256:be723a167bd70191fa4eb2feef3623d884857bb5cd40b534e52f656812a8218e"
 [[package.api]]
 fqn = "parse.ty.bound"
 sig = "fn parse.ty.bound(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
@@ -766,7 +766,7 @@ kir = "sha256:06297209cee179687abe58d433499d1f957a3ecec23e0e7c56f128ff94a1ff99"
 fqn = "parse.ty.panic_val"
 sig = "fn parse.ty.panic_val(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [] panics never pub"
 term = "may_diverge"
-kir = "sha256:ac041dce3707146458bdd55b5b4fee14e32e55f755d2cf36ac9ff7435427e9e2"
+kir = "sha256:365391a448ed8c771ce5185085fa279cf298b877a9be61353b3dad16ca9acd71"
 [[package.api]]
 fqn = "parse.ty.params"
 sig = "fn parse.ty.params(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [alloc] panics never pub"
@@ -791,7 +791,7 @@ kir = "sha256:cfe7955cccf60a2b5a9e67b80102d1ddefca715b6c74973323f76693f1a23ed9"
 [[package]]
 name = "resolve"
 source = "path+../resolve"
-hash = "sha256:94a52b4778690a51fe28621772686c3c63391eb77e15080d5de4f090d3b23f68"
+hash = "sha256:24d2212aee7babf067fdff0865bd3509ff9174fa69078a6b88b8599aa0af00a3"
 deps = ["parse"]
 trusted = {}
 full_power = { fns = [], why = [] }
@@ -938,7 +938,7 @@ kir = "sha256:f1e5a789bed01686a0094b46e95568078da70e70c2a826e1dd0b1f46c08893de"
 fqn = "resolve.report.diag"
 sig = "fn resolve.report.diag(rep: &mut resolve.report.Report, code: &str, line: usize, msg: &str, name: &str) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub"
 term = "may_diverge"
-kir = "sha256:39960975312f4f059d49f7019d5c24e36d0daffa649dbb1147ef66a049617e33"
+kir = "sha256:afc3fdbe38c95a3c615a05b3452358eb1416121075dbf731a2aecafbbee1f054"
 [[package.api]]
 fqn = "resolve.report.kind_word"
 sig = "fn resolve.report.kind_word(kind: parse.ast.Kind) -> &'static str uses [] panics never pub"
@@ -963,7 +963,7 @@ kir = "sha256:f8d6be8e1b46202aee102f52fcee805e778f6a50b6a08767057fc6c4315b58a8"
 fqn = "resolve.report.syntax"
 sig = "fn resolve.report.syntax(rep: &mut resolve.report.Report, line: usize, code: u32, want: u32) -> Result<(), resolve.Failure> uses [alloc] panics never pub"
 term = "may_diverge"
-kir = "sha256:45323e11ad69d44b7664a1027a02d9dc8d68f3065679c2e9f5f264aafb1666e7"
+kir = "sha256:c9411309b0bc65c0a1b31bfdac0c3fff9a5d6559d5e7004f2830205f595282f7"
 [[package.api]]
 fqn = "resolve.scope.PRIMS"
 sig = 'const resolve.scope.PRIMS: &str = "i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 bool char str" pub'
