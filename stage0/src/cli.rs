@@ -2961,8 +2961,18 @@ fn unknown_flag(args: &[String], known: &[&str], sep_after_ok: bool) -> Option<S
     None
 }
 
+/// 検算器の借用の検算 (所有の注記) が拒んだ理由なら E9072 の文。前段 (借用検査) が通した形を検算器が拒むのは処理系の不具合で、下ろせない形 (E9040) ではない。
+/// `ksn check` (`lowering_report`) と同じ E9072 に、`ksn run`・`ksn test`・`ksn build` の止め方も揃える。
+fn borrow_verify_bug_msg(why: &str) -> Option<String> {
+    why.contains(crate::kverify::borrow::BORROW_MARK)
+        .then(|| format!("E9072: {} (処理系の不具合: 前段の借用検査が通した形を、検算器が署名の注記から確かめて誤りと判断した。報告してください)", first_line(why)))
+}
+
 /// VM が下ろせない入口の失敗文 (退避はせず、理由を出して止める。`ksn build` の E9040 と同じ形)。
 fn vm_stop_msg(why: &str) -> String {
+    if let Some(m) = borrow_verify_bug_msg(why) {
+        return m;
+    }
     format!("E9040: this program does not lower to the VM engine, so it cannot run: {}", user_reason_text(first_line(why)))
 }
 
@@ -3360,6 +3370,8 @@ fn cmd_test(args: &[String]) -> i32 {
                     let one_line = why_llvm.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" / ");
                     strict_fail = Some(if why_llvm.starts_with("E9042") {
                         one_line
+                    } else if let Some(m) = borrow_verify_bug_msg(&one_line) {
+                        m
                     } else {
                         format!("E9040: cannot make a native executable for this test: {}", user_reason_text(&one_line))
                     });
@@ -6722,7 +6734,9 @@ fn cmd_build(args: &[String], preloaded: Option<&Loaded>) -> i32 {
     // 下ろせない形・clang が無いなどは、バンドルへ退避せず E9040 で止める。作りかけの `target/<kind>` は残さない。
     if let Err(why) = &native {
         let _ = fs::remove_dir_all(&out);
-        if explicit {
+        if let Some(m) = borrow_verify_bug_msg(why) {
+            eprintln!("ksn: {}", m);
+        } else if explicit {
             eprintln!("ksn: E9040: cannot make a native executable for target {}: {}", target, why);
         } else {
             eprintln!(
