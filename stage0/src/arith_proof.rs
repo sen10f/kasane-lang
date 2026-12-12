@@ -732,9 +732,16 @@ impl W<'_> {
                 let mut entry = f.minus(&kills_of(e));
                 let mut bs = vec![];
                 pat_binds(&a[0], &mut bs);
-                for b in bs {
-                    entry.remove_key(&b);
-                    entry.locals.insert(b);
+                for b in bs.iter() {
+                    entry.remove_key(b);
+                    entry.locals.insert(b.clone());
+                }
+                // `for i in core.iter.range(a, b)`: 本体の `i` は `i < b` なので `i + 1` は溢れない (下ろしは `i < end` の分岐で、検算器が同じ事実を確かめる)。
+                if let ("PBind", [i], "Call") = (nname(&a[0]), bs.as_slice(), nname(&a[1])) {
+                    let c = nf(&a[1]);
+                    if nname(&c[0]) == "Path" && strs(&nf(&c[0])[0]) == ["core", "iter", "range"] && items(&c[1]).len() == 2 && is_local_key(i, &entry, &self.poison) {
+                        entry.lt.insert(i.clone());
+                    }
                 }
                 self.expr(&a[2], &entry);
             }
