@@ -35,8 +35,13 @@ fn borrow.esc.escape(cx: &mut borrow.cx.Cx, e: usize) -> Result<(), alloc.alloc.
         if n.a == 38usize || n.a == borrow.base.OP_REF_MUT {
             let root = borrow.cx.place_root(cx, n.b)
             if root != 0usize {
-                let v38 = core.num.Wrapping.new(root)
-                let w38 = (v38 - core.num.Wrapping.new(1usize)).get()
+                let v38 = root
+                let w38 = match v38.checked_sub(1usize) {
+                    Some(ck) => ck
+                    None => return Err(alloc.alloc.AllocError {
+                        code: 2u32
+                    })
+                }
                 borrow.esc.check_root(cx, w38, n.tok)?
             }
         }
@@ -51,11 +56,16 @@ fn borrow.esc.escape(cx: &mut borrow.cx.Cx, e: usize) -> Result<(), alloc.alloc.
         if idx == 0usize {
             return Ok(())
         }
-        let k = (core.num.Wrapping.new(idx) - core.num.Wrapping.new(1usize)).get()
+        let k = idx - 1usize
         let l = borrow.cx.loc(cx, k)
         if l.rf != 0usize {
-            let v55 = core.num.Wrapping.new(l.rf)
-            let w55 = (v55 - core.num.Wrapping.new(1usize)).get()
+            let v55 = l.rf
+            let w55 = match v55.checked_sub(1usize) {
+                Some(ck) => ck
+                None => return Err(alloc.alloc.AllocError {
+                    code: 2u32
+                })
+            }
             borrow.esc.check_root(cx, w55, n.tok)?
         }
         if l.ir == 1usize && l.pa == 1usize {
@@ -97,7 +107,13 @@ fn borrow.esc.lifetime(cx: &mut borrow.cx.Cx, k: usize, tok: usize) -> Result<()
         borrow.cx.diag(cx, "E3010", tok, "戻り値の寿命と合わない引数を返す")?
         return Ok(())
     }
-    if cx.fnr.elide == (core.num.Wrapping.new(k) + core.num.Wrapping.new(1usize)).get() {
+    let ck4x1 = match k.checked_add(1usize) {
+        Some(ck) => ck
+        None => return Err(alloc.alloc.AllocError {
+            code: 2u32
+        })
+    }
+    if cx.fnr.elide == ck4x1 {
         return Ok(())
     }
     borrow.cx.undec(cx)

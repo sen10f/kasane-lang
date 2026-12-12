@@ -21,7 +21,12 @@ fn effects.main() -> Result<(), resolve.Failure> uses [alloc, env.args, io.conso
             }
             None => core.mem.drop(0u8)
         }
-        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
+        i = match i.checked_add(1usize) {
+            Some(ck) => ck
+            None => return Err(resolve.Failure.Alloc(alloc.alloc.AllocError {
+                code: 2u32
+            }))
+        }
     }
     for j in core.iter.range(0usize, fs.items.len()) {
         let nm = effects.fns.name_of(&fs, j)
@@ -40,7 +45,12 @@ fn effects.main() -> Result<(), resolve.Failure> uses [alloc, env.args, io.conso
             }
             None => core.mem.drop(0u8)
         }
-        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
+        i = match i.checked_add(1usize) {
+            Some(ck) => ck
+            None => return Err(resolve.Failure.Alloc(alloc.alloc.AllocError {
+                code: 2u32
+            }))
+        }
     }
     effects.drop.check(&mut acc, &tout)?
     let ncand = acc.cs.len()

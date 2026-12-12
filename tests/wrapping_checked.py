@@ -443,7 +443,11 @@ def run_std(ksn):
 
     for _round in range(10):
         write()
+        subprocess.run([ksn, "fmt", root], capture_output=True, text=True)  # パッケージ外の指定モード (spec/stdlib を正規形に)
+        for p in cur:
+            cur[p] = open(p, encoding="utf-8").read().split("\n")
         res = check()
+        print(f"  round {_round}: " + ("fmt" if res == "fmt" else "build 失敗" if res is None else f"{len(res[0])} errors {sorted({c for _, _, _, c in res[0]})}"), flush=True)
         if res is None:
             return
         if res == "fmt":
