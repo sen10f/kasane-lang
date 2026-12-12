@@ -30,7 +30,7 @@ fn csvtool.table.Table.col_index(self: &csvtool.table.Table, spec: &str) -> Opti
             if n == 0usize {
                 return None
             }
-            let idx = (core.num.Wrapping.new(n) - core.num.Wrapping.new(1usize)).get()
+            let idx = n - 1usize
             if idx < self.header.len() {
                 return Some(idx)
             }

@@ -194,20 +194,20 @@ end emit.ty.slot
 fn emit.ty.split_top(s: &str) -> (&str, &str) uses [] panics may pub
     let b = s.as_bytes()
     let mut depth = 0u32
-    let mut i = core.num.Wrapping.new(0usize)
-    while i.get() < b.len() {
-        let c = match b.get(i.get()) {
+    let mut i = 0usize
+    while i < b.len() {
+        let c = match b.get(i) {
             Some(x) => *x
             None => 0u8
         }
         if c == 60u8 {
-            depth = (core.num.Wrapping.new(depth) + core.num.Wrapping.new(1u32)).get()
+            depth = depth + 1u32
         }
         if c == 62u8 {
-            depth = (core.num.Wrapping.new(depth) - core.num.Wrapping.new(1u32)).get()
+            depth = depth - 1u32
         }
         if c == 44u8 && depth == 0u32 {
-            match s.split_at(i.get()) {
+            match s.split_at(i) {
                 Some(q) => {
                     let (x, y) = q
                     match y.split_at(1usize) {
@@ -221,7 +221,7 @@ fn emit.ty.split_top(s: &str) -> (&str, &str) uses [] panics may pub
                 None => core.panic.panic("internal: bad type pair")
             }
         }
-        i = i + core.num.Wrapping.new(1usize)
+        i = i + 1usize
     }
     core.panic.panic("internal: missing comma in Result type")
 end emit.ty.split_top
@@ -249,7 +249,7 @@ fn emit.ty.vbits(g: &emit.G, id: usize) -> usize uses [] panics may pub
     } else if t.kind == emit.ty.K_AGG {
         emit.agg.size_bits(g, t.a)
     } else {
-        (core.num.Wrapping.new(1usize) + core.num.Wrapping.new(emit.ty.slot(g, id))).get()
+        1usize + emit.ty.slot(g, id)
     }
 end emit.ty.vbits
 

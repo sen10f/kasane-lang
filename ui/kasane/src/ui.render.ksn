@@ -214,7 +214,7 @@ fn ui.render.current_clip(stack: &[ui.render.Clip], stack_len: usize) -> Option<
     if stack_len == 0usize {
         None
     } else {
-        match stack.get((core.num.Wrapping.new(stack_len) - core.num.Wrapping.new(1usize)).get()) {
+        match stack.get(stack_len - 1usize) {
             Some(c) => Some(*c)
             None => None
         }

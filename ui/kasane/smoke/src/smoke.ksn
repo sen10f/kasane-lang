@@ -37,7 +37,7 @@ fn smoke.main() -> () uses [alloc, io.console.out, io.display, io.fs.read, io.fs
         let bm = match std.display.raster_glyph(font_path, 0u32, size, g.glyph_id, &mut gbuf) {
             Ok(b) => b
             Err(_) => {
-                i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
+                i = i + 1usize
                 continue
             }
         }
@@ -93,7 +93,7 @@ fn smoke.main() -> () uses [alloc, io.console.out, io.display, io.fs.read, io.fs
         if gh > max_row_h {
             max_row_h = gh
         }
-        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
+        i = i + 1usize
     }
     core.mem.drop(gpu.atlas_upload(256i32, 256i32, &atlas))
     if let Some(drawn) = quads.as_slice().sub(0usize, i) {
@@ -107,9 +107,9 @@ fn smoke.main() -> () uses [alloc, io.console.out, io.display, io.fs.read, io.fs
         gpu.close()
         return
     }
-    let mut ck = core.num.Wrapping.new(0u32)
+    let mut ck = 0u32
     for k in core.iter.range(0usize, 76_800usize) {
-        ck = ck * core.num.Wrapping.new(31u32) + core.num.Wrapping.new(u32.from_u8(rgba[k]))
+        ck = ck * 31u32 + u32.from_u8(rgba[k])
     }
     core.mem.drop(std.io.print_line("checksum done"))
     let png_path = "/tmp/opencode/smoke_test_kasane.png"

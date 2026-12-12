@@ -266,12 +266,12 @@ fn ui.focus.FocusManager.focus_previous(self: &mut ui.focus.FocusManager) -> boo
     }
     let next = if found {
         if pos == 0usize {
-            (core.num.Wrapping.new(len) - core.num.Wrapping.new(1usize)).get()
+            len - 1usize
         } else {
-            (core.num.Wrapping.new(pos) - core.num.Wrapping.new(1usize)).get()
+            pos - 1usize
         }
     } else {
-        (core.num.Wrapping.new(len) - core.num.Wrapping.new(1usize)).get()
+        len - 1usize
     }
     let node = match order.get(next) {
         Some(v) => *v

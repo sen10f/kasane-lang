@@ -73,8 +73,8 @@ fn lower.vec.exit_drops(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.
         k = k - 1usize
         lower.drop.exit(env, c, p, src, k)?
         if lower.cx.is_slot(c, k) && lower.vec.is_hdr(env, c, lower.cx.tyof_t(c, k)) {
-            let v76 = core.num.Wrapping.new(lower.cx.get_val(c, k))
-            let sv = (v76 - core.num.Wrapping.new(1usize)).get()
+            let v76 = lower.cx.get_val(c, k)
+            let sv = v76 - 1usize
             lower.vec.free_slot(env, c, sv, lower.cx.tyof_t(c, k))?
             core.mem.drop(lower.cx.def1(c, "unit", "scope.end ", sv)?)
         }
@@ -88,8 +88,8 @@ fn lower.vec.exit_scope(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.
         k = k - 1usize
         lower.drop.exit(env, c, p, src, k)?
         if lower.cx.is_slot(c, k) && lower.fs.close_at(c, k) == 0usize {
-            let v90 = core.num.Wrapping.new(lower.cx.get_val(c, k))
-            let sv = (v90 - core.num.Wrapping.new(1usize)).get()
+            let v90 = lower.cx.get_val(c, k)
+            let sv = v90 - 1usize
             if lower.vec.is_hdr(env, c, lower.cx.tyof_t(c, k)) {
                 lower.vec.free_slot(env, c, sv, lower.cx.tyof_t(c, k))?
             }
@@ -264,8 +264,8 @@ fn lower.vec.index_expr(env: &types.env.Env, c: &mut lower.cx.Cx, p: &parse.cur.
             lower.cx.fail(c, "添字の基 (スロットでない局所は未対応)")?
             return lower.expr.dummy(c, t)
         }
-        let v265 = core.num.Wrapping.new(lower.cx.get_val(c, loc - 1usize))
-        recv = (v265 - core.num.Wrapping.new(1usize)).get()
+        let v265 = lower.cx.get_val(c, loc - 1usize)
+        recv = v265 - 1usize
     } else {
         lower.cx.fail(c, "添字の基 (未対応)")?
         return lower.expr.dummy(c, t)

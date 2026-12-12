@@ -23,9 +23,9 @@ fn demo.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics m
     }
     c.bump()
     c.bump()
-    let mut total = core.num.Wrapping.new(0u32)
+    let mut total = 0u32
     for x in core.iter.range(0u32, 5u32) {
-        total = total + core.num.Wrapping.new(x)
+        total = total + x
     }
     let v = shape.area(shape.Shape.Rect {
         w: 3i32
@@ -38,7 +38,7 @@ fn demo.main() -> Result<(), std.io.Error> uses [alloc, io.console.out] panics m
     }
     std.io.print_line("hello from demo")?
     core.check.eq(c.count, 2u32)
-    core.check.eq(total.get(), 10u32)
+    core.check.eq(total, 10u32)
     core.check.eq(v, 12i32)
     core.check.eq(vec.len(), 1usize)
     Ok(())

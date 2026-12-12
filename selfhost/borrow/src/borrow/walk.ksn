@@ -118,7 +118,7 @@ fn borrow.walk.captures(cx: &mut borrow.cx.Cx, l: usize) -> Result<(), alloc.all
         let s = resolve.ast.tok_text(&cx.p, cx.src.as_slice(), cap.b)
         let idx = borrow.cx.find_text(cx, s)
         if idx != 0usize {
-            let kk = (core.num.Wrapping.new(idx) - core.num.Wrapping.new(1usize)).get()
+            let kk = idx - 1usize
             let cl = borrow.cx.loc(cx, kk).cl
             if cap.a == 0usize {
                 if cl == borrow.base.MOVE || cl == borrow.base.LIN {
@@ -754,7 +754,7 @@ fn borrow.walk.path(cx: &mut borrow.cx.Cx, a: usize, b: usize, tok: usize, ctx: 
     if idx == 0usize {
         return Ok(())
     }
-    let k = (core.num.Wrapping.new(idx) - core.num.Wrapping.new(1usize)).get()
+    let k = idx - 1usize
     let l = borrow.cx.loc(cx, k)
     let (ps, pe) = borrow.cx.path_fields(cx.src.as_slice(), a, b, ctx)
     let recv = ctx == borrow.walk.RECV || ctx == borrow.walk.CALLNAME
