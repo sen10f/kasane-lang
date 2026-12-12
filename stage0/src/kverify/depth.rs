@@ -3,9 +3,9 @@
 //! 鎖が D 個の関数なら、上限 (入口の `depth M`) が D 以上で 102 にならない (stage0/tests/depth_limit.rs の境界と同じ数え方)。
 //! ネイティブは基本メソッドや純粋域の深さを数えないことがあるが、数えない分は少ない側なので、全部を数えた D が両方の上界になる。
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
-use crate::kir::{Module, Op};
+use crate::kir::{AggDef, Func, Module, Op, Ty};
 
 use super::callgraph;
 
@@ -150,6 +150,213 @@ fn weighted(m: &Module, roots: &[&str], builtin: &dyn Fn(&str) -> bool, weight: 
         .collect()
 }
 
+// ---- 深さの検査の省略に使う事実の表 (旧 regions.rs) ----
+// 深さの検査の省略に使う事実の表 (設計_信頼の変換.md 3.3・設計_改修計画.md 段 5 の F7)。
+// kir_llvm は純粋域 (`pure_region`) と深さを引数で渡す輪 (`depth_sccs`) を自分では求めず、ここで KIR だけから求めた `Facts` を受け取る。
+// `Facts` が無い (`None`) とき、kir_llvm は深さの検査を一切省かない (fail-closed)。信頼のビルドは `facts(.., false)` で純粋域を空にする (SOUND-9)。
+// 型の幅 (`vbits`) と基本メソッドの見分けも、枠の見積もりの根拠なのでここに置く。
+
+/// 深さの検査の省略の事実: 純粋域 (鍵 → (鎖の高さ, 枠の和)) と、輪に入る関数 (鍵 → 輪の番号)。
+#[derive(Default, Clone, Debug)]
+pub struct Facts {
+    pub pure_h: HashMap<String, (u64, u64)>,
+    pub dscc: HashMap<String, usize>,
+    /// 深さの記録を省いてよい基本メソッドのインスタンス (`bare_base_insts`)。
+    pub bare: HashSet<String>,
+}
+
+/// `elide` が偽なら純粋域は空 (深さの検査を省かない)。輪の表は純粋域を除いた候補で数える。
+pub fn facts(m: &Module, entry: &str, elide: bool) -> Facts {
+    let bare = bare_base_insts(m);
+    let pure_h = if elide { pure_region(m, entry, &bare) } else { HashMap::new() };
+    let dscc = depth_sccs(m, &pure_h);
+    Facts { pure_h, dscc, bare }
+}
+
+pub fn agg_bits(aggs: &[AggDef], i: u32) -> u32 {
+    aggs[i as usize].size.max(1) * 8
+}
+
+/// 値 `t` を整数として表すときの幅 (ペイロードの枠に入る大きさ)。単位型は 0 (枠に置かない)、`bool` は 1、
+/// 集成体は `agg_bits`、`Option` / `Result` は タグを含む幅 (`1 + 枠`)。
+pub fn vbits(aggs: &[AggDef], t: Ty) -> u32 {
+    match t {
+        Ty::Unit => 0,
+        Ty::Bool => 1,
+        Ty::F32 => 32,
+        Ty::F64 => 64,
+        Ty::Ptr(_) | Ty::FnPtr(_) | Ty::Ref(..) => crate::ptrwidth::bits(),
+        Ty::Agg(i) => agg_bits(aggs, i),
+        Ty::Opt(_) | Ty::Res(..) => 1 + slot_bits(aggs, t),
+        t => t.bits(),
+    }
+}
+
+/// `Option` / `Result` の枠 (ペイロードの語の幅)。64 ビット以上で、ペイロードのどれも入る幅。
+/// 枠の上にタグを 1 ビット置く (`Option` は Some = 1、`Result` は Err = 1)。
+pub fn slot_bits(aggs: &[AggDef], t: Ty) -> u32 {
+    let pays: Vec<Ty> = match t {
+        Ty::Opt(p) => vec![p.ty()],
+        Ty::Res(a, e) => vec![a.ty(), e.ty()],
+        _ => vec![],
+    };
+    pays.into_iter().map(|p| vbits(aggs, p)).max().unwrap_or(0).max(64)
+}
+
+/// wasm32 の export 名: FQN の最後の成分が `ksn_` で始まる関数 (`ksn_rt_` と `ksn_main` は予約) は、その名前で JS から呼べる。
+/// 対象は wasm32 だけ (ほかの三つ組では `None` で、出力を変えない)。
+pub fn wasm_export_name(key: &str) -> Option<&str> {
+    if crate::ptrwidth::bits() != 32 {
+        return None;
+    }
+    let last = key.rsplit('.').next()?;
+    (last.starts_with("ksn_") && !last.starts_with("ksn_rt_") && last != "ksn_main").then_some(last)
+}
+
+/// Kasane で書いた基本メソッドの単相インスタンス (`alloc/vec.ksn` / `alloc/string.ksn`) か。再帰せず、呼び先も有界。
+pub fn kasane_base_inst(key: &str) -> bool {
+    key.starts_with("alloc.string.String.") || key.starts_with("alloc.vec.Vec.")
+}
+
+/// 深さの記録を省いてよい基本メソッドのインスタンス: 基本メソッドどうしの直接の呼び出しで輪に入らない (輪に届かない) もの。
+/// 名前だけで「再帰しない」と読まず、呼び出しの図で確かめる。残る輪は必ず検査のある関数を通るので、深さの上限を抜けられない。
+pub fn bare_base_insts(m: &Module) -> HashSet<String> {
+    let base: HashSet<&str> = m.funcs.iter().filter(|f| kasane_base_inst(&f.key)).map(|f| f.key.as_str()).collect();
+    let edges: Vec<(&str, Vec<&str>)> = m.funcs.iter().filter(|f| base.contains(f.key.as_str())).map(|f| {
+        let cs = f.blocks.iter().flat_map(|b| b.insts.iter()).filter_map(|i| match &i.op {
+            Op::Call { callee, .. } if base.contains(callee.as_str()) => Some(callee.as_str()),
+            _ => None,
+        }).collect();
+        (f.key.as_str(), cs)
+    }).collect();
+    let mut ok: HashSet<String> = HashSet::new();
+    loop {
+        let before = ok.len();
+        for (k, cs) in &edges {
+            if !ok.contains(*k) && cs.iter().all(|c| ok.contains(*c)) {
+                ok.insert(k.to_string());
+            }
+        }
+        if ok.len() == before {
+            return ok;
+        }
+    }
+}
+
+/// 呼び出しの輪に入らず、輪に入る関数・FFI・関数のアドレスも使わない関数 (純粋域) → 自分を含む鎖の高さ。
+/// 入口・wasm の公開関数・`ksn.` の補助・`extern`・`fnptr` の対象は含めない。
+pub fn pure_region(m: &Module, entry: &str, bare: &HashSet<String>) -> HashMap<String, (u64, u64)> {
+    // 1 つの関数の枠の上限 (バイト): 値 (SSA・ブロック引数・引数) の大きさの総和 + 静的な確保 + 余裕。
+    // 値がすべてスタックに溢れても、確保がすべて別々でも、これを超えない (レジスタに載れば実際はもっと小さい)。
+    fn frame_of(m: &Module, f: &Func) -> u64 {
+        let by = |t: Ty| (vbits(&m.aggs, t).max(64) as u64).div_ceil(8);
+        let mut n = 1024u64;
+        for (_, t) in f.params() {
+            n += by(*t);
+        }
+        for b in &f.blocks {
+            for (_, t) in &b.params {
+                n += by(*t);
+            }
+            for i in &b.insts {
+                n += by(i.ty);
+                match (&i.op, i.ty) {
+                    (Op::Alloca, Ty::Ref(_, p)) => n += by(p.ty()),
+                    (Op::FrameBytes { size }, _) => n += *size as u64,
+                    _ => {}
+                }
+            }
+        }
+        n
+    }
+    let idx: HashMap<&str, usize> = m.funcs.iter().enumerate().map(|(i, f)| (f.key.as_str(), i)).collect();
+    let mut taken: BTreeSet<&str> = BTreeSet::new();
+    for f in &m.funcs {
+        for b in &f.blocks {
+            for i in &b.insts {
+                if let Op::FnPtr { callee } | Op::FnAddr { callee } = &i.op {
+                    taken.insert(callee.as_str());
+                }
+            }
+        }
+    }
+    // 状態: 0 = 未訪問、1 = 訪問中、2 = 済み。高さ None = 純粋でない。
+    fn go(m: &Module, idx: &HashMap<&str, usize>, taken: &BTreeSet<&str>, bare: &HashSet<String>, entry: &str, k: usize, st: &mut Vec<u8>, h: &mut Vec<Option<(u64, u64)>>) -> Option<(u64, u64)> {
+        if st[k] == 2 {
+            return h[k];
+        }
+        if st[k] == 1 {
+            return None;
+        }
+        st[k] = 1;
+        let f = &m.funcs[k];
+        let mut ok = f.key != entry && f.link.is_none() && !f.key.starts_with("ksn.") && wasm_export_name(&f.key).is_none() && !taken.contains(f.key.as_str()) && !kasane_base_inst(&f.key);
+        let mut hh = 0u64;
+        let mut ff = 0u64;
+        if ok {
+            'o: for b in &f.blocks {
+                for i in &b.insts {
+                    match &i.op {
+                        Op::FnPtr { .. } | Op::FnAddr { .. } | Op::CallIndirect { .. } => {
+                            ok = false;
+                            break 'o;
+                        }
+                        Op::Call { callee, .. } => {
+                            let Some(&c) = idx.get(callee.as_str()) else {
+                                ok = false;
+                                break 'o;
+                            };
+                            let cf = &m.funcs[c];
+                            if cf.link.is_some() {
+                                continue;
+                            }
+                            if bare.contains(&cf.key) {
+                                ff = ff.max(frame_of(m, cf));
+                                continue;
+                            }
+                            match go(m, idx, taken, bare, entry, c, st, h) {
+                                Some((x, y)) => {
+                                    hh = hh.max(x);
+                                    ff = ff.max(y);
+                                }
+                                None => {
+                                    ok = false;
+                                    break 'o;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        st[k] = 2;
+        h[k] = if ok { Some((hh + 1, ff + frame_of(m, f))) } else { None };
+        h[k]
+    }
+    let n = m.funcs.len();
+    let mut st = vec![0u8; n];
+    let mut h: Vec<Option<(u64, u64)>> = vec![None; n];
+    for k in 0..n {
+        go(m, &idx, &taken, bare, entry, k, &mut st, &mut h);
+    }
+    m.funcs.iter().enumerate().filter_map(|(k, f)| h[k].map(|x| (f.key.clone(), x))).collect()
+}
+
+/// 呼び出しの輪 (自己再帰・相互再帰) に入る、深さを引数で渡せる関数 → 輪の番号 (Tarjan。輪は候補どうしの辺だけで数える)。
+pub fn depth_sccs(m: &Module, pure_h: &HashMap<String, (u64, u64)>) -> HashMap<String, usize> {
+    let cand: Vec<bool> = m.funcs.iter().map(|f| f.link.is_none() && !f.key.starts_with("ksn.") && wasm_export_name(&f.key).is_none() && !kasane_base_inst(&f.key) && !pure_h.contains_key(&f.key)).collect();
+    let mut adj = callgraph::calls(m);
+    for (k, cs) in adj.iter_mut().enumerate() {
+        if cand[k] {
+            cs.retain(|&c| cand[c]);
+        } else {
+            cs.clear();
+        }
+    }
+    callgraph::cycles(&adj).into_iter().zip(&m.funcs).filter_map(|(c, f)| c.map(|c| (f.key.clone(), c))).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,5 +452,33 @@ mod tests {
         assert_eq!(r[0], Err(vec!["extern:e".into(), "indirect:i".into(), "missing:gone".into(), "recursion:r".into()]));
         assert_eq!(r[1], Ok(2));
         assert_eq!(r[2], Err(vec!["missing:nowhere".into()]));
+    }
+}
+
+#[cfg(test)]
+mod regions_tests {
+    use super::*;
+    use crate::kir::{Block, Inst, Origin, Term};
+
+    fn func(key: &str, callees: &[&str]) -> Func {
+        let insts = callees.iter().enumerate().map(|(i, c)| Inst { dst: i as u32 + 1, ty: Ty::U64, op: Op::Call { callee: (*c).into(), args: vec![0] } }).collect();
+        Func { fqn: key.into(), key: key.into(), uses: vec![], may_panic: false, stack: None, ret: Ty::U64, link: None, origin: Origin::User, full_power: false, blocks: vec![Block { params: vec![(0, Ty::U64)], insts, term: Term::Ret(0) }] }
+    }
+
+    #[test]
+    fn pure_chain_and_cycle() {
+        // main → a → b (純粋域: a・b)。c は自己再帰 (輪)。入口は含めない。
+        let m = Module { funcs: vec![func("main", &["a", "c"]), func("a", &["b"]), func("b", &[]), func("c", &["c"])], ..Default::default() };
+        let f = facts(&m, "main", true);
+        assert_eq!(f.pure_h.get("b").map(|x| x.0), Some(1));
+        assert_eq!(f.pure_h.get("a").map(|x| x.0), Some(2));
+        assert!(!f.pure_h.contains_key("main") && !f.pure_h.contains_key("c"));
+        assert!(f.dscc.contains_key("c") && !f.dscc.contains_key("a"));
+    }
+
+    #[test]
+    fn no_elision_when_not_requested() {
+        let m = Module { funcs: vec![func("main", &["a"]), func("a", &[])], ..Default::default() };
+        assert!(facts(&m, "main", false).pure_h.is_empty());
     }
 }
