@@ -3547,7 +3547,7 @@ impl<'a> Checker<'a> {
         let head = format!("integer {} may panic {}", what, cause);
         // 巻き戻しが目的 (ハッシュ・乱数の状態) なら、変数ごと `Wrapping<T>` で持つ書き方 (決定 29)。
         let wrap = if matches!(name, "add" | "sub" | "mul") {
-            "; if wrapping is the intent, hold the variable itself as `core.num.Wrapping<T>`: `let mut h = core.num.Wrapping.new(seed)`, `h = h * p` (p is a `Wrapping` too), `h.get()` at the end"
+            "; if the range can be shown (a range type, a contract, a guard such as `i < n`) the plain operator is allowed; only if wrapping is the intent (hash, random, checksum), hold the variable itself as `core.num.Wrapping<T>`: `let mut h = core.num.Wrapping.new(seed)`, `h = h * p` (p is a `Wrapping` too), `h.get()` at the end"
         } else {
             ""
         };
