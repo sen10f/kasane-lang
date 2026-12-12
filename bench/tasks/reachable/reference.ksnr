@@ -1,0 +1,42 @@
+fn reachable(n: usize, edges: &[u32], from: u32, to: u32) -> bool {
+    let f = usize.from_u32(from);
+    let t = usize.from_u32(to);
+    if f >= n || t >= n {
+        return false
+    }
+    let mut seen = std::vec::Vec::new();
+    for _ in core::iter::range(0usize, n) {
+        match seen.push(false) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+    }
+    let mut stack = std::vec::Vec::new();
+    match stack.push(f) {
+        Ok(_) => (),
+        Err(_) => core::panic::panic("oom"),
+    }
+    seen[f] = true;
+    while !stack.is_empty() {
+        let cur = match stack.pop() {
+            Some(c) => c,
+            None => break,
+        };
+        if cur == t {
+            return true
+        }
+        for ki in core::iter::range(0usize, edges.len() / 2usize) {
+            let i = ki * 2usize;
+            let a = usize.from_u32(edges[i]);
+            let b = usize.from_u32(edges[i + 1usize]);
+            if a == cur && !seen[b] {
+                seen[b] = true;
+                match stack.push(b) {
+                    Ok(_) => (),
+                    Err(_) => core::panic::panic("oom"),
+                }
+            }
+        }
+    }
+    false
+}

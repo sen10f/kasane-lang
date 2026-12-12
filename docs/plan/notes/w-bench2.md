@@ -96,3 +96,11 @@ HashMap の集計は入れていない (整数・文字の頻度は配列と二�
 - τ・課題ごとの分散は課題ごとの結果が無く推定できなかった (e1.csv は集計値のみ)。表の τ は想定の幅。
 - 既存 e1.csv の他の指標 (diag_per_task の 0.5 件の閾値) の区間は未対応 (pass@1 のみ)。診断の件数にも同じ 2 段ブートストラップを当てるなら e1_ci.py に列を足す。
 - 並走の e1-0m (Rust 基準線) は触っていない。判定用の課題で Rust を測るなら、基準線の測定が終わってからにする。
+
+## 6. 参照解の整備 (全体の試験で落ちた 3 件の直し)
+
+判定用 75 題 (と range_grade など前からの opt_in 課題) を足したとき、参照解が `ksn fmt` / `ksn fix` の正規形・書き方の台帳に合っていなかった。参照解 (と range_grade の tests.ksn の書き方 1 行) だけを直し、task.json の prompt・テストの期待・bench/results は変えていない。
+
+- `fmt_fix_diff.py` の「差 46」(`off|bench/<課題>|changed`): 46 課題の reference.ksn に `ksn fix` を当てて正規形にした。中身は (1) `x.len() == 0usize` → `x.is_empty()`、`len() > 0usize` → `!x.is_empty()`、(2) `&&` の中の `(a && b) || (c && d)` の余計な括弧、(3) `else { if }` → `else if`、`match { None => match .. }` → `if let`、(4) 桁区切り (`4_294_967_295`)、(5) 関数の並び (呼ばれる側を後ろへ)、(6) `panics may` → `panics never` (is_identifier)。fix 後に `verify_reference.py` (110 本 bad 0)・`verify_rust_reference.py` (102 本 bad 0) とも通り、fmt/fix で判定・KIR・実行が変わったものは無く、fmt/fix の不具合の疑いは無い。b4_noncomb・contract_avg も同じ (fn の並びと桁区切りが正規形でなかっただけ。参照解の作成後に fix の正規形 (関数の並び・桁区切り) の規則が増えたため今になって差が出たと見るが、規則の入った版までは遡っていない)。差は 0 になった。
+- `oneway_ledger.py`: 台帳へ戻した (opt_is 9、let_underscore_name 0、while_counter 333)。opt_is は range_grade/tests.ksn の `.is_none()` 2 行を `is None` に、`arg.is_some()` は fix が `is Some(_)` にした。let_underscore_name は fix が `let _m = ..` を直した。while_counter は新しい参照解の 12 本を for にした。数える while (count_components・is_dag の 2 本・reachable・shortest_hops の内側・is_identifier・parse_i32・days_until_warmer) は `for .. in core.iter.range(..)` へ。for で書きにくかった 4 本は、回数の上限が分かるので上限つきの for + break にした: lower_bound・rotated_min (二分探索、上限 `xs.len()` 回)、merge_distinct_count (1 回に 1 要素を消費するので `a.len() + b.len()` 回)、shortest_hops の幅優先の先頭 (各頂点は 1 度しか積まれないので `n` 回)。この 4 本は読みやすさは少し落ちる (while の形が自然な課題)。
+- `ksnr_roundtrip.py --strict`: `--write` で新しい課題の reference.ksnr を作り、古い .ksnr を作り直した (参照解を直したので全課題の分を再生成)。

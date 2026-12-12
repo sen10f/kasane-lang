@@ -1,0 +1,19 @@
+fn best_row(m: &[i32], w: usize) -> Option<usize> {
+    if w == 0usize || m.is_empty() || m.len() % w != 0usize {
+        return None
+    }
+    let rows = m.len() / w;
+    let mut best = 0usize;
+    let mut best_sum = 0i32;
+    for r in core::iter::range(0usize, rows) {
+        let mut sum = 0i32;
+        for c in core::iter::range(0usize, w) {
+            sum = sum + m[r * w + c]
+        }
+        if r == 0usize || sum > best_sum {
+            best = r;
+            best_sum = sum
+        }
+    }
+    Some(best)
+}

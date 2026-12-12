@@ -22,7 +22,7 @@ fn bench.count_islands(grid: &[u8], w: usize) -> usize uses [alloc] panics may
             Err(_) => core.panic.panic("oom")
         }
         seen[start] = true
-        while stack.len() > 0usize {
+        while !stack.is_empty() {
             let cur = match stack.pop() {
                 Some(c) => c
                 None => break

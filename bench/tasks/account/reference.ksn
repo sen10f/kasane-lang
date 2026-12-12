@@ -1,11 +1,11 @@
+type bench.Account
+    funds: u32
+end bench.Account
+
 enum bench.AcctErr derive [Debug, PartialEq] pub
     Overflow
     Insufficient
 end bench.AcctErr
-
-type bench.Account
-    funds: u32
-end bench.Account
 
 fn bench.Account.balance(self: &bench.Account) -> u32 uses [] panics never
     self.funds

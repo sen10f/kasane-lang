@@ -1,15 +1,13 @@
 fn bench.days_until_warmer(temps: &[i32]) -> u32 uses [] panics may
     let mut total = 0u32
     for i in core.iter.range(0usize, temps.len()) {
-        let mut j = i + 1usize
         let mut days = 0u32
-        while j < temps.len() {
+        for j in core.iter.range(i + 1usize, temps.len()) {
             days = days + 1u32
             if temps[j] > temps[i] {
                 total = total + days
                 break
             }
-            j = j + 1usize
         }
     }
     total

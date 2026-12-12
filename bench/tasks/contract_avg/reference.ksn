@@ -1,4 +1,4 @@
-type bench.Count = u32 range 1..=4294967295
+type bench.Count = u32 range 1..=4_294_967_295
 
 fn bench.mean(sum: u32, n: bench.Count) -> u32 uses [] panics never
     sum / n.get()

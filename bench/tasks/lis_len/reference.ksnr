@@ -1,0 +1,20 @@
+fn lis_len(xs: &[i32]) -> usize {
+    let mut best = std::vec::Vec::new();
+    let mut longest = 0usize;
+    for i in core::iter::range(0usize, xs.len()) {
+        let mut here = 1usize;
+        for j in core::iter::range(0usize, i) {
+            if xs[j] < xs[i] && best[j] + 1usize > here {
+                here = best[j] + 1usize
+            }
+        }
+        match best.push(here) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+        if here > longest {
+            longest = here
+        }
+    }
+    longest
+}

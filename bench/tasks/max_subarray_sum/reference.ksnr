@@ -1,0 +1,17 @@
+fn max_subarray_sum(xs: &[i32]) -> i32 {
+    let mut best = 0i32;
+    let mut cur = 0i32;
+    let mut first = true;
+    for x in xs.iter() {
+        if first || cur < 0i32 {
+            cur = *x
+        } else {
+            cur = cur + *x
+        }
+        if first || cur > best {
+            best = cur
+        }
+        first = false
+    }
+    best
+}

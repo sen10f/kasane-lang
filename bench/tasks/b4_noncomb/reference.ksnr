@@ -1,0 +1,26 @@
+fn count_big(xs: &[u32], limit: u32) -> usize {
+    let mut n = 0usize;
+    for x in xs.iter() {
+        if *x > limit {
+            n = (core::num::Wrapping::new(n) + core::num::Wrapping::new(1usize)).get()
+        }
+    }
+    n
+}
+
+fn first_or(xs: &[u32], default: u32) -> u32 {
+    match xs.get(0usize) {
+        Some(x) => *x,
+        None => default,
+    }
+}
+
+fn sum_even(xs: &[u32]) -> u64 {
+    let mut total = 0u64;
+    for x in xs.iter() {
+        if *x % 2u32 == 0u32 {
+            total = (core::num::Wrapping::new(total) + core::num::Wrapping::new(u64.from_u32(*x))).get()
+        }
+    }
+    total
+}

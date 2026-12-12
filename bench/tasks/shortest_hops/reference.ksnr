@@ -1,0 +1,52 @@
+fn shortest_hops(n: usize, edges: &[u32], from: u32, to: u32) -> Option<u32> {
+    let f = usize.from_u32(from);
+    let t = usize.from_u32(to);
+    if f >= n || t >= n {
+        return None
+    }
+    let mut dist = std::vec::Vec::new();
+    for _ in core::iter::range(0usize, n) {
+        match dist.push(4_294_967_295u32) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+    }
+    let mut queue = std::vec::Vec::new();
+    match queue.push(f) {
+        Ok(_) => (),
+        Err(_) => core::panic::panic("oom"),
+    }
+    dist[f] = 0u32;
+    let mut head = 0usize;
+    for _ in core::iter::range(0usize, n) {
+        if head >= queue.len() {
+            break
+        }
+        let cur = queue[head];
+        head = head + 1usize;
+        for ki in core::iter::range(0usize, edges.len() / 2usize) {
+            let i = ki * 2usize;
+            let a = usize.from_u32(edges[i]);
+            let b = usize.from_u32(edges[i + 1usize]);
+            let other = if a == cur {
+                b
+            } else if b == cur {
+                a
+            } else {
+                n
+            };
+            if other < n && dist[other] == 4_294_967_295u32 {
+                dist[other] = dist[cur] + 1u32;
+                match queue.push(other) {
+                    Ok(_) => (),
+                    Err(_) => core::panic::panic("oom"),
+                }
+            }
+        }
+    }
+    if dist[t] == 4_294_967_295u32 {
+        None
+    } else {
+        Some(dist[t])
+    }
+}

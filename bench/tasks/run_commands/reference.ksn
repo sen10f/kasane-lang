@@ -5,7 +5,7 @@ enum bench.CmdErr derive [Debug, PartialEq] pub
 end bench.CmdErr
 
 fn bench.digits_value(s: &str) -> Option<u32> uses [] panics may
-    if s.len() == 0usize {
+    if s.is_empty() {
         return None
     }
     let mut acc = 0u32
@@ -27,7 +27,7 @@ fn bench.digits_value(s: &str) -> Option<u32> uses [] panics may
 end bench.digits_value
 
 fn bench.run_commands(cmds: &str) -> Result<i32, bench.CmdErr> uses [] panics may
-    if cmds.len() == 0usize {
+    if cmds.is_empty() {
         return Ok(0i32)
     }
     let mut value = 0i32
@@ -37,7 +37,7 @@ fn bench.run_commands(cmds: &str) -> Result<i32, bench.CmdErr> uses [] panics ma
             None => (cmd, None)
         }
         if name == "neg" {
-            if arg.is_some() {
+            if arg is Some(_) {
                 return Err(bench.CmdErr.BadArg)
             }
             value = 0i32 - value

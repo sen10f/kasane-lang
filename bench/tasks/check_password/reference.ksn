@@ -4,7 +4,7 @@ enum bench.PwErr derive [Debug, PartialEq] pub
     NoUpper
 end bench.PwErr
 
-fn bench.check_password(pw: &str) -> Result<(), bench.PwErr> uses [] panics may
+fn bench.check_password(pw: &str) -> Result<(), bench.PwErr> uses [] panics never
     if pw.len() < 8usize {
         return Err(bench.PwErr.TooShort)
     }

@@ -1,0 +1,10 @@
+fn matrix_trace(m: &[i32], n: usize) -> Option<i32> {
+    if m.len() != n * n {
+        return None
+    }
+    let mut sum = 0i32;
+    for i in core::iter::range(0usize, n) {
+        sum = sum + m[i * n + i]
+    }
+    Some(sum)
+}

@@ -1,0 +1,24 @@
+fn life_next(grid: &[u8], w: usize, x: usize, y: usize) -> bool {
+    let h = grid.len() / w;
+    let mut alive = 0u32;
+    for dy in core::iter::range(0usize, 3usize) {
+        for dx in core::iter::range(0usize, 3usize) {
+            if dx == 1usize && dy == 1usize {
+                continue
+            }
+            if x + dx < 1usize || y + dy < 1usize {
+                continue
+            }
+            let nx = x + dx - 1usize;
+            let ny = y + dy - 1usize;
+            if nx < w && ny < h && grid[ny * w + nx] == 1u8 {
+                alive = alive + 1u32
+            }
+        }
+    }
+    if grid[y * w + x] == 1u8 {
+        alive == 2u32 || alive == 3u32
+    } else {
+        alive == 3u32
+    }
+}

@@ -4,7 +4,7 @@ enum bench.DoorState derive [Debug, PartialEq] pub
     Locked
 end bench.DoorState
 
-fn bench.door_state(events: &str) -> bench.DoorState uses [] panics may
+fn bench.door_state(events: &str) -> bench.DoorState uses [] panics never
     let mut state = bench.DoorState.Closed
     for c in events.as_bytes().iter() {
         state = match state {

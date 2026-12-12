@@ -1,0 +1,9 @@
+fn longest_line(text: &str) -> usize {
+    let mut best = 0usize;
+    for line in text.split("\n") {
+        if line.len() > best {
+            best = line.len()
+        }
+    }
+    best
+}

@@ -1,0 +1,47 @@
+#[derive(Debug, PartialEq)]
+pub enum ParseErr {
+    Empty,
+    InvalidDigit,
+    Overflow,
+}
+
+fn parse_i32(text: &str) -> Result<i32, ParseErr> {
+    let bytes = text.as_bytes();
+    let mut start = 0usize;
+    let mut neg = false;
+    match bytes.get(0usize) {
+        Some(c) => if *c == b'-' {
+            neg = true;
+            start = 1usize
+        } else if *c == b'+' {
+            start = 1usize
+        },
+        None => return Err(ParseErr::Empty),
+    }
+    if start >= bytes.len() {
+        return Err(ParseErr::Empty)
+    }
+    let mut acc = 0i64;
+    for i in core::iter::range(start, bytes.len()) {
+        match bytes.get(i) {
+            Some(c) => {
+                if *c < b'0' || *c > b'9' {
+                    return Err(ParseErr::InvalidDigit)
+                }
+                if acc <= 2_147_483_648i64 {
+                    acc = acc * 10i64 + i64.from_u8(*c - b'0')
+                }
+            },
+            None => break,
+        }
+    }
+    let v = if neg {
+        0i64 - acc
+    } else {
+        acc
+    };
+    match i32.try_from_i64(v) {
+        Ok(x) => Ok(x),
+        Err(_) => Err(ParseErr::Overflow),
+    }
+}

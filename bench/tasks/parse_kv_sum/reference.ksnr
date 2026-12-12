@@ -1,0 +1,53 @@
+#[derive(Debug, PartialEq)]
+pub enum KvErr {
+    MissingEquals,
+    EmptyKey,
+    BadValue,
+}
+
+fn digits_value(s: &str) -> Option<u32> {
+    if s.is_empty() {
+        return None
+    }
+    let mut acc = 0u32;
+    for c in s.as_bytes().iter() {
+        if *c < b'0' || *c > b'9' {
+            return None
+        }
+        match acc.checked_mul(10u32) {
+            Some(m) => match m.checked_add(u32.from_u8(*c - b'0')) {
+                Some(v) => {
+                    acc = v
+                },
+                None => return None,
+            },
+            None => return None,
+        }
+    }
+    Some(acc)
+}
+
+fn parse_kv_sum(text: &str) -> Result<u32, KvErr> {
+    if text.is_empty() {
+        return Ok(0u32)
+    }
+    let mut total = 0u32;
+    for pair in text.split(";") {
+        let (key, value) = match pair.split_once("=") {
+            Some(p) => p,
+            None => return Err(KvErr::MissingEquals),
+        };
+        if key.is_empty() {
+            return Err(KvErr::EmptyKey)
+        }
+        let v = match digits_value(value) {
+            Some(v) => v,
+            None => return Err(KvErr::BadValue),
+        };
+        total = match total.checked_add(v) {
+            Some(t) => t,
+            None => return Err(KvErr::BadValue),
+        }
+    }
+    Ok(total)
+}

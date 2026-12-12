@@ -1,0 +1,16 @@
+fn is_pangram(s: &str) -> bool {
+    let mut seen = [false; 26];
+    for c in s.as_bytes().iter() {
+        if *c >= b'a' && *c <= b'z' {
+            seen[usize.from_u8(*c - b'a')] = true
+        } else if *c >= b'A' && *c <= b'Z' {
+            seen[usize.from_u8(*c - b'A')] = true
+        }
+    }
+    for v in seen.iter() {
+        if !*v {
+            return false
+        }
+    }
+    true
+}

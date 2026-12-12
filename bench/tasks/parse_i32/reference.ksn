@@ -21,8 +21,7 @@ fn bench.parse_i32(text: &str) -> Result<i32, bench.ParseErr> uses [] panics may
         return Err(bench.ParseErr.Empty)
     }
     let mut acc = 0i64
-    let mut i = start
-    while i < bytes.len() {
+    for i in core.iter.range(start, bytes.len()) {
         match bytes.get(i) {
             Some(c) => {
                 if *c < b'0' || *c > b'9' {
@@ -34,7 +33,6 @@ fn bench.parse_i32(text: &str) -> Result<i32, bench.ParseErr> uses [] panics may
             }
             None => break
         }
-        i = i + 1usize
     }
     let v = if neg {
         0i64 - acc

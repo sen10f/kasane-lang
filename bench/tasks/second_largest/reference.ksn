@@ -1,4 +1,4 @@
-fn bench.second_largest(xs: &[u32]) -> Option<u32> uses [] panics may
+fn bench.second_largest(xs: &[u32]) -> Option<u32> uses [] panics never
     let mut top: Option<u32> = None
     let mut second: Option<u32> = None
     for x in xs.iter() {

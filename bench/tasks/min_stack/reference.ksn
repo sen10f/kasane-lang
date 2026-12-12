@@ -24,7 +24,7 @@ fn bench.MinStack.new() -> bench.MinStack uses [] panics never
 end bench.MinStack.new
 
 fn bench.MinStack.pop(self: &mut bench.MinStack) -> Option<i32> uses [] panics never
-    let _m = self.mins.pop()
+    let _ = self.mins.pop()
     self.items.pop()
 end bench.MinStack.pop
 

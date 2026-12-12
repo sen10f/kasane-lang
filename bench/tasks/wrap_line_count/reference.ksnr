@@ -1,0 +1,20 @@
+fn wrap_line_count(text: &str, width: usize) -> usize {
+    let mut lines = 0usize;
+    let mut cur = 0usize;
+    for word in text.split(" ") {
+        let n = word.len();
+        if n == 0usize {
+            continue
+        }
+        if cur == 0usize {
+            lines = lines + 1usize;
+            cur = n
+        } else if cur + 1usize + n <= width {
+            cur = cur + 1usize + n
+        } else {
+            lines = lines + 1usize;
+            cur = n
+        }
+    }
+    lines
+}

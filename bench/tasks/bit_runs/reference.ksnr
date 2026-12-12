@@ -1,0 +1,14 @@
+fn bit_runs(x: u32) -> u32 {
+    let mut runs = 0u32;
+    let mut prev = false;
+    let mut rest = x;
+    for _ in core::iter::range(0u32, 32u32) {
+        let bit = rest % 2u32 == 1u32;
+        if bit && !prev {
+            runs = runs + 1u32
+        }
+        prev = bit;
+        rest = rest / 2u32
+    }
+    runs
+}

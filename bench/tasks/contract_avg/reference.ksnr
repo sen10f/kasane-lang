@@ -1,0 +1,17 @@
+#[range(1, 4_294_967_295)]
+struct Count(u32);
+
+#[uses()]
+#[panics(never)]
+fn mean(sum: u32, n: Count) -> u32 {
+    sum / n.get()
+}
+
+#[uses()]
+#[panics(never)]
+fn mean_or_zero(sum: u32, n: u32) -> u32 {
+    match Count::try_from_u32(n) {
+        Ok(c) => mean(sum, c),
+        Err(_) => 0u32,
+    }
+}

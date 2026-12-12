@@ -5,25 +5,10 @@ enum bench.RpnErr derive [Debug, PartialEq] pub
     BadResult
 end bench.RpnErr
 
-fn bench.rpn_number(tok: &str) -> Option<i32> uses [] panics may
-    let bytes = tok.as_bytes()
-    if bytes.len() == 0usize {
-        return None
-    }
-    let mut acc = 0i32
-    for c in bytes.iter() {
-        if *c < b'0' || *c > b'9' {
-            return None
-        }
-        acc = acc * 10i32 + i32.from_u8(*c - b'0')
-    }
-    Some(acc)
-end bench.rpn_number
-
 fn bench.eval_rpn(expr: &str) -> Result<i32, bench.RpnErr> uses [alloc] panics may
     let mut stack = std.vec.Vec.new()
     for tok in expr.split(" ") {
-        if tok.len() == 0usize {
+        if tok.is_empty() {
             continue
         }
         match bench.rpn_number(tok) {
@@ -70,3 +55,18 @@ fn bench.eval_rpn(expr: &str) -> Result<i32, bench.RpnErr> uses [alloc] panics m
         None => Err(bench.RpnErr.BadResult)
     }
 end bench.eval_rpn
+
+fn bench.rpn_number(tok: &str) -> Option<i32> uses [] panics may
+    let bytes = tok.as_bytes()
+    if bytes.is_empty() {
+        return None
+    }
+    let mut acc = 0i32
+    for c in bytes.iter() {
+        if *c < b'0' || *c > b'9' {
+            return None
+        }
+        acc = acc * 10i32 + i32.from_u8(*c - b'0')
+    }
+    Some(acc)
+end bench.rpn_number

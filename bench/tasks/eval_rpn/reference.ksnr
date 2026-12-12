@@ -1,0 +1,73 @@
+#[derive(Debug, PartialEq)]
+pub enum RpnErr {
+    Underflow,
+    BadToken,
+    DivByZero,
+    BadResult,
+}
+
+fn eval_rpn(expr: &str) -> Result<i32, RpnErr> {
+    let mut stack = std::vec::Vec::new();
+    for tok in expr.split(" ") {
+        if tok.is_empty() {
+            continue
+        }
+        match rpn_number(tok) {
+            Some(n) => match stack.push(n) {
+                Ok(_) => (),
+                Err(_) => core::panic::panic("oom"),
+            },
+            None => {
+                if tok != "+" && tok != "-" && tok != "*" && tok != "/" {
+                    return Err(RpnErr::BadToken)
+                }
+                let b = match stack.pop() {
+                    Some(v) => v,
+                    None => return Err(RpnErr::Underflow),
+                };
+                let a = match stack.pop() {
+                    Some(v) => v,
+                    None => return Err(RpnErr::Underflow),
+                };
+                let r = if tok == "+" {
+                    a + b
+                } else if tok == "-" {
+                    a - b
+                } else if tok == "*" {
+                    a * b
+                } else {
+                    if b == 0i32 {
+                        return Err(RpnErr::DivByZero)
+                    }
+                    a / b
+                };
+                match stack.push(r) {
+                    Ok(_) => (),
+                    Err(_) => core::panic::panic("oom"),
+                }
+            },
+        }
+    }
+    if stack.len() != 1usize {
+        return Err(RpnErr::BadResult)
+    }
+    match stack.pop() {
+        Some(v) => Ok(v),
+        None => Err(RpnErr::BadResult),
+    }
+}
+
+fn rpn_number(tok: &str) -> Option<i32> {
+    let bytes = tok.as_bytes();
+    if bytes.is_empty() {
+        return None
+    }
+    let mut acc = 0i32;
+    for c in bytes.iter() {
+        if *c < b'0' || *c > b'9' {
+            return None
+        }
+        acc = acc * 10i32 + i32.from_u8(*c - b'0')
+    }
+    Some(acc)
+}

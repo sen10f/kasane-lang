@@ -1,0 +1,21 @@
+fn count_above_mean(xs: &[i32]) -> usize {
+    let n = xs.len();
+    if n == 0usize {
+        return 0usize
+    }
+    let mut sum = 0i64;
+    for x in xs.iter() {
+        sum = sum + i64.from_i32(*x)
+    }
+    let count = match i64.try_from_usize(n) {
+        Ok(c) => c,
+        Err(_) => return 0usize,
+    };
+    let mut above = 0usize;
+    for x in xs.iter() {
+        if i64.from_i32(*x) * count > sum {
+            above = above + 1usize
+        }
+    }
+    above
+}

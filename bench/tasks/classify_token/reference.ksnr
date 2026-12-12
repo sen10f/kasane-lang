@@ -1,0 +1,42 @@
+#[derive(Debug, PartialEq)]
+pub enum TokenKind {
+    Empty,
+    Number,
+    Ident,
+    Symbol,
+    Other,
+}
+
+fn classify_token(s: &str) -> TokenKind {
+    let b = s.as_bytes();
+    if b.is_empty() {
+        return TokenKind::Empty
+    }
+    let mut all_digits = true;
+    let ident_a = b[0usize] == b'_' || b[0usize] >= b'a' && b[0usize] <= b'z';
+    let mut ident = ident_a || b[0usize] >= b'A' && b[0usize] <= b'Z';
+    for c in b.iter() {
+        let digit = *c >= b'0' && *c <= b'9';
+        let letter = *c >= b'a' && *c <= b'z' || *c >= b'A' && *c <= b'Z';
+        if !digit {
+            all_digits = false
+        }
+        if !(digit || letter || *c == b'_') {
+            ident = false
+        }
+    }
+    if all_digits {
+        return TokenKind::Number
+    }
+    if ident {
+        return TokenKind::Ident
+    }
+    if b.len() == 1usize {
+        let c = b[0usize];
+        let alnum = c >= b'0' && c <= b'9' || c >= b'a' && c <= b'z' || c >= b'A' && c <= b'Z';
+        if c >= 33u8 && c <= 126u8 && !alnum {
+            return TokenKind::Symbol
+        }
+    }
+    TokenKind::Other
+}

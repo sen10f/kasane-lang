@@ -1,0 +1,53 @@
+fn parse_duration(text: &str) -> Option<u32> {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() {
+        return None
+    }
+    let mut total = 0u32;
+    let mut num = 0u32;
+    let mut have_num = false;
+    let mut last = 0u32;
+    for c in bytes.iter() {
+        if *c >= b'0' && *c <= b'9' {
+            match num.checked_mul(10u32) {
+                Some(m) => match m.checked_add(u32.from_u8(*c - b'0')) {
+                    Some(v) => {
+                        num = v
+                    },
+                    None => return None,
+                },
+                None => return None,
+            }
+            have_num = true
+        } else {
+            let (rank, mult) = if *c == b'h' {
+                (1u32, 3600u32)
+            } else if *c == b'm' {
+                (2u32, 60u32)
+            } else if *c == b's' {
+                (3u32, 1u32)
+            } else {
+                return None
+            };
+            if !have_num || rank <= last {
+                return None
+            }
+            match num.checked_mul(mult) {
+                Some(secs) => match total.checked_add(secs) {
+                    Some(t) => {
+                        total = t
+                    },
+                    None => return None,
+                },
+                None => return None,
+            }
+            last = rank;
+            num = 0u32;
+            have_num = false
+        }
+    }
+    if have_num {
+        return None
+    }
+    Some(total)
+}

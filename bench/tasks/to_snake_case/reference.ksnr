@@ -1,0 +1,25 @@
+fn push_byte(out: &mut std::string::String, b: u8) {
+    match out.push_bytes(&[b]) {
+        Ok(_) => (),
+        Err(_) => core::panic::panic("oom"),
+    }
+}
+
+fn to_snake_case(s: &str) -> std::string::String {
+    let mut out = std::string::String::new();
+    let mut prev = b'_';
+    let mut first = true;
+    for c in s.as_bytes().iter() {
+        if *c >= b'A' && *c <= b'Z' {
+            if !first && prev != b'_' {
+                push_byte(&mut out, b'_')
+            }
+            push_byte(&mut out, *c + 32u8)
+        } else {
+            push_byte(&mut out, *c)
+        }
+        prev = *c;
+        first = false
+    }
+    out
+}

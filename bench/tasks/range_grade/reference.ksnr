@@ -1,0 +1,17 @@
+#[range(0, 100)]
+struct Percent(u8);
+
+fn grade(p: Percent) -> u8 {
+    match p {
+        0..=49 => 0u8,
+        50..=89 => 1u8,
+        90..=100 => 2u8,
+    }
+}
+
+fn make_percent(x: u8) -> Option<Percent> {
+    match Percent::try_from_u8(x) {
+        Ok(p) => Some(p),
+        Err(_) => None,
+    }
+}

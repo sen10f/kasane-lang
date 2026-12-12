@@ -1,0 +1,37 @@
+#[derive(Debug, PartialEq)]
+pub enum IpErr {
+    WrongPartCount,
+    BadOctet,
+    OutOfRange,
+}
+
+fn parse_ipv4(text: &str) -> Result<u32, IpErr> {
+    let mut parts = 0usize;
+    for _ in text.split(".") {
+        parts = parts + 1usize
+    }
+    if parts != 4usize {
+        return Err(IpErr::WrongPartCount)
+    }
+    let mut addr = 0u32;
+    for part in text.split(".") {
+        let bytes = part.as_bytes();
+        if bytes.is_empty() || bytes.len() > 1usize && bytes[0usize] == b'0' {
+            return Err(IpErr::BadOctet)
+        }
+        let mut v = 0u32;
+        for c in bytes.iter() {
+            if *c < b'0' || *c > b'9' {
+                return Err(IpErr::BadOctet)
+            }
+            if v <= 255u32 {
+                v = v * 10u32 + u32.from_u8(*c - b'0')
+            }
+        }
+        if v > 255u32 {
+            return Err(IpErr::OutOfRange)
+        }
+        addr = addr * 256u32 + v
+    }
+    Ok(addr)
+}

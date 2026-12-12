@@ -1,0 +1,18 @@
+#[derive(Debug, PartialEq)]
+pub enum Light {
+    Red,
+    Green,
+    Yellow,
+}
+
+fn traffic_after(start: Light, steps: u32) -> Light {
+    let mut state = start;
+    for _ in core::iter::range(0u32, steps % 3u32) {
+        state = match state {
+            Light::Red => Light::Green,
+            Light::Green => Light::Yellow,
+            Light::Yellow => Light::Red,
+        }
+    }
+    state
+}

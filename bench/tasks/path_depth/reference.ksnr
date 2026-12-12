@@ -1,0 +1,19 @@
+fn path_depth(path: &str) -> Option<usize> {
+    if !path.starts_with("/") {
+        return None
+    }
+    let mut depth = 0usize;
+    for part in path.split("/") {
+        if part.is_empty() || part == "." {
+            continue
+        }
+        if part == ".." {
+            if depth > 0usize {
+                depth = depth - 1usize
+            }
+        } else {
+            depth = depth + 1usize
+        }
+    }
+    Some(depth)
+}

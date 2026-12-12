@@ -1,0 +1,41 @@
+fn version_cmp(a: &str, b: &str) -> i32 {
+    let pa = version_parts(a);
+    let pb = version_parts(b);
+    let n = if pa.len() > pb.len() {
+        pa.len()
+    } else {
+        pb.len()
+    };
+    for i in core::iter::range(0usize, n) {
+        let x = match pa.get(i) {
+            Some(v) => *v,
+            None => 0u32,
+        };
+        let y = match pb.get(i) {
+            Some(v) => *v,
+            None => 0u32,
+        };
+        if x < y {
+            return -1i32
+        }
+        if x > y {
+            return 1i32
+        }
+    }
+    0i32
+}
+
+fn version_parts(s: &str) -> std::vec::Vec<u32> {
+    let mut out = std::vec::Vec::new();
+    for part in s.split(".") {
+        let mut acc = 0u32;
+        for c in part.as_bytes().iter() {
+            acc = acc * 10u32 + u32.from_u8(*c - b'0')
+        }
+        match out.push(acc) {
+            Ok(_) => (),
+            Err(_) => core::panic::panic("oom"),
+        }
+    }
+    out
+}

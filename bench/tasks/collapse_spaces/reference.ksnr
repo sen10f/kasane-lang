@@ -1,0 +1,25 @@
+fn collapse_spaces(text: &str) -> std::string::String {
+    let mut out = std::string::String::new();
+    let mut pending = false;
+    let mut wrote = false;
+    for c in text.as_bytes().iter() {
+        if *c == b' ' {
+            pending = wrote
+        } else {
+            if pending {
+                push_byte(&mut out, b' ')
+            }
+            pending = false;
+            wrote = true;
+            push_byte(&mut out, *c)
+        }
+    }
+    out
+}
+
+fn push_byte(out: &mut std::string::String, b: u8) {
+    match out.push_bytes(&[b]) {
+        Ok(_) => (),
+        Err(_) => core::panic::panic("oom"),
+    }
+}

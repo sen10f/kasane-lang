@@ -4,7 +4,7 @@ fn bench.path_depth(path: &str) -> Option<usize> uses [] panics may
     }
     let mut depth = 0usize
     for part in path.split("/") {
-        if part.len() == 0usize || part == "." {
+        if part.is_empty() || part == "." {
             continue
         }
         if part == ".." {

@@ -1,4 +1,4 @@
-fn bench.gray_to_binary(g: u32) -> u32 uses [] panics may
+fn bench.gray_to_binary(g: u32) -> u32 uses [] panics never
     let mut n = g
     let mut shift = g / 2u32
     while shift != 0u32 {

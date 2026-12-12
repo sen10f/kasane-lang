@@ -6,7 +6,7 @@ end bench.CsvErr
 
 fn bench.parse_field(field: &str) -> Result<u32, bench.CsvErr> uses [] panics may
     let bytes = field.as_bytes()
-    if bytes.len() == 0usize {
+    if bytes.is_empty() {
         return Err(bench.CsvErr.EmptyField)
     }
     let mut acc = 0u32
@@ -28,7 +28,7 @@ fn bench.parse_field(field: &str) -> Result<u32, bench.CsvErr> uses [] panics ma
 end bench.parse_field
 
 fn bench.sum_csv(line: &str) -> Result<u32, bench.CsvErr> uses [] panics may
-    if line.len() == 0usize {
+    if line.is_empty() {
         return Ok(0u32)
     }
     let mut total = 0u32

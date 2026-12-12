@@ -4,14 +4,11 @@ fn bench.parse_hex(text: &str) -> Option<u32> uses [] panics may
         Some(rest) => {
             body = rest
         }
-        None => match text.strip_prefix("0X") {
-            Some(rest) => {
-                body = rest
-            }
-            None => ()
+        None => if let Some(rest) = text.strip_prefix("0X") {
+            body = rest
         }
     }
-    if body.len() == 0usize {
+    if body.is_empty() {
         return None
     }
     let mut acc = 0u32

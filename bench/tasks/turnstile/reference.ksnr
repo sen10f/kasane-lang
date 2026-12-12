@@ -1,0 +1,39 @@
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gate {
+    Locked,
+    Unlocked,
+    Alarm,
+}
+
+fn turnstile(events: &str) -> u32 {
+    let mut state = Gate::Locked;
+    let mut strikes = 0u32;
+    let mut passed = 0u32;
+    for c in events.as_bytes().iter() {
+        if *c == b'c' {
+            state = match state {
+                Gate::Locked => Gate::Unlocked,
+                Gate::Unlocked => Gate::Unlocked,
+                Gate::Alarm => Gate::Locked,
+            };
+            strikes = 0u32
+        } else if *c == b'p' {
+            state = match state {
+                Gate::Unlocked => {
+                    passed = passed + 1u32;
+                    Gate::Locked
+                },
+                Gate::Locked => {
+                    strikes = strikes + 1u32;
+                    if strikes >= 3u32 {
+                        Gate::Alarm
+                    } else {
+                        Gate::Locked
+                    }
+                },
+                Gate::Alarm => Gate::Alarm,
+            }
+        }
+    }
+    passed
+}

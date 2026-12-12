@@ -30,7 +30,7 @@ fn bench.max_nesting(text: &str) -> Option<u32> uses [alloc] panics may
             }
         }
     }
-    if stack.len() == 0usize {
+    if stack.is_empty() {
         Some(best)
     } else {
         None

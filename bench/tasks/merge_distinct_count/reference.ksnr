@@ -1,0 +1,29 @@
+fn merge_distinct_count(a: &[u32], b: &[u32]) -> usize {
+    let mut i = 0usize;
+    let mut j = 0usize;
+    let mut count = 0usize;
+    let mut last = 0u32;
+    let mut have_last = false;
+    for _ in core::iter::range(0usize, a.len() + b.len()) {
+        let take_a = if i >= a.len() {
+            false
+        } else if j >= b.len() {
+            true
+        } else {
+            a[i] <= b[j]
+        };
+        let v = if take_a {
+            i = i + 1usize;
+            a[i - 1usize]
+        } else {
+            j = j + 1usize;
+            b[j - 1usize]
+        };
+        if !have_last || v != last {
+            count = count + 1usize;
+            last = v;
+            have_last = true
+        }
+    }
+    count
+}

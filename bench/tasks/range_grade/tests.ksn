@@ -16,6 +16,6 @@ test bench.make_percent.test_basic
         Some(p) => core.check.eq(p.get(), 0u8)
         None => core.panic.panic("0 は範囲内")
     }
-    core.check.eq(bench.make_percent(101u8).is_none(), true)
-    core.check.eq(bench.make_percent(255u8).is_none(), true)
+    core.check.eq(bench.make_percent(101u8) is None, true)
+    core.check.eq(bench.make_percent(255u8) is None, true)
 end bench.make_percent.test_basic

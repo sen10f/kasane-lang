@@ -1,5 +1,5 @@
 fn bench.min_path_sum(grid: &[u32], w: usize) -> Option<u32> uses [alloc] panics may
-    if w == 0usize || grid.len() == 0usize || grid.len() % w != 0usize {
+    if w == 0usize || grid.is_empty() || grid.len() % w != 0usize {
         return None
     }
     let h = grid.len() / w

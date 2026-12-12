@@ -1,0 +1,41 @@
+struct Account {
+    funds: u32,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum AcctErr {
+    Overflow,
+    Insufficient,
+}
+
+impl Account {
+    fn balance(&self) -> u32 {
+        self.funds
+    }
+
+    fn deposit(&mut self, amount: u32) -> Result<(), AcctErr> {
+        match self.funds.checked_add(amount) {
+            Some(b) => {
+                self.funds = b;
+                Ok(())
+            },
+            None => Err(AcctErr::Overflow),
+        }
+    }
+
+    fn new(balance: u32) -> Account {
+        Account {
+            funds: balance,
+        }
+    }
+
+    fn withdraw(&mut self, amount: u32) -> Result<(), AcctErr> {
+        match self.funds.checked_sub(amount) {
+            Some(b) => {
+                self.funds = b;
+                Ok(())
+            },
+            None => Err(AcctErr::Insufficient),
+        }
+    }
+}

@@ -1,0 +1,29 @@
+#[derive(Debug, PartialEq)]
+pub enum PwErr {
+    TooShort,
+    NoDigit,
+    NoUpper,
+}
+
+fn check_password(pw: &str) -> Result<(), PwErr> {
+    if pw.len() < 8usize {
+        return Err(PwErr::TooShort)
+    }
+    let mut digit = false;
+    let mut upper = false;
+    for c in pw.as_bytes().iter() {
+        if *c >= b'0' && *c <= b'9' {
+            digit = true
+        }
+        if *c >= b'A' && *c <= b'Z' {
+            upper = true
+        }
+    }
+    if !digit {
+        return Err(PwErr::NoDigit)
+    }
+    if !upper {
+        return Err(PwErr::NoUpper)
+    }
+    Ok(())
+}

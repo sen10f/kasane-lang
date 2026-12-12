@@ -5,7 +5,7 @@ enum bench.RangeErr derive [Debug, PartialEq] pub
 end bench.RangeErr
 
 fn bench.digits_value(s: &str) -> Option<u32> uses [] panics may
-    if s.len() == 0usize {
+    if s.is_empty() {
         return None
     }
     let mut acc = 0u32

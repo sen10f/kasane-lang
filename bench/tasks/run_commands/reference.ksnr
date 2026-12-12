@@ -1,0 +1,70 @@
+#[derive(Debug, PartialEq)]
+pub enum CmdErr {
+    Unknown,
+    MissingArg,
+    BadArg,
+}
+
+fn digits_value(s: &str) -> Option<u32> {
+    if s.is_empty() {
+        return None
+    }
+    let mut acc = 0u32;
+    for c in s.as_bytes().iter() {
+        if *c < b'0' || *c > b'9' {
+            return None
+        }
+        match acc.checked_mul(10u32) {
+            Some(m) => match m.checked_add(u32.from_u8(*c - b'0')) {
+                Some(v) => {
+                    acc = v
+                },
+                None => return None,
+            },
+            None => return None,
+        }
+    }
+    Some(acc)
+}
+
+fn run_commands(cmds: &str) -> Result<i32, CmdErr> {
+    if cmds.is_empty() {
+        return Ok(0i32)
+    }
+    let mut value = 0i32;
+    for cmd in cmds.split(";") {
+        let (name, arg) = match cmd.split_once(" ") {
+            Some((n, a)) => (n, Some(a)),
+            None => (cmd, None),
+        };
+        if name == "neg" {
+            if matches!(arg, Some(_)) {
+                return Err(CmdErr::BadArg)
+            }
+            value = 0i32 - value;
+            continue
+        }
+        if name != "inc" && name != "dec" && name != "mul" {
+            return Err(CmdErr::Unknown)
+        }
+        let text = match arg {
+            Some(t) => t,
+            None => return Err(CmdErr::MissingArg),
+        };
+        let n = match digits_value(text) {
+            Some(n) => match i32.try_from_u32(n) {
+                Ok(v) => v,
+                Err(_) => return Err(CmdErr::BadArg),
+            },
+            None => return Err(CmdErr::BadArg),
+        };
+        if name == "inc" {
+            value = value + n
+        } else if name == "dec" {
+            value = value - n
+        } else {
+            value = value * n
+        }
+    }
+    Ok(value)
+}

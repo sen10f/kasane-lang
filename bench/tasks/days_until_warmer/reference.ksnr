@@ -1,0 +1,14 @@
+fn days_until_warmer(temps: &[i32]) -> u32 {
+    let mut total = 0u32;
+    for i in core::iter::range(0usize, temps.len()) {
+        let mut days = 0u32;
+        for j in core::iter::range(i + 1usize, temps.len()) {
+            days = days + 1u32;
+            if temps[j] > temps[i] {
+                total = total + days;
+                break
+            }
+        }
+    }
+    total
+}

@@ -1,18 +1,3 @@
-fn bench.version_parts(s: &str) -> std.vec.Vec<u32> uses [alloc] panics may
-    let mut out = std.vec.Vec.new()
-    for part in s.split(".") {
-        let mut acc = 0u32
-        for c in part.as_bytes().iter() {
-            acc = acc * 10u32 + u32.from_u8(*c - b'0')
-        }
-        match out.push(acc) {
-            Ok(_) => ()
-            Err(_) => core.panic.panic("oom")
-        }
-    }
-    out
-end bench.version_parts
-
 fn bench.version_cmp(a: &str, b: &str) -> i32 uses [alloc] panics may
     let pa = bench.version_parts(a)
     let pb = bench.version_parts(b)
@@ -39,3 +24,18 @@ fn bench.version_cmp(a: &str, b: &str) -> i32 uses [alloc] panics may
     }
     0i32
 end bench.version_cmp
+
+fn bench.version_parts(s: &str) -> std.vec.Vec<u32> uses [alloc] panics may
+    let mut out = std.vec.Vec.new()
+    for part in s.split(".") {
+        let mut acc = 0u32
+        for c in part.as_bytes().iter() {
+            acc = acc * 10u32 + u32.from_u8(*c - b'0')
+        }
+        match out.push(acc) {
+            Ok(_) => ()
+            Err(_) => core.panic.panic("oom")
+        }
+    }
+    out
+end bench.version_parts

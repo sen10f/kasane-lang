@@ -1,12 +1,12 @@
 type bench.Slot = usize range 0..=7
 
-fn bench.slot_at(a: &[u8; 8], i: bench.Slot) -> u8 uses [] panics never
-    a[i.get()]
-end bench.slot_at
-
 fn bench.pick(a: &[u8; 8], x: usize) -> u8 uses [] panics never
     match bench.Slot.try_from_usize(x) {
         Ok(i) => bench.slot_at(a, i)
         Err(_) => 0u8
     }
 end bench.pick
+
+fn bench.slot_at(a: &[u8; 8], i: bench.Slot) -> u8 uses [] panics never
+    a[i.get()]
+end bench.slot_at

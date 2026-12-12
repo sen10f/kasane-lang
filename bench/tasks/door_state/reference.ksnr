@@ -1,0 +1,32 @@
+#[derive(Debug, PartialEq)]
+pub enum DoorState {
+    Open,
+    Closed,
+    Locked,
+}
+
+fn door_state(events: &str) -> DoorState {
+    let mut state = DoorState::Closed;
+    for c in events.as_bytes().iter() {
+        state = match state {
+            DoorState::Open => if *c == b'c' {
+                DoorState::Closed
+            } else {
+                DoorState::Open
+            },
+            DoorState::Closed => if *c == b'o' {
+                DoorState::Open
+            } else if *c == b'l' {
+                DoorState::Locked
+            } else {
+                DoorState::Closed
+            },
+            DoorState::Locked => if *c == b'u' {
+                DoorState::Closed
+            } else {
+                DoorState::Locked
+            },
+        }
+    }
+    state
+}

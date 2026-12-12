@@ -18,11 +18,14 @@ fn bench.shortest_hops(n: usize, edges: &[u32], from: u32, to: u32) -> Option<u3
     }
     dist[f] = 0u32
     let mut head = 0usize
-    while head < queue.len() {
+    for _ in core.iter.range(0usize, n) {
+        if head >= queue.len() {
+            break
+        }
         let cur = queue[head]
         head = head + 1usize
-        let mut i = 0usize
-        while i + 1usize < edges.len() {
+        for ki in core.iter.range(0usize, edges.len() / 2usize) {
+            let i = ki * 2usize
             let a = usize.from_u32(edges[i])
             let b = usize.from_u32(edges[i + 1usize])
             let other = if a == cur {
@@ -39,7 +42,6 @@ fn bench.shortest_hops(n: usize, edges: &[u32], from: u32, to: u32) -> Option<u3
                     Err(_) => core.panic.panic("oom")
                 }
             }
-            i = i + 2usize
         }
     }
     if dist[t] == 4_294_967_295u32 {

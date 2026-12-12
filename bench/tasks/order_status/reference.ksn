@@ -6,7 +6,7 @@ enum bench.OrderState derive [Debug, PartialEq] pub
     Cancelled
 end bench.OrderState
 
-fn bench.order_status(events: &str) -> bench.OrderState uses [] panics may
+fn bench.order_status(events: &str) -> bench.OrderState uses [] panics never
     let mut state = bench.OrderState.New
     for c in events.as_bytes().iter() {
         state = match state {

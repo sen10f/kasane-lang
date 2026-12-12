@@ -1,0 +1,44 @@
+fn minute_of_day(t: &str) -> Option<u32> {
+    let b = t.as_bytes();
+    if b.len() != 5usize || b.get(2usize) != Some(&b':') {
+        return None
+    }
+    let mut digits = [0u32; 4];
+    let mut k = 0usize;
+    for i in core::iter::range(0usize, 5usize) {
+        if i == 2usize {
+            continue
+        }
+        match b.get(i) {
+            Some(c) => {
+                if *c < b'0' || *c > b'9' {
+                    return None
+                }
+                match digits.get_mut(k) {
+                    Some(slot) => {
+                        *slot = u32.from_u8(*c - b'0')
+                    },
+                    None => return None,
+                }
+                k = k + 1usize
+            },
+            None => return None,
+        }
+    }
+    let h = digits[0usize] * 10u32 + digits[1usize];
+    let m = digits[2usize] * 10u32 + digits[3usize];
+    if h > 23u32 || m > 59u32 {
+        return None
+    }
+    Some(h * 60u32 + m)
+}
+
+fn minutes_until(a: &str, b: &str) -> Option<u32> {
+    let x = minute_of_day(a)?;
+    let y = minute_of_day(b)?;
+    if y >= x {
+        Some(y - x)
+    } else {
+        Some(y + 1440u32 - x)
+    }
+}

@@ -1,3 +1,14 @@
+fn bench.is_anagram(a: &str, b: &str) -> bool uses [alloc] panics may
+    let ca = bench.letter_counts(a)
+    let cb = bench.letter_counts(b)
+    for i in core.iter.range(0usize, 26usize) {
+        if ca.get(i) != cb.get(i) {
+            return false
+        }
+    }
+    true
+end bench.is_anagram
+
 fn bench.letter_counts(s: &str) -> std.vec.Vec<u32> uses [alloc] panics may
     let mut counts = std.vec.Vec.new()
     for _ in core.iter.range(0usize, 26usize) {
@@ -14,26 +25,11 @@ fn bench.letter_counts(s: &str) -> std.vec.Vec<u32> uses [alloc] panics may
         } else {
             None
         }
-        match idx {
-            Some(i) => match counts.get_mut(i) {
-                Some(slot) => {
-                    *slot = *slot + 1u32
-                }
-                None => ()
+        if let Some(i) = idx {
+            if let Some(slot) = counts.get_mut(i) {
+                *slot = *slot + 1u32
             }
-            None => ()
         }
     }
     counts
 end bench.letter_counts
-
-fn bench.is_anagram(a: &str, b: &str) -> bool uses [alloc] panics may
-    let ca = bench.letter_counts(a)
-    let cb = bench.letter_counts(b)
-    for i in core.iter.range(0usize, 26usize) {
-        if ca.get(i) != cb.get(i) {
-            return false
-        }
-    }
-    true
-end bench.is_anagram

@@ -1,0 +1,32 @@
+fn parse_hms(text: &str) -> Option<u32> {
+    let b = text.as_bytes();
+    if b.len() != 8usize {
+        return None
+    }
+    if b.get(2usize) != Some(&b':') || b.get(5usize) != Some(&b':') {
+        return None
+    }
+    let h = two(b, 0usize)?;
+    let m = two(b, 3usize)?;
+    let s = two(b, 6usize)?;
+    if h > 23u32 || m > 59u32 || s > 59u32 {
+        return None
+    }
+    Some(h * 3600u32 + m * 60u32 + s)
+}
+
+fn two(b: &[u8], i: usize) -> Option<u32> {
+    let x = b.get(i);
+    let y = b.get(i + 1usize);
+    match x {
+        Some(a) => match y {
+            Some(c) => if *a >= b'0' && *a <= b'9' && *c >= b'0' && *c <= b'9' {
+                Some(u32.from_u8(*a - b'0') * 10u32 + u32.from_u8(*c - b'0'))
+            } else {
+                None
+            },
+            None => None,
+        },
+        None => None,
+    }
+}

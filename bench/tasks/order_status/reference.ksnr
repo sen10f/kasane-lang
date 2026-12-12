@@ -1,0 +1,38 @@
+#[derive(Debug, PartialEq)]
+pub enum OrderState {
+    New,
+    Paid,
+    Shipped,
+    Delivered,
+    Cancelled,
+}
+
+fn order_status(events: &str) -> OrderState {
+    let mut state = OrderState::New;
+    for c in events.as_bytes().iter() {
+        state = match state {
+            OrderState::New => if *c == b'p' {
+                OrderState::Paid
+            } else if *c == b'c' {
+                OrderState::Cancelled
+            } else {
+                OrderState::New
+            },
+            OrderState::Paid => if *c == b's' {
+                OrderState::Shipped
+            } else if *c == b'c' {
+                OrderState::Cancelled
+            } else {
+                OrderState::Paid
+            },
+            OrderState::Shipped => if *c == b'd' {
+                OrderState::Delivered
+            } else {
+                OrderState::Shipped
+            },
+            OrderState::Delivered => OrderState::Delivered,
+            OrderState::Cancelled => OrderState::Cancelled,
+        }
+    }
+    state
+}

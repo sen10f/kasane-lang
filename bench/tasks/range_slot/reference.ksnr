@@ -1,0 +1,17 @@
+#[range(0, 7)]
+struct Slot(usize);
+
+#[uses()]
+#[panics(never)]
+fn pick(a: &[u8; 8], x: usize) -> u8 {
+    match Slot::try_from_usize(x) {
+        Ok(i) => slot_at(a, i),
+        Err(_) => 0u8,
+    }
+}
+
+#[uses()]
+#[panics(never)]
+fn slot_at(a: &[u8; 8], i: Slot) -> u8 {
+    a[i.get()]
+}

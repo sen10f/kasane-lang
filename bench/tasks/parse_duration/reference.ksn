@@ -1,6 +1,6 @@
 fn bench.parse_duration(text: &str) -> Option<u32> uses [] panics may
     let bytes = text.as_bytes()
-    if bytes.len() == 0usize {
+    if bytes.is_empty() {
         return None
     }
     let mut total = 0u32

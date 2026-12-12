@@ -1,5 +1,5 @@
 fn bench.best_row(m: &[i32], w: usize) -> Option<usize> uses [] panics may
-    if w == 0usize || m.len() == 0usize || m.len() % w != 0usize {
+    if w == 0usize || m.is_empty() || m.len() % w != 0usize {
         return None
     }
     let rows = m.len() / w

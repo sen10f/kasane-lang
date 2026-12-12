@@ -1,0 +1,70 @@
+#[derive(Debug, PartialEq)]
+pub enum ExprErr {
+    Empty,
+    BadChar,
+    Syntax,
+}
+
+fn eval_infix(expr: &str) -> Result<i64, ExprErr> {
+    let bytes = expr.as_bytes();
+    let mut any = false;
+    for c in bytes.iter() {
+        if *c == b' ' || *c == b'\t' || *c == b'\n' {
+            continue
+        }
+        any = true;
+        let ok = *c >= b'0' && *c <= b'9' || *c == b'+' || *c == b'-' || *c == b'*';
+        if !ok {
+            return Err(ExprErr::BadChar)
+        }
+    }
+    if !any {
+        return Err(ExprErr::Empty)
+    }
+    let mut sum = 0i64;
+    let mut term = 0i64;
+    let mut op = b'+';
+    let mut cur = 0i64;
+    let mut have_num = false;
+    let mut expect_num = true;
+    for c in bytes.iter() {
+        if *c == b' ' || *c == b'\t' || *c == b'\n' {
+            continue
+        }
+        if *c >= b'0' && *c <= b'9' {
+            cur = cur * 10i64 + i64.from_u8(*c - b'0');
+            have_num = true;
+            expect_num = false
+        } else {
+            if !have_num {
+                return Err(ExprErr::Syntax)
+            }
+            if op == b'*' {
+                term = term * cur
+            } else if op == b'+' {
+                sum = sum + term;
+                term = cur
+            } else {
+                sum = sum + term;
+                term = 0i64 - cur
+            }
+            op = *c;
+            cur = 0i64;
+            have_num = false;
+            expect_num = true
+        }
+    }
+    if expect_num {
+        return Err(ExprErr::Syntax)
+    }
+    if op == b'*' {
+        term = term * cur
+    } else if op == b'+' {
+        sum = sum + term;
+        term = cur
+    } else {
+        sum = sum + term;
+        term = 0i64 - cur
+    }
+    Ok(sum + term)
+}

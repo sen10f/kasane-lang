@@ -1,0 +1,46 @@
+#[derive(Debug, PartialEq)]
+pub enum CsvErr {
+    EmptyField,
+    BadNumber,
+    Overflow,
+}
+
+fn parse_field(field: &str) -> Result<u32, CsvErr> {
+    let bytes = field.as_bytes();
+    if bytes.is_empty() {
+        return Err(CsvErr::EmptyField)
+    }
+    let mut acc = 0u32;
+    for c in bytes.iter() {
+        if *c < b'0' || *c > b'9' {
+            return Err(CsvErr::BadNumber)
+        }
+        match acc.checked_mul(10u32) {
+            Some(m) => match m.checked_add(u32.from_u8(*c - b'0')) {
+                Some(v) => {
+                    acc = v
+                },
+                None => return Err(CsvErr::Overflow),
+            },
+            None => return Err(CsvErr::Overflow),
+        }
+    }
+    Ok(acc)
+}
+
+fn sum_csv(line: &str) -> Result<u32, CsvErr> {
+    if line.is_empty() {
+        return Ok(0u32)
+    }
+    let mut total = 0u32;
+    for field in line.split(",") {
+        let v = parse_field(field)?;
+        match total.checked_add(v) {
+            Some(t) => {
+                total = t
+            },
+            None => return Err(CsvErr::Overflow),
+        }
+    }
+    Ok(total)
+}

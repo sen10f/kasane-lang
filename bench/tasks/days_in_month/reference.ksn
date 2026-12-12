@@ -1,4 +1,4 @@
-fn bench.days_in_month(year: u32, month: u32) -> Option<u32> uses [] panics may
+fn bench.days_in_month(year: u32, month: u32) -> Option<u32> uses [] panics never
     if month < 1u32 || month > 12u32 {
         return None
     }
