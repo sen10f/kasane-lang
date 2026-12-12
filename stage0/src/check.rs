@@ -3932,6 +3932,26 @@ impl<'a> Checker<'a> {
                     return th;
                 }
                 let base = self.strip(&recv).clone();
+                // 整数・`char` の組み込みメソッド (`c.to_u32()` など) の戻り値が整数なら、その型を返す。
+                // 型が分からないと `+` / `-` の E4004 が黙って抜け、下ろしだけが「溢れの検査が要る」で拒む食い違いになる。
+                if tag(&base) == "prim" {
+                    let pn = st(tel(&base, 1));
+                    let n = items(&f[2]).len();
+                    let rets: Vec<&V> = self
+                        .p
+                        .method_idx
+                        .get(&st(&f[1]))
+                        .into_iter()
+                        .flatten()
+                        .map(|&i| self.def(i))
+                        .filter(|c| c.params.len() == n + 1 && c.name.rsplit_once('.').is_some_and(|(o, _)| o.rsplit('.').next() == Some(pn.as_str())))
+                        .map(|c| &c.ret)
+                        .collect();
+                    return match rets.as_slice() {
+                        [r] if self.is_int_ty(r) => (*r).clone(),
+                        _ => V::Nil,
+                    };
+                }
                 if tag(&base) != "named" || !items(tel(&base, 2)).is_empty() {
                     return V::Nil;
                 }

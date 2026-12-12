@@ -5703,6 +5703,16 @@ fn divlit_positive_literal_divisor_is_allowed_in_panics_never() {
     assert!(codes(&out).iter().any(|c| c == "E4025") && out.contains("t.h"), "{}", out);
 }
 
+/// w/ovf2: `c.to_u32() - '0'.to_u32()` のような組み込みメソッド (整数を返す) の結果の `-` は、型が分からず E4004 が黙って抜けていた
+/// (下ろしだけが「溢れの検査が要る」で拒む食い違い)。型を整数と読んで E4004 にする。
+#[test]
+fn builtin_int_method_operands_get_e4004() {
+    let f = "fn t.d(c: char) -> u32 uses [] panics never\n    if c >= '0' && c <= '9' {\n        return c.to_u32() - '0'.to_u32()\n    }\n    0u32\nend t.d\n\n";
+    let t = Tmp::new("builtin_int_method_e4004", &main_wrap(f, ""));
+    let out = text(&run_with_env(&["check", "--json"], &t.0, &[("KSN_CHECK_CACHE", "0")]).stdout);
+    assert!(codes(&out).iter().any(|c| c == "E4004"), "{}", out);
+}
+
 /// 段 1b の C2a: E4004 の直し方を戻り値の型で 1 つにする。どれも saturating・wrapping を含まず、
 /// (a)(b) は `panics may` も出さない。主案をそのまま当てると check が通る。
 #[test]
