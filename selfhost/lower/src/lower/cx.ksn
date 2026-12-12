@@ -117,7 +117,7 @@ fn lower.cx.copy_u(xs: &std.vec.Vec<usize>) -> Result<std.vec.Vec<usize>, resolv
     Ok(out)
 end lower.cx.copy_u
 
-fn lower.cx.cur_val(c: &lower.cx.Cx, k: usize) -> Result<usize, resolve.Failure> uses [] panics never pub
+fn lower.cx.cur_val(c: &lower.cx.Cx, k: usize) -> Result<usize, resolve.Failure> uses [] panics never
     match lower.cx.get_val(c, k).checked_sub(1usize) {
         Some(v) => Ok(v)
         None => Err(lower.cx.overflow())
@@ -376,7 +376,7 @@ fn lower.cx.newval(c: &mut lower.cx.Cx, ty: &str) -> Result<usize, resolve.Failu
     Ok(v)
 end lower.cx.newval
 
-fn lower.cx.overflow() -> resolve.Failure uses [] panics never pub
+fn lower.cx.overflow() -> resolve.Failure uses [] panics never
     resolve.Failure.Alloc(alloc.alloc.AllocError {
         code: 2u32
     })

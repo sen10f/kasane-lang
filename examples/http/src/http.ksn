@@ -184,9 +184,9 @@ fn http.parse_request_line(buf: &[u8]) -> Result<http.Request, http.Error> uses 
         return Err(http.Error.BadRequest)
     }
     let path_start = 4usize
-    let mut i = core.num.Wrapping.new(path_start)
+    let mut i = path_start
     loop {
-        match buf.get(i.get()) {
+        match buf.get(i) {
             Some(c) => {
                 if *c == b' ' {
                     break
@@ -194,16 +194,21 @@ fn http.parse_request_line(buf: &[u8]) -> Result<http.Request, http.Error> uses 
                 if *c == b'\r' || *c == b'\n' {
                     return Err(http.Error.BadRequest)
                 }
-                i = i + core.num.Wrapping.new(1usize)
+                i = match i.checked_add(1usize) {
+                    Some(ck) => ck
+                    None => return Err(http.Error.Alloc(alloc.alloc.AllocError {
+                        code: 2u32
+                    }))
+                }
             }
             None => return Err(http.Error.BadRequest)
         }
     }
-    if !http.has_prefix(buf, i.get(), b" HTTP/1.1\r\n") {
+    if !http.has_prefix(buf, i, b" HTTP/1.1\r\n") {
         return Err(http.Error.BadRequest)
     }
     Ok(http.Request {
-        path_end: i.get()
+        path_end: i
         path_start: path_start
     })
 end http.parse_request_line

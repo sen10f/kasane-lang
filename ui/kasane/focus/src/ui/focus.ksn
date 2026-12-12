@@ -53,10 +53,10 @@ end ui.focus.Dir.axis
 fn ui.focus.FocusManager.focus_after_remove(self: &mut ui.focus.FocusManager, removed: usize) -> Option<usize> uses [] panics never pub
     let mut scope_i: Option<usize> = None
     let mut node_pos: Option<usize> = None
-    let mut i = core.num.Wrapping.new(0usize)
+    let mut i = 0usize
     let len = self.scopes.len()
-    while i.get() < len {
-        let s = match self.scopes.get(i.get()) {
+    while i < len {
+        let s = match self.scopes.get(i) {
             Some(v) => v
             None => break
         }
@@ -67,13 +67,16 @@ fn ui.focus.FocusManager.focus_after_remove(self: &mut ui.focus.FocusManager, re
                 None => break
             }
             if v == removed {
-                scope_i = Some(i.get())
+                scope_i = Some(i)
                 node_pos = Some(j)
-                i = core.num.Wrapping.new(len)
+                i = len
                 break
             }
         }
-        i = i + core.num.Wrapping.new(1usize)
+        i = match i.checked_add(1usize) {
+            Some(ck) => ck
+            None => return None
+        }
     }
     let scope_idx = match scope_i {
         Some(v) => v

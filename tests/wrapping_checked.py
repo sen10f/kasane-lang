@@ -46,6 +46,8 @@ def split_ops(e):
             d += 1
         elif ch in ")]}":
             d -= 1
+        elif d == 0 and ch == ",":
+            return None
         elif d == 0 and ch in "+-*" and i > 0 and e[i - 1] == " " and e[i + 1:i + 2] == " ":
             cuts.append(i)
     if not cuts or re.search(r"[<>&|^%/!]|==", re.sub(r"->", "", re.sub(r"\([^()]*\)", "", e))):
@@ -56,7 +58,7 @@ def split_ops(e):
         ops.append(e[i])
         last = i + 1
     xs.append(e[last:].strip())
-    if any(not x or x.startswith("-") or x.startswith("(") for x in xs):
+    if any(not x or x.startswith("-") or x.startswith("(") or re.search(r"[:=]|\b(let|return|if|match)\b", x) for x in xs):
         return None
     return xs, ops
 
@@ -159,22 +161,55 @@ def hoist(lines, ln, col, err):
         a, b = ren.get(a, a), ren.get(b, b)
         out += [f"{ind}let {ren[t]} = match {a}.{OPS[op]}({b}) {{", f"{ind}    Some(ck) => ck", f"{ind}    None => {none}", f"{ind}}}"]
     lines[ln - 1] = line[:col - 1] + final + line[col - 1 + len(e):]
-    lines[ln - 1:ln - 1] = out
-    return len(out)
+    at = statement_start(lines, ln - 1)
+    ind2 = re.match(r"\s*", lines[at]).group(0)
+    out = [ind2 + o[len(ind):] for o in out]
+    lines[at:at] = out
+    return at, len(out)
 
 
-def convert_at(lines, ln, col, err, shift):
-    """行 ln の E4004 を直す。文の形ならその場で、そうでなければ直前へ持ち上げる。shift は同じ行に前に挿入した行数 (dict)。"""
-    k = shift.get(ln, 0)
-    new = convert(lines[ln - 1 + k], err)
+def statement_start(lines, idx):
+    """lines[idx] が括弧・配列・構造体リテラルの途中なら、その式を始める行の添字 (そうでなければ idx)。"""
+    top = idx
+    while top > 0 and not lines[top].startswith("fn "):
+        top -= 1
+    stack = []  # (行の添字, ブロックの `{` か)
+    for i in range(top, idx):
+        t = re.sub(r'"(\\.|[^"\\])*"|' + "'(\\\\.|[^'\\\\])'", '""', lines[i])
+        for k, ch in enumerate(t):
+            if ch in "([{":
+                head = t[:k + 1]
+                block = ch == "{" and bool(re.search(r"(^\s*(\} else |else |if |while |for |loop|match |unsafe )|=> *\{$|\) *(uses|->).*$|panics .*$)", head))
+                stack.append((i, block))
+            elif ch in ")]}" and stack:
+                stack.pop()
+    for i, block in stack:
+        if not block:
+            return i
+    return idx
+
+
+def cur_index(ins, ln):
+    """元の行 ln (1 起点) の今の添字。ins は適用順の (その時の添字, 増えた行数)。"""
+    idx = ln - 1
+    for cp, n in ins:
+        if cp <= idx:
+            idx += n
+    return idx
+
+
+def convert_at(lines, ln, col, err, ins):
+    """行 ln の E4004 を直す。文の形ならその場で、そうでなければ文の頭へ持ち上げる (下の行から直す)。"""
+    idx = cur_index(ins, ln)
+    new = convert(lines[idx], err)
     if new is not None:
-        lines[ln - 1 + k:ln + k] = new
-        shift[ln] = k + len(new) - 1
+        lines[idx:idx + 1] = new
+        ins.append((idx, len(new) - 1))
         return True
-    n = hoist(lines, ln + k, col, err)
-    if n is None:
+    r = hoist(lines, idx + 1, col, err)
+    if r is None:
         return False
-    shift[ln] = k + n
+    ins.append(r)
     return True
 
 
@@ -189,8 +224,10 @@ def err_expr(header, allocs):
         return None
     if e == "alloc.alloc.AllocError":
         return f"Err({ALLOC})"
-    if e == "std.io.Error" and "std.fs." in header:
-        return "Err(std.fs.invalid())"
+    if e == "std.io.Error":
+        return "Err(std.io.Error { kind: std.io.ErrorKind.InvalidInput, code: 0i32 })"
+    if e == "std.datetime.Error":
+        return "Err(std.datetime.Error.OutOfRange(0usize))"
     if e in allocs:
         return f"Err({e}.Alloc({ALLOC}))"
     return None
@@ -233,7 +270,7 @@ def run(ksn, pkg):
     rc, errs, out = run_check(ksn, pkg)
     # E9022 (依存の hash 不一致) は `ksn update` で作業中だけ直す (終わりに lock は git checkout で戻す)。E9062/E9071 の受け入れは利用者の仕事なので自動化しない: 依存の公開関数を変えたあとの下流は、依存される側を最後に直す順で回す。
     for _ in range(4):
-        if rc == 0 or not re.search(r"E9022", out):
+        if rc == 0 or not re.search(r"E9022|E9048", out):
             break
         subprocess.run([ksn, "update"], cwd=pkg, capture_output=True, text=True)
         rc, errs, out = run_check(ksn, pkg)
@@ -318,18 +355,19 @@ def run(ksn, pkg):
         dead = set()
         for (p, n), es in by_fn.items():
             if any(code != "E4004" for _, _, code in es):
-                print(f"    断念 {n}: {[c for _, _, c in es if c != 'E4004'][0]}")
+                bad = [c for _, _, c in es if c != "E4004"][0]
+                print(f"    断念 {n}: {bad} {next((l[:150] for l in out.split(chr(10)) if bad + ':' in l), '')}")
                 dead.add((p, n))
         # 行番号がずれないよう、ファイルごとに下の行から直す。
         work = sorted(((p, ln, col, n) for (p, n), es in by_fn.items() if (p, n) not in dead for ln, col, _ in set(es)), key=lambda t: (t[0], -t[1], -t[2]))
-        shift = collections.defaultdict(dict)
+        ins = collections.defaultdict(list)
         for p, ln, col, n in work:
             if (p, n) in dead:
                 continue
             r = region(cur[p], n)
             ee = err_expr(cur[p][r[0]], allocs)
-            if not convert_at(cur[p], ln, col, ee, shift[p]):
-                print(f"    断念 {n}: {cur[p][ln - 1 + shift[p].get(ln, 0)].strip()[:90]}")
+            if not convert_at(cur[p], ln, col, ee, ins[p]):
+                print(f"    断念 {n}: {cur[p][cur_index(ins[p], ln)].strip()[:90]}")
                 dead.add((p, n))
         for p, n in dead:
             revert(p, n)
@@ -432,13 +470,13 @@ def run_std(ksn):
                 print(f"    断念 {n}: {[c for _, _, c in es if c != 'E4004'][0]}")
                 dead.add((p, n))
         work = sorted(((p, ln, col, n) for (p, n), es in by_fn.items() if (p, n) not in dead for ln, col, _ in set(es)), key=lambda t: (t[0], -t[1], -t[2]))
-        shift = collections.defaultdict(dict)
+        ins = collections.defaultdict(list)
         for p, ln, col, n in work:
             if (p, n) in dead:
                 continue
             r = region(cur[p], n)
-            if not convert_at(cur[p], ln, col, err_expr(cur[p][r[0]], set()), shift[p]):
-                print(f"    断念 {n}: {cur[p][ln - 1 + shift[p].get(ln, 0)].strip()[:90]}")
+            if not convert_at(cur[p], ln, col, err_expr(cur[p][r[0]], set()), ins[p]):
+                print(f"    断念 {n}: {cur[p][cur_index(ins[p], ln)].strip()[:90]}")
                 dead.add((p, n))
         for p, n in dead:
             revert(p, n)
