@@ -26,15 +26,20 @@ fn resolve.main() -> Result<(), resolve.Failure> uses [alloc, env.args, io.conso
     resolve.load.collect(std_dir, "", false, &mut srcs)?
     let mut rep = resolve.report.new()?
     let mut t = resolve.table.new()?
-    let mut i = core.num.Wrapping.new(0usize)
+    let mut i = 0usize
     for s in srcs.as_slice().iter() {
         match resolve.parse_file(s.text.as_slice(), s.path.as_str(), s.sig, &mut rep)? {
-            Some(p) => resolve.table.add_file(&mut t, &p, s.text.as_slice(), i.get(), &mut rep)?
+            Some(p) => resolve.table.add_file(&mut t, &p, s.text.as_slice(), i, &mut rep)?
             None => core.mem.drop(0u8)
         }
-        i = i + core.num.Wrapping.new(1usize)
+        i = match i.checked_add(1usize) {
+            Some(ck) => ck
+            None => return Err(resolve.Failure.Alloc(alloc.alloc.AllocError {
+                code: 2u32
+            }))
+        }
     }
-    i = core.num.Wrapping.new(0usize)
+    i = 0usize
     for s in srcs.as_slice().iter() {
         if s.own {
             match resolve.parse_file(s.text.as_slice(), s.path.as_str(), s.sig, &mut rep)? {
@@ -42,12 +47,17 @@ fn resolve.main() -> Result<(), resolve.Failure> uses [alloc, env.args, io.conso
                     rep.path.clear()
                     rep.path.push_str(s.path.as_str())?
                     resolve.report.defs(&mut rep, &p, s.text.as_slice())?
-                    resolve.walk.file(&t, &p, s.text.as_slice(), i.get(), &mut rep)?
+                    resolve.walk.file(&t, &p, s.text.as_slice(), i, &mut rep)?
                 }
                 None => core.mem.drop(0u8)
             }
         }
-        i = i + core.num.Wrapping.new(1usize)
+        i = match i.checked_add(1usize) {
+            Some(ck) => ck
+            None => return Err(resolve.Failure.Alloc(alloc.alloc.AllocError {
+                code: 2u32
+            }))
+        }
     }
     rep.text.push_str("summary refs ")?
     rep.text.push_u64(u64.from_usize(rep.refs))?

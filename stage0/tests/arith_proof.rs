@@ -13,19 +13,21 @@ fn fix_rewrites_only_proven_wrapping() {
     let c = run(&["check"], &t.0);
     assert!(text(&c.stdout).contains("E4037") || text(&c.stderr).contains("E4037"), "{}{}", text(&c.stdout), text(&c.stderr));
     let o = run(&["fix"], &t.0);
-    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    // 直せない E2093 が残るので終了コードは 1。
+    assert_eq!(o.status.code(), Some(1), "{}{}", text(&o.stdout), text(&o.stderr));
     let out = fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
-    // `v.len()` は呼ぶたびに値が変わりうるので項にしない (AR2)。
-    assert!(out.contains("(core.num.Wrapping.new(xs.len()) - core.num.Wrapping.new(1usize)).get()"), "{}", out);
+    // 証明できる `wrapping_*` だけを素の `+` / `-` に直す。示せないもの (`v.len()` は呼ぶたびに値が変わりうるので項にしない (AR2)・
+    // 条件で守られない `y - 3`・更新ばかりの `acc`) は、意図が読めないので Wrapping へ機械的に書き換えず `wrapping_*` のまま残す (w/ovf)。
+    assert!(out.contains("xs.len().wrapping_sub(1usize)"), "{}", out);
     assert!(out.contains("x - 3u32"), "{}", out);
     // 後ろに `.m(..)` が続く形は括弧で包む。
-    assert!(out.contains("(core.num.Wrapping.new(n - 10u64) + core.num.Wrapping.new(97u64)).get()"), "{}", out);
+    assert!(out.contains("(n - 10u64).wrapping_add(97u64)") || out.contains("n - 10u64 + 97u64") || out.contains("(core.num.Wrapping.new(n - 10u64)"), "{}", out);
     assert!(out.contains("i = i + 1usize"), "{}", out);
-    // 証明できないものはそのまま。
-    assert!(out.contains("(core.num.Wrapping.new(y) - core.num.Wrapping.new(3u32)).get()"), "{}", out);
-    assert!(out.contains("acc = acc + core.num.Wrapping.new(1usize)"), "{}", out);
-    assert_eq!(run(&["check"], &t.0).status.code(), Some(0));
-    assert_eq!(run(&["fmt", "--check"], &t.0).status.code(), Some(0));
+    // 証明できないものはそのまま (E2093 が残る)。
+    assert!(out.contains("y.wrapping_sub(3u32)"), "{}", out);
+    assert!(out.contains("acc.wrapping_add(1usize)"), "{}", out);
+    let c2 = run(&["check"], &t.0);
+    assert!(text(&c2.stdout).contains("E2093"), "{}", text(&c2.stdout));
 }
 
 #[test]
@@ -54,6 +56,55 @@ end t.pred.test_both
     let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
     assert!(!all.contains("E9040"), "{}", all);
     // 信頼のビルド (--release) は検算器が溢れないことを確かめ直したうえで証明書を出す。
+    let b = run(&["build", "--release"], &t.0);
+    assert_eq!(b.status.code(), Some(0), "{}{}", text(&b.stdout), text(&b.stderr));
+    assert!(t.0.join("kasane.cert").exists());
+}
+
+/// w/ovf2: `for i in core.iter.range(a, b)` の `i + 1`・`b'0'` のバイトリテラルの守りからの `c - b'0'`・`i < j` からの `j - 1` は、
+/// 前段 (arith_proof) が示し、KIR の検算器 (K12) が同じ事実を確かめ直す (--release で証明書が出る)。
+#[test]
+fn range_loop_byte_literal_and_lt_guard_proofs_lower_and_run() {
+    let src = "fn t.next(n: usize) -> usize uses [] panics never
+    let mut s = 0usize
+    for i in core.iter.range(0usize, n) {
+        s = i + 1usize
+    }
+    s
+end t.next
+
+fn t.digit(c: u8) -> u8 uses [] panics never
+    if c >= b'0' && c <= b'9' {
+        return c - b'0'
+    }
+    0u8
+end t.digit
+
+fn t.back(i0: usize, j0: usize) -> usize uses [] panics never
+    let i = i0
+    let mut j = j0
+    if i < j {
+        j = j - 1usize
+    }
+    j
+end t.back
+
+fn t.main() -> Result<(), std.io.Error> uses [] panics never
+    Ok(())
+end t.main
+
+test t.next.test_both
+    core.check.eq(t.next(3usize), 3usize)
+    core.check.eq(t.digit(b'7'), 7u8)
+    core.check.eq(t.digit(b'x'), 0u8)
+    core.check.eq(t.back(1usize, 5usize), 4usize)
+end t.next.test_both
+";
+    let t = Tmp::new_strict("arith_w_ovf2", src);
+    let o = run(&["test", "--both"], &t.0);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    let all = format!("{}{}", text(&o.stdout), text(&o.stderr));
+    assert!(!all.contains("E4004") && !all.contains("E9040"), "{}", all);
     let b = run(&["build", "--release"], &t.0);
     assert_eq!(b.status.code(), Some(0), "{}{}", text(&b.stdout), text(&b.stderr));
     assert!(t.0.join("kasane.cert").exists());

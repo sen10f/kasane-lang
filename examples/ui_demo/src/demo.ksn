@@ -104,21 +104,21 @@ fn demo.main() -> Result<(), std.io.Error> uses [alloc, env.args, io.console.out
             None => empty_str
         }
         if a == "--headless-frames" {
-            i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
+            i = i + 1usize
             let n = match std.env.arg(i) {
                 Some(s) => s
                 None => zero_str
             }
             frames = demo.parse_usize(n)
         } else if a == "--output" {
-            i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
+            i = i + 1usize
             let p = match std.env.arg(i) {
                 Some(s) => s
                 None => out_path
             }
             out_path = p
         }
-        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
+        i = i + 1usize
     }
     if frames == 0usize {
         let usage = "usage: ksn run demo.main --headless-frames N [--output PATH]"
@@ -139,7 +139,7 @@ fn demo.main() -> Result<(), std.io.Error> uses [alloc, env.args, io.console.out
         let script = demo.script()
         for f in core.iter.range(0usize, frames) {
             let limit = if f < script.len() {
-                (core.num.Wrapping.new(f) + core.num.Wrapping.new(1usize)).get()
+                f + 1usize
             } else {
                 script.len()
             }
@@ -150,8 +150,8 @@ fn demo.main() -> Result<(), std.io.Error> uses [alloc, env.args, io.console.out
                 }
                 let _ = demo.update(&mut app, &mut ctx, ev)
             }
-            let v153 = core.num.Wrapping.new(f)
-            let w153 = (v153 + core.num.Wrapping.new(1usize)).get()
+            let v153 = f
+            let w153 = v153 + 1usize
             let frame_path = if w153 == frames {
                 out_path
             } else {
@@ -237,18 +237,18 @@ fn demo.render_frame(app: &demo.App, gpu_ctx: &mut ui.render.GpuCtx, path: &str)
     }
     let rc = app.items.len()
     let (first, last) = demo.visible_range(rc, app.scroll)
-    let mut row = core.num.Wrapping.new(first)
+    let mut row = first
     let lrx = demo.LIST_X
     let lrw = demo.LIST_W
-    while row.get() < last {
-        let ry = demo.LIST_Y + core.num.f32.from_usize_nearest(row.get()) * demo.ROW_H - app.scroll
-        let rcolor = if row.get() % 2usize == 0usize {
+    while row < last {
+        let ry = demo.LIST_Y + core.num.f32.from_usize_nearest(row) * demo.ROW_H - app.scroll
+        let rcolor = if row % 2usize == 0usize {
             row_bg
         } else {
             row_alt
         }
         demo.push_rect(&mut list, render.mk_rect(lrx, ry, lrw, demo.ROW_H, 0.0f32, rcolor))
-        row = row + core.num.Wrapping.new(1usize)
+        row = row + 1usize
     }
     match list.push(render.Item.ClipPop) {
         Ok(_) => ()

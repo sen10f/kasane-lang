@@ -36,7 +36,7 @@ pub fn fib(n: u32) -> u32 {
     if n < 2 {
         return n;
     }
-    fib(n.wrapping_sub(1)).wrapping_add(fib(n.wrapping_sub(2)))
+    (core::num::Wrapping::new(fib(n - 1)) + core::num::Wrapping::new(fib(n - 2))).get()
 }
 
 pub fn size(s: Shape) -> u32 {

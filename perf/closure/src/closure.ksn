@@ -14,8 +14,8 @@ fn closure.main() -> Result<(), std.io.Error> uses [] panics may
     let k = 7u64
     let total = closure.apply_n(
         fn(x: u64) -> u64 capture [&k] {
-            let v17 = core.num.Wrapping.new(x)
-            (v17 * core.num.Wrapping.new(*k) + core.num.Wrapping.new(1u64)).get()
+            let v17 = x
+            v17 * *k + 1u64
         },
         closure.N,
     )

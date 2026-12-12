@@ -121,7 +121,12 @@ end borrow.cx.access_at
 
 fn borrow.cx.add_borrow(cx: &mut borrow.cx.Cx, k: usize, target: usize, mutb: usize, ps: usize, pe: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
     let mut l = borrow.cx.loc(cx, k)
-    l.rf = (core.num.Wrapping.new(target) + core.num.Wrapping.new(1usize)).get()
+    l.rf = match target.checked_add(1usize) {
+        Some(ck) => ck
+        None => return Err(alloc.alloc.AllocError {
+            code: 2u32
+        })
+    }
     match cx.dat.locs.as_mut_slice().get_mut(k) {
         Some(x) => {
             *x = l
@@ -196,7 +201,12 @@ fn borrow.cx.diag(cx: &mut borrow.cx.Cx, code: &str, tok: usize, msg: &str) -> R
     cx.rep.out.push_str(": ")?
     cx.rep.out.push_str(msg)?
     cx.rep.out.push('\n')?
-    cx.rep.errors = (core.num.Wrapping.new(cx.rep.errors) + core.num.Wrapping.new(1usize)).get()
+    cx.rep.errors = match cx.rep.errors.checked_add(1usize) {
+        Some(ck) => ck
+        None => return Err(alloc.alloc.AllocError {
+            code: 2u32
+        })
+    }
     Ok(())
 end borrow.cx.diag
 

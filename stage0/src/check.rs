@@ -3547,7 +3547,7 @@ impl<'a> Checker<'a> {
         let head = format!("integer {} may panic {}", what, cause);
         // 巻き戻しが目的 (ハッシュ・乱数の状態) なら、変数ごと `Wrapping<T>` で持つ書き方 (決定 29)。
         let wrap = if matches!(name, "add" | "sub" | "mul") {
-            "; if wrapping is the intent, hold the variable itself as `core.num.Wrapping<T>`: `let mut h = core.num.Wrapping.new(seed)`, `h = h * p` (p is a `Wrapping` too), `h.get()` at the end"
+            "; if the range can be shown (a range type, a contract, a guard such as `i < n`) the plain operator is allowed; only if wrapping is the intent (hash, random, checksum), hold the variable itself as `core.num.Wrapping<T>`: `let mut h = core.num.Wrapping.new(seed)`, `h = h * p` (p is a `Wrapping` too), `h.get()` at the end"
         } else {
             ""
         };
@@ -3932,6 +3932,26 @@ impl<'a> Checker<'a> {
                     return th;
                 }
                 let base = self.strip(&recv).clone();
+                // 整数・`char` の組み込みメソッド (`c.to_u32()` など) の戻り値が整数なら、その型を返す。
+                // 型が分からないと `+` / `-` の E4004 が黙って抜け、下ろしだけが「溢れの検査が要る」で拒む食い違いになる。
+                if tag(&base) == "prim" {
+                    let pn = st(tel(&base, 1));
+                    let n = items(&f[2]).len();
+                    let rets: Vec<&V> = self
+                        .p
+                        .method_idx
+                        .get(&st(&f[1]))
+                        .into_iter()
+                        .flatten()
+                        .map(|&i| self.def(i))
+                        .filter(|c| c.params.len() == n + 1 && c.name.rsplit_once('.').is_some_and(|(o, _)| o.rsplit('.').next() == Some(pn.as_str())))
+                        .map(|c| &c.ret)
+                        .collect();
+                    return match rets.as_slice() {
+                        [r] if self.is_int_ty(r) => (*r).clone(),
+                        _ => V::Nil,
+                    };
+                }
                 if tag(&base) != "named" || !items(tel(&base, 2)).is_empty() {
                     return V::Nil;
                 }

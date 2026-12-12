@@ -7,14 +7,21 @@ fn core.str.rfind(self: &str, pattern: &str) -> Option<usize> uses [] panics nev
     if m > n {
         return None
     }
-    let mut i = core.num.Wrapping.new((core.num.Wrapping.new(n) - core.num.Wrapping.new(m)).get())
+    let mut i = match n.checked_sub(m) {
+        Some(d) => d
+        None => return None
+    }
     let mut go = true
     while go {
         let mut k = 0usize
         let mut same = true
         while k < m {
             let mut eq = false
-            match hay.get((i + core.num.Wrapping.new(k)).get()) {
+            let at = match i.checked_add(k) {
+                Some(j) => hay.get(j)
+                None => None
+            }
+            match at {
                 Some(x) => match pat.get(k) {
                     Some(y) => {
                         eq = *x == *y
@@ -35,12 +42,12 @@ fn core.str.rfind(self: &str, pattern: &str) -> Option<usize> uses [] panics nev
             }
         }
         if same {
-            res = Some(i.get())
+            res = Some(i)
             go = false
-        } else if i.get() == 0usize {
+        } else if i == 0usize {
             go = false
         } else {
-            i = i - core.num.Wrapping.new(1usize)
+            i = i - 1usize
         }
     }
     res

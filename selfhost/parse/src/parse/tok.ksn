@@ -221,10 +221,15 @@ fn parse.tok.push_code_name(out: &mut std.string.String, code: u32) -> Result<()
 end parse.tok.push_code_name
 
 fn parse.tok.push_word(out: &mut std.string.String, table: &str, n: u32) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
-    let mut i = core.num.Wrapping.new(0u32)
+    let mut i = 0u32
     for w in table.split(" ") {
-        i = i + core.num.Wrapping.new(1u32)
-        if i.get() == n {
+        i = match i.checked_add(1u32) {
+            Some(ck) => ck
+            None => return Err(alloc.alloc.AllocError {
+                code: 2u32
+            })
+        }
+        if i == n {
             return out.push_str(w)
         }
     }

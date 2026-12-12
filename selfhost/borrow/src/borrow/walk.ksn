@@ -16,8 +16,13 @@ fn borrow.walk.assign(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, n: parse.ast
             let s_dot = resolve.ast.last_part(s) != s
             let kind = borrow.base.pick(s_dot, borrow.cx.K_PART, borrow.cx.K_WRITE)
             let (ps, pe) = borrow.cx.place_path(cx, n.a)
-            let v19 = core.num.Wrapping.new(idx)
-            let w19 = (v19 - core.num.Wrapping.new(1usize)).get()
+            let v19 = idx
+            let w19 = match v19.checked_sub(1usize) {
+                Some(ck) => ck
+                None => return Err(alloc.alloc.AllocError {
+                    code: 2u32
+                })
+            }
             borrow.cx.access_at(cx, w19, kind, ln.tok, ps, pe)?
         }
         return Ok(d)
@@ -26,8 +31,13 @@ fn borrow.walk.assign(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, n: parse.ast
         let root = borrow.cx.place_root(cx, n.a)
         if root != 0usize {
             let (ps, pe) = borrow.cx.place_path(cx, n.a)
-            let v27 = core.num.Wrapping.new(root)
-            let w27 = (v27 - core.num.Wrapping.new(1usize)).get()
+            let v27 = root
+            let w27 = match v27.checked_sub(1usize) {
+                Some(ck) => ck
+                None => return Err(alloc.alloc.AllocError {
+                    code: 2u32
+                })
+            }
             borrow.cx.access_at(cx, w27, borrow.cx.K_PART, ln.tok, ps, pe)?
         }
         if ln.kind == parse.ast.Kind.Index {
@@ -46,7 +56,12 @@ fn borrow.walk.block(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, b: usize, is_
         return borrow.walk.expr(tab, cx, b, borrow.walk.VAL)
     }
     let fin = borrow.base.block_end(&cx.p, bn.tok)
-    cx.dat.depth = (core.num.Wrapping.new(cx.dat.depth) + core.num.Wrapping.new(1usize)).get()
+    cx.dat.depth = match cx.dat.depth.checked_add(1usize) {
+        Some(ck) => ck
+        None => return Err(alloc.alloc.AllocError {
+            code: 2u32
+        })
+    }
     cx.dat.nexts.push(0usize)?
     cx.dat.bends.push(fin)?
     let depth = cx.dat.depth
@@ -55,17 +70,27 @@ fn borrow.walk.block(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, b: usize, is_
     let mut dead = 0usize
     for k in core.iter.range(0usize, cnt) {
         if dead == 0usize {
-            let next = if (core.num.Wrapping.new(k) + core.num.Wrapping.new(1usize)).get() < cnt {
-                let v55 = core.num.Wrapping.new(k)
-                let w55 = (v55 + core.num.Wrapping.new(1usize)).get()
+            let next = if k + 1usize < cnt {
+                let v55 = k
+                let w55 = match v55.checked_add(1usize) {
+                    Some(ck) => ck
+                    None => return Err(alloc.alloc.AllocError {
+                        code: 2u32
+                    })
+                }
                 parse.ast.get(&cx.p.ast, resolve.ast.item(&cx.p, bn.a, w55)).tok
             } else {
                 fin
             }
             borrow.base.set_usize(&mut cx.dat.nexts, depth, next)
             let st = resolve.ast.item(&cx.p, bn.a, k)
-            let v61 = core.num.Wrapping.new(k)
-            let w61 = (v61 + core.num.Wrapping.new(1usize)).get()
+            let v61 = k
+            let w61 = match v61.checked_add(1usize) {
+                Some(ck) => ck
+                None => return Err(alloc.alloc.AllocError {
+                    code: 2u32
+                })
+            }
             let tail = is_fn == 1usize && w61 == cnt
             let d = borrow.walk.stmt(tab, cx, st, tail)?
             dead = d
@@ -74,7 +99,12 @@ fn borrow.walk.block(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, b: usize, is_
     borrow.cx.scope_exit(cx, mark, fin)?
     cx.dat.nexts.truncate(depth)
     cx.dat.bends.truncate(depth)
-    cx.dat.depth = (core.num.Wrapping.new(cx.dat.depth) - core.num.Wrapping.new(1usize)).get()
+    cx.dat.depth = match cx.dat.depth.checked_sub(1usize) {
+        Some(ck) => ck
+        None => return Err(alloc.alloc.AllocError {
+            code: 2u32
+        })
+    }
     Ok(dead)
 end borrow.walk.block
 
@@ -85,8 +115,13 @@ fn borrow.walk.borrow_of(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, e: usize,
     }
     let k = borrow.base.pick(mutb, borrow.cx.K_BMUT, borrow.cx.K_BSHR)
     let (ps, pe) = borrow.cx.place_path(cx, e)
-    let v80 = core.num.Wrapping.new(root)
-    let w80 = (v80 - core.num.Wrapping.new(1usize)).get()
+    let v80 = root
+    let w80 = match v80.checked_sub(1usize) {
+        Some(ck) => ck
+        None => return Err(alloc.alloc.AllocError {
+            code: 2u32
+        })
+    }
     borrow.cx.access_at(cx, w80, k, tok, ps, pe)?
     Ok(0usize)
 end borrow.walk.borrow_of
@@ -118,7 +153,7 @@ fn borrow.walk.captures(cx: &mut borrow.cx.Cx, l: usize) -> Result<(), alloc.all
         let s = resolve.ast.tok_text(&cx.p, cx.src.as_slice(), cap.b)
         let idx = borrow.cx.find_text(cx, s)
         if idx != 0usize {
-            let kk = (core.num.Wrapping.new(idx) - core.num.Wrapping.new(1usize)).get()
+            let kk = idx - 1usize
             let cl = borrow.cx.loc(cx, kk).cl
             if cap.a == 0usize {
                 if cl == borrow.base.MOVE || cl == borrow.base.LIN {
@@ -139,8 +174,13 @@ end borrow.walk.captures
 fn borrow.walk.check_pairs(cx: &mut borrow.cx.Cx, roots: &std.vec.Vec<usize>, muts: &std.vec.Vec<usize>, flds: &std.vec.Vec<usize>, tok: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never pub
     let n = roots.len()
     for i in core.iter.range(0usize, n) {
-        let v132 = core.num.Wrapping.new(i)
-        let w132 = (v132 + core.num.Wrapping.new(1usize)).get()
+        let v132 = i
+        let w132 = match v132.checked_add(1usize) {
+            Some(ck) => ck
+            None => return Err(alloc.alloc.AllocError {
+                code: 2u32
+            })
+        }
         for j in core.iter.range(w132, n) {
             let ri = match roots.as_slice().get(i) {
                 Some(x) => *x
@@ -188,8 +228,13 @@ fn borrow.walk.closure_mark(cx: &mut borrow.cx.Cx, from: usize, body: usize) -> 
         if parse.cur.peek_at(&cx.p, k).kind == parse.tok.Kind.Ident {
             let idx = borrow.cx.find_text(cx, resolve.ast.tok_text(&cx.p, cx.src.as_slice(), k))
             if idx != 0usize {
-                let v179 = core.num.Wrapping.new(idx)
-                let w179 = (v179 - core.num.Wrapping.new(1usize)).get()
+                let v179 = idx
+                let w179 = match v179.checked_sub(1usize) {
+                    Some(ck) => ck
+                    None => return Err(alloc.alloc.AllocError {
+                        code: 2u32
+                    })
+                }
                 borrow.cx.mark_undec(cx, w179)
             }
         }
@@ -502,8 +547,13 @@ fn borrow.walk.let_stmt(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, n: parse.a
         if is_wild && inode.kind == parse.ast.Kind.Path {
             let s = resolve.ast.text(cx.src.as_slice(), inode.a, inode.b)
             let idx = borrow.cx.find_text(cx, s)
-            let v489 = core.num.Wrapping.new(idx)
-            let w489 = (v489 - core.num.Wrapping.new(1usize)).get()
+            let v489 = idx
+            let w489 = match v489.checked_sub(1usize) {
+                Some(ck) => ck
+                None => return Err(alloc.alloc.AllocError {
+                    code: 2u32
+                })
+            }
             if idx != 0usize && borrow.cx.loc(cx, w489).cl == borrow.base.LIN {
                 borrow.cx.diag(cx, "E3003", n.tok, "線形値を _ で捨てる")?
             }
@@ -516,8 +566,13 @@ fn borrow.walk.let_stmt(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, n: parse.a
     if pn.kind == parse.ast.Kind.PBind {
         let at = borrow.cx.declare_tok(cx, pn.a, cls, n.b)?
         if root != 0usize {
-            let v501 = core.num.Wrapping.new(root)
-            let w501 = (v501 - core.num.Wrapping.new(1usize)).get()
+            let v501 = root
+            let w501 = match v501.checked_sub(1usize) {
+                Some(ck) => ck
+                None => return Err(alloc.alloc.AllocError {
+                    code: 2u32
+                })
+            }
             borrow.cx.add_borrow(cx, at, w501, bmut, rps, rpe)?
         }
         if n.d != 0usize {
@@ -607,12 +662,22 @@ fn borrow.walk.match_expr(tab: &borrow.base.Tab, cx: &mut borrow.cx.Cx, n: parse
         let s = resolve.ast.text(cx.src.as_slice(), sn.a, sn.b)
         let idx = borrow.cx.find_text(cx, borrow.base.first_seg(s))
         if idx != 0usize {
-            let v590 = core.num.Wrapping.new(idx)
-            let w590 = (v590 - core.num.Wrapping.new(1usize)).get()
+            let v590 = idx
+            let w590 = match v590.checked_sub(1usize) {
+                Some(ck) => ck
+                None => return Err(alloc.alloc.AllocError {
+                    code: 2u32
+                })
+            }
             let l = borrow.cx.loc(cx, w590)
             if l.cl != borrow.base.COPY && l.cl != borrow.base.SREF {
-                let v592 = core.num.Wrapping.new(idx)
-                let w592 = (v592 - core.num.Wrapping.new(1usize)).get()
+                let v592 = idx
+                let w592 = match v592.checked_sub(1usize) {
+                    Some(ck) => ck
+                    None => return Err(alloc.alloc.AllocError {
+                        code: 2u32
+                    })
+                }
                 borrow.cx.mark_undec(cx, w592)
             }
         }
@@ -754,7 +819,7 @@ fn borrow.walk.path(cx: &mut borrow.cx.Cx, a: usize, b: usize, tok: usize, ctx: 
     if idx == 0usize {
         return Ok(())
     }
-    let k = (core.num.Wrapping.new(idx) - core.num.Wrapping.new(1usize)).get()
+    let k = idx - 1usize
     let l = borrow.cx.loc(cx, k)
     let (ps, pe) = borrow.cx.path_fields(cx.src.as_slice(), a, b, ctx)
     let recv = ctx == borrow.walk.RECV || ctx == borrow.walk.CALLNAME

@@ -46,8 +46,13 @@ fn parse.expr.bin_level(p: &mut parse.cur.P, lv: usize, ns: bool) -> Result<usiz
     if lv == 5usize {
         return parse.expr.unary(p, ns)
     }
-    let v49 = core.num.Wrapping.new(lv)
-    let w49 = (v49 + core.num.Wrapping.new(1usize)).get()
+    let v49 = lv
+    let w49 = match v49.checked_add(1usize) {
+        Some(ck) => ck
+        None => return Err(parse.err.Error.Alloc(alloc.alloc.AllocError {
+            code: 2u32
+        }))
+    }
     let mut l = parse.expr.bin_level(p, w49, ns)?
     loop {
         let op = parse.cur.tok(p)
@@ -55,8 +60,13 @@ fn parse.expr.bin_level(p: &mut parse.cur.P, lv: usize, ns: bool) -> Result<usiz
             break
         }
         parse.cur.advance(p)
-        let v56 = core.num.Wrapping.new(lv)
-        let w56 = (v56 + core.num.Wrapping.new(1usize)).get()
+        let v56 = lv
+        let w56 = match v56.checked_add(1usize) {
+            Some(ck) => ck
+            None => return Err(parse.err.Error.Alloc(alloc.alloc.AllocError {
+                code: 2u32
+            }))
+        }
         let r = parse.expr.bin_level(p, w56, ns)?
         l = parse.expr.bin(p, op, l, r)?
     }

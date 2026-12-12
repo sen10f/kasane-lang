@@ -42,12 +42,17 @@ fn parse.pat.named(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [
         return parse.ast.add0(&mut p.ast, parse.ast.Kind.PWild, at)
     }
     let start = t.start
-    let mut segs = core.num.Wrapping.new(1usize)
+    let mut segs = 1usize
     parse.cur.advance(p)
     while parse.cur.is_ch(p, b'.') && parse.tok.is_plain_name(parse.cur.peek(p, 1usize)) {
         parse.cur.advance(p)
         parse.cur.advance(p)
-        segs = segs + core.num.Wrapping.new(1usize)
+        segs = match segs.checked_add(1usize) {
+            Some(ck) => ck
+            None => return Err(parse.err.Error.Alloc(alloc.alloc.AllocError {
+                code: 2u32
+            }))
+        }
     }
     let stop = parse.cur.prev_stop(p)
     if parse.cur.accept_ch(p, b'(') {
@@ -80,7 +85,7 @@ fn parse.pat.named(p: &mut parse.cur.P) -> Result<usize, parse.err.Error> uses [
         let l = parse.ast.list(&mut p.ast, &items, at)?
         return parse.ast.add3(&mut p.ast, parse.ast.Kind.PStruct, at, start, stop, l)
     }
-    if segs.get() == 1usize && t.kind == parse.tok.Kind.Ident {
+    if segs == 1usize && t.kind == parse.tok.Kind.Ident {
         return parse.ast.add1(&mut p.ast, parse.ast.Kind.PBind, at, at)
     }
     parse.ast.add2(&mut p.ast, parse.ast.Kind.PPath, at, start, stop)

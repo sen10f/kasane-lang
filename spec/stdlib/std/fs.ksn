@@ -116,7 +116,13 @@ fn std.fs.create_dir_all(path: &str) -> Result<(), std.io.Error> uses [io.fs.rea
                 std.fs.make_dir_if_absent(prefix, at_end)?
             }
         }
-        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
+        i = match i.checked_add(1usize) {
+            Some(ck) => ck
+            None => return Err(std.io.Error {
+                kind: std.io.ErrorKind.InvalidInput
+                code: 0i32
+            })
+        }
     }
     Ok(())
 end std.fs.create_dir_all
@@ -330,7 +336,13 @@ fn std.fs.read_dir(path: &str) -> Result<std.vec.Vec<std.fs.DirEntry>, std.io.Er
             }
             Err(_) => return Err(std.fs.oom())
         }
-        i = (core.num.Wrapping.new(j) + core.num.Wrapping.new(1usize)).get()
+        i = match j.checked_add(1usize) {
+            Some(ck) => ck
+            None => return Err(std.io.Error {
+                kind: std.io.ErrorKind.InvalidInput
+                code: 0i32
+            })
+        }
     }
     Ok(out)
 end std.fs.read_dir
@@ -365,7 +377,13 @@ fn std.fs.read_to_end_limited_raw(file: &mut std.fs.File, max: usize) -> Result<
     let mut one = [0u8; 1]
     loop {
         let len = out.len()
-        let gap = (core.num.Wrapping.new(max) - core.num.Wrapping.new(len)).get()
+        let gap = match max.checked_sub(len) {
+            Some(ck) => ck
+            None => return Err(std.io.Error {
+                kind: std.io.ErrorKind.InvalidInput
+                code: 0i32
+            })
+        }
         if gap >= 4096usize {
             let n = file.read(&mut chunk)?
             if n == 0usize {
@@ -496,9 +514,21 @@ fn std.fs.scope_norm(path: &str, buf: &mut [u8]) -> Result<usize, std.io.Error> 
                 Some(k) => k
                 None => return Err(std.fs.invalid())
             }
-            s = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
+            s = match i.checked_add(1usize) {
+                Some(ck) => ck
+                None => return Err(std.io.Error {
+                    kind: std.io.ErrorKind.InvalidInput
+                    code: 0i32
+                })
+            }
         }
-        i = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
+        i = match i.checked_add(1usize) {
+            Some(ck) => ck
+            None => return Err(std.io.Error {
+                kind: std.io.ErrorKind.InvalidInput
+                code: 0i32
+            })
+        }
     }
     Ok(n)
 end std.fs.scope_norm
@@ -552,8 +582,14 @@ fn std.fs.scope_push(buf: &mut [u8], n: usize, c: &[u8]) -> Option<usize> uses [
         }
         None => return None
     }
-    let start = (core.num.Wrapping.new(n) + core.num.Wrapping.new(1usize)).get()
-    let stop = (core.num.Wrapping.new(start) + core.num.Wrapping.new(cl)).get()
+    let start = match n.checked_add(1usize) {
+        Some(ck) => ck
+        None => return None
+    }
+    let stop = match start.checked_add(cl) {
+        Some(ck) => ck
+        None => return None
+    }
     if stop < start {
         return None
     }
@@ -567,7 +603,13 @@ fn std.fs.scope_push(buf: &mut [u8], n: usize, c: &[u8]) -> Option<usize> uses [
 end std.fs.scope_push
 
 fn std.fs.scope_rel(buf: &[u8], h: std.fs.ScopeHit) -> Result<&str, std.io.Error> uses [] panics never
-    let rl = (core.num.Wrapping.new(h.to) - core.num.Wrapping.new(h.from)).get()
+    let rl = match h.to.checked_sub(h.from) {
+        Some(ck) => ck
+        None => return Err(std.io.Error {
+            kind: std.io.ErrorKind.InvalidInput
+            code: 0i32
+        })
+    }
     if rl >= h.len {
         return Ok("")
     }
@@ -594,9 +636,15 @@ fn std.fs.scope_root(norm: &[u8], write: bool) -> Option<std.fs.ScopeHit> uses [
     let mut s = 0usize
     for i in core.iter.range(0usize, total) {
         if t.get(i) == Some(&b'\n') {
-            let from = (core.num.Wrapping.new(s) + core.num.Wrapping.new(1usize)).get()
+            let from = match s.checked_add(1usize) {
+                Some(ck) => ck
+                None => return None
+            }
             if t.get(s) == Some(&tag) && i >= from {
-                let rl = (core.num.Wrapping.new(i) - core.num.Wrapping.new(from)).get()
+                let rl = match i.checked_sub(from) {
+                    Some(ck) => ck
+                    None => return None
+                }
                 if rl <= n && (best is None || rl > best_len) {
                     if let Some(root) = t.sub(from, i) {
                         if let Some(head) = norm.sub(0usize, rl) {
@@ -613,7 +661,7 @@ fn std.fs.scope_root(norm: &[u8], write: bool) -> Option<std.fs.ScopeHit> uses [
                     }
                 }
             }
-            s = (core.num.Wrapping.new(i) + core.num.Wrapping.new(1usize)).get()
+            s = i + 1usize
         }
     }
     best

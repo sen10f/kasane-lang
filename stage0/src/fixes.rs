@@ -2542,6 +2542,17 @@ fn local_wrapping_fix(file: &str, line: usize, v: &str, kind: &str, lines: &[Str
     Some(plans.into_iter().map(|(n, new)| span(file, n, &lines[n - 1], 0, lines[n - 1].len(), new)).collect())
 }
 
+/// 巻き戻しが意図と読める場所か: 行に `wrapping_mul` / `_shl` / `_shr` / `_neg` がある (ハッシュ・乱数の混ぜ)、
+/// またはパス・囲む関数の名前がハッシュ・乱数・チェックサム等 (tests/wrapping_audit.py の意図の分類と同じ語)。
+fn wrapping_intended(file: &str, line: usize, text: &str, lines: &[String]) -> bool {
+    let word = Regex::new(r"(?i)hash|rng|rand|crc|adler|fnv|djb|lcg|seed|mix|checksum|digest|sha\d|md5|xorshift|splitmix|murmur|rot(l|r|ate)").unwrap();
+    if Regex::new(r"\.wrapping_(mul|shl|shr|neg)\(").unwrap().is_match(text) || word.is_match(file) {
+        return true;
+    }
+    let fn_re = Regex::new(r"^\s*(?:pub )?fn (\S+?)[\[(]").unwrap();
+    lines[..line.min(lines.len())].iter().rev().find_map(|l| fn_re.captures(l)).is_some_and(|c| word.is_match(&c[1]))
+}
+
 /// E2093: 素の整数の `recv.wrapping_add(b)` などを `Wrapping<T>` の演算子に書き換える (決定 29)。
 /// - 受け手が局所変数で、使い方が更新ばかりなら変数ごと `Wrapping<T>` にする (`local_wrapping_fix`)。
 /// - そうでなければ、同じ種類 (`wrapping_` か `saturating_`) のメソッドの連なり `a.wrapping_mul(b).wrapping_add(c)` を 1 つの式
@@ -2552,6 +2563,11 @@ fn wrapping_fix(file: &str, line: usize, col: usize, msg: &str, lines: &[String]
     let Some(text) = lines.get(line.wrapping_sub(1)).map(|s| s.as_str()) else { return vec![] };
     let Some(c) = Regex::new(r"integers have no `(\w+)`").unwrap().captures(msg) else { return vec![] };
     let name = c[1].to_string();
+    // 巻き戻しが意図と読めない `wrapping_add` / `wrapping_sub` は機械的に Wrapping へ書き換えない (w/ovf)。
+    // 溢れが誤りなら素の `+ -` (範囲の証明) か `checked_*` へ書く人の判断なので、直しを出さない。
+    if name.starts_with("wrapping_") && !wrapping_intended(file, line, text, lines) {
+        return vec![];
+    }
     let head = format!(".{name}(");
     // 診断の位置 (式の先頭) から始まる呼び出しを選ぶ。
     let col_byte = text.char_indices().nth(col.saturating_sub(1)).map_or(text.len(), |(b, _)| b);

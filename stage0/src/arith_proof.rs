@@ -105,9 +105,10 @@ fn lit_i(e: &V) -> Option<i128> {
 }
 
 fn lit_u(e: &V) -> Option<u128> {
-    if nname(e) != "Lit" || st(&nf(e)[0]) != "int" {
+    if nname(e) != "Lit" || !matches!(st(&nf(e)[0]).as_str(), "int" | "byte") {
         return None;
     }
+    // バイトリテラル `b'0'` は符号なし 8 ビットの整数 (値は 10 進の文字コード)。`c >= b'0'` の守りから `c - b'0'` を示す。
     let t = st(&nf(e)[1]).replace('_', "");
     if t.is_empty() || !t.chars().all(|c| c.is_ascii_digit()) {
         return None;
@@ -263,6 +264,12 @@ impl W<'_> {
                 if let (Some(n), Some(k)) = (lit_u(a), key(b)) {
                     if is_local_key(&k, f, &self.poison) {
                         f.add_ge(k, n + 1);
+                    }
+                } else if let Some(k) = key(b) {
+                    // `a < b` で a が (符号なしなら 0 以上の) 式: 符号なしの型でだけ b >= 1 (`b - 1` が溢れない)。
+                    if is_local_key(&k, f, &self.poison) {
+                        let e = f.ge_u.entry(k).or_insert(0);
+                        *e = (*e).max(1);
                     }
                 }
             }
@@ -732,9 +739,16 @@ impl W<'_> {
                 let mut entry = f.minus(&kills_of(e));
                 let mut bs = vec![];
                 pat_binds(&a[0], &mut bs);
-                for b in bs {
-                    entry.remove_key(&b);
-                    entry.locals.insert(b);
+                for b in bs.iter() {
+                    entry.remove_key(b);
+                    entry.locals.insert(b.clone());
+                }
+                // `for i in core.iter.range(a, b)`: 本体の `i` は `i < b` なので `i + 1` は溢れない (下ろしは `i < end` の分岐で、検算器が同じ事実を確かめる)。
+                if let ("PBind", [i], "Call") = (nname(&a[0]), bs.as_slice(), nname(&a[1])) {
+                    let c = nf(&a[1]);
+                    if nname(&c[0]) == "Path" && strs(&nf(&c[0])[0]) == ["core", "iter", "range"] && items(&c[1]).len() == 2 && is_local_key(i, &entry, &self.poison) {
+                        entry.lt.insert(i.clone());
+                    }
                 }
                 self.expr(&a[2], &entry);
             }

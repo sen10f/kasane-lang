@@ -44,7 +44,12 @@ fn parse.cur.dot_continues(p: &parse.cur.P) -> bool uses [] panics never pub
 end parse.cur.dot_continues
 
 fn parse.cur.enter(p: &mut parse.cur.P) -> Result<(), parse.err.Error> uses [] panics never pub
-    p.depth = (core.num.Wrapping.new(p.depth) + core.num.Wrapping.new(1usize)).get()
+    p.depth = match p.depth.checked_add(1usize) {
+        Some(ck) => ck
+        None => return Err(parse.err.Error.Alloc(alloc.alloc.AllocError {
+            code: 2u32
+        }))
+    }
     if p.depth > parse.cur.MAX_DEPTH {
         return Err(parse.cur.fail(p, parse.err.E_DEPTH, 0u32))
     }
@@ -57,8 +62,13 @@ end parse.cur.expect_ch
 
 fn parse.cur.expect_kw(p: &mut parse.cur.P, code: u32) -> Result<(), parse.err.Error> uses [] panics never pub
     if !parse.cur.accept_kw(p, code) {
-        let v60 = core.num.Wrapping.new(code)
-        let w60 = (v60 + core.num.Wrapping.new(1000u32)).get()
+        let v60 = code
+        let w60 = match v60.checked_add(1000u32) {
+            Some(ck) => ck
+            None => return Err(parse.err.Error.Alloc(alloc.alloc.AllocError {
+                code: 2u32
+            }))
+        }
         return Err(parse.cur.fail(p, parse.err.E_EXPECT, w60))
     }
     Ok(())

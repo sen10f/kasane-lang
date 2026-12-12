@@ -32,7 +32,12 @@ fn todo.store.Store.add(self: &mut todo.store.Store, title: &str, created_at: &s
         Ok(n) => n
         Err(_) => return Err(error.Error.BadRequest)
     }
-    let id = (core.num.Wrapping.new(id_base) + core.num.Wrapping.new(1i64)).get()
+    let id = match id_base.checked_add(1i64) {
+        Some(ck) => ck
+        None => return Err(error.Error.Alloc(alloc.alloc.AllocError {
+            code: 2u32
+        }))
+    }
     let title_copy = std.string.String.from_str(title)?
     let created_copy = std.string.String.from_str(created_at)?
     let created_extra = std.string.String.from_str(created_at)?
@@ -129,7 +134,12 @@ fn todo.store.Store.add_user(self: &mut todo.store.Store, username: &str, passwo
         Ok(n) => n
         Err(_) => return Err(error.Error.BadRequest)
     }
-    let id = (core.num.Wrapping.new(id_base) + core.num.Wrapping.new(1i64)).get()
+    let id = match id_base.checked_add(1i64) {
+        Some(ck) => ck
+        None => return Err(error.Error.Alloc(alloc.alloc.AllocError {
+            code: 2u32
+        }))
+    }
     let username_copy = std.string.String.from_str(username)?
     let hash_copy = std.string.String.from_str(password_hash)?
     let salt_copy = std.string.String.from_str(salt)?

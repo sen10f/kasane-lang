@@ -154,10 +154,13 @@ end std.datetime.days_in_month
 
 fn std.datetime.digit_at(b: &[u8], at: usize) -> Option<i64> uses [] panics never
     match b.get(at) {
-        Some(c) => if *c >= b'0' && *c <= b'9' {
-            Some(i64.from_u8((core.num.Wrapping.new(*c) - core.num.Wrapping.new(b'0')).get()))
-        } else {
-            None
+        Some(r) => {
+            let c = *r
+            if c >= b'0' && c <= b'9' {
+                Some(i64.from_u8(c - b'0'))
+            } else {
+                None
+            }
         }
         None => None
     }
@@ -309,25 +312,41 @@ fn std.datetime.parse_rfc3339(text: &str) -> Result<std.datetime.DateTime, std.d
 end std.datetime.parse_rfc3339
 
 fn std.datetime.push_digits(out: &mut std.string.String, value: i64, width: usize) -> Result<(), alloc.alloc.AllocError> uses [alloc] panics never
-    let mut p = core.num.Wrapping.new(1i64)
+    let mut p = 1i64
     for _ in core.iter.range(1usize, width) {
-        p = p * core.num.Wrapping.new(10i64)
+        p = match p.checked_mul(10i64) {
+            Some(ck) => ck
+            None => return Err(alloc.alloc.AllocError {
+                code: 2u32
+            })
+        }
     }
     for _ in core.iter.range(0usize, width) {
-        let d = std.time.rem_floor(std.time.div_floor(value, p.get()), 10i64)
+        let d = std.time.rem_floor(std.time.div_floor(value, p), 10i64)
         out.push_i64(d)?
-        p = core.num.Wrapping.new(std.time.div_floor(p.get(), 10i64))
+        p = std.time.div_floor(p, 10i64)
     }
     Ok(())
 end std.datetime.push_digits
 
 fn std.datetime.read_fixed(b: &[u8], at: usize, count: usize) -> Result<i64, std.datetime.Error> uses [] panics never
-    let mut v = core.num.Wrapping.new(0i64)
+    let mut v = 0i64
     for k in core.iter.range(0usize, count) {
-        let pos = (core.num.Wrapping.new(at) + core.num.Wrapping.new(k)).get()
+        let pos = match at.checked_add(k) {
+            Some(ck) => ck
+            None => return Err(std.datetime.Error.OutOfRange(0usize))
+        }
         match std.datetime.digit_at(b, pos) {
             Some(d) => {
-                v = v * core.num.Wrapping.new(10i64) + core.num.Wrapping.new(d)
+                let ck1 = match v.checked_mul(10i64) {
+                    Some(ck) => ck
+                    None => return Err(std.datetime.Error.OutOfRange(0usize))
+                }
+                let ck2 = match ck1.checked_add(d) {
+                    Some(ck) => ck
+                    None => return Err(std.datetime.Error.OutOfRange(0usize))
+                }
+                v = ck2
             }
             None => {
                 if pos >= b.len() {
@@ -337,7 +356,7 @@ fn std.datetime.read_fixed(b: &[u8], at: usize, count: usize) -> Result<i64, std
             }
         }
     }
-    Ok(v.get())
+    Ok(v)
 end std.datetime.read_fixed
 
 fn std.datetime.with_time(base: std.datetime.DateTime, hour: i64, minute: i64, second: i64, nanos: i64) -> std.datetime.DateTime uses [] panics never pub

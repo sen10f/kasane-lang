@@ -309,6 +309,11 @@ pub fn removed_int_method(name: &str) -> Option<String> {
         ("Saturating", "neg") => "(core.num.Saturating.new(0) - core.num.Saturating.new(a)).get()".to_string(),
         _ => return None,
     };
+    if kind == "Wrapping" {
+        return Some(format!(
+            "integers have no `{name}`: if an overflow would be a bug, write the plain operator and let the checker prove the range (a range type, a contract, or a guard such as `i < n`), or call `checked_{op}` to get the failure as a value; only when wrapping is the intent (a hash, a random state, a checksum) write `{form}` (a local variable used only that way can itself be a `core.num.Wrapping<T>`; `ksn fix` rewrites only the calls that read as hashing or mixing)"
+        ));
+    }
     Some(format!(
         "integers have no `{name}` (a plain integer wraps or saturates only through `core.num.{kind}<T>`, so the intent is in the type): write `{form}`; a local variable used only that way can itself be a `core.num.{kind}<T>` (`ksn fix` rewrites the call)"
     ))

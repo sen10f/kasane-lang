@@ -80,6 +80,20 @@ fn ksn_fix_rewrites_removed_methods_into_wrapper_expressions() {
 }
 
 #[test]
+fn ksn_fix_leaves_plain_wrapping_add_for_a_human_decision() {
+    // 回り込みが意図と読めない `wrapping_add` は Wrapping に機械的に書き換えない (w/ovf)。文面は checked_* と範囲の証明を先に勧める。
+    let src = "fn t.f(a: u64, b: u64) -> u64 uses [] panics never\n    a.wrapping_add(b)\nend t.f\n\nfn t.main() -> () uses [] panics never\n    core.mem.drop(t.f(1u64, 2u64))\nend t.main\n";
+    let t = Tmp::new_raw("wrap_nofix", src);
+    let c = text(&run(&["check"], &t.0).stdout);
+    assert!(c.contains("E2093") && c.contains("checked_add") && c.contains("prove the range"), "{}", c);
+    for _ in 0..2 {
+        run(&["fix"], &t.0);
+    }
+    let after = std::fs::read_to_string(t.0.join("src").join("t.ksn")).unwrap();
+    assert!(after.contains("a.wrapping_add(b)") && !after.contains("Wrapping.new"), "{}", after);
+}
+
+#[test]
 fn compound_shift_assignment_is_e0044() {
     let src = "fn t.f(a: u32) -> u32 uses [] panics never\n    let mut x = a\n    x <<= 1u32\n    x\nend t.f\n\nfn t.main() -> () uses [] panics never\n    core.mem.drop(t.f(1u32))\nend t.main\n";
     let t = Tmp::new_raw("wrap_shl_assign", src);

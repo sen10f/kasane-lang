@@ -679,17 +679,19 @@ end std.http.has_ctl
 
 fn std.http.hex_value(c: u8) -> Option<usize> uses [] panics never
     if c >= b'0' && c <= b'9' {
-        return Some(usize.from_u8((core.num.Wrapping.new(c) - core.num.Wrapping.new(b'0')).get()))
+        return Some(usize.from_u8(c - b'0'))
     }
     if c >= b'a' && c <= b'f' {
-        let w_lower = core.num.Wrapping.new(c)
-        let lower = (w_lower - core.num.Wrapping.new(b'a') + core.num.Wrapping.new(10u8)).get()
-        return Some(usize.from_u8(lower))
+        return match (c - b'a').checked_add(10u8) {
+            Some(lower) => Some(usize.from_u8(lower))
+            None => None
+        }
     }
     if c >= b'A' && c <= b'F' {
-        let w_upper = core.num.Wrapping.new(c)
-        let upper = (w_upper - core.num.Wrapping.new(b'A') + core.num.Wrapping.new(10u8)).get()
-        return Some(usize.from_u8(upper))
+        return match (c - b'A').checked_add(10u8) {
+            Some(upper) => Some(usize.from_u8(upper))
+            None => None
+        }
     }
     None
 end std.http.hex_value
@@ -865,7 +867,7 @@ fn std.http.parse_resp_length(value: &str, max_body: usize) -> Result<usize, std
         }
         let w849 = core.num.Saturating.new(n)
         let w849a = w849 * core.num.Saturating.new(10usize)
-        let w863 = (core.num.Wrapping.new(c) - core.num.Wrapping.new(b'0')).get()
+        let w863 = c - b'0'
         n = (w849a + core.num.Saturating.new(usize.from_u8(w863))).get()
         if n > max_body {
             return Err(std.http.Error.BodyTooLarge)
@@ -1075,10 +1077,14 @@ fn std.http.status_code(text: &str) -> Option<u16> uses [] panics never
         if c < b'0' || c > b'9' {
             return None
         }
-        let w1058 = core.num.Wrapping.new(st)
-        let w1058a = w1058 * core.num.Wrapping.new(10u16)
-        let w1074 = (core.num.Wrapping.new(c) - core.num.Wrapping.new(b'0')).get()
-        st = (w1058a + core.num.Wrapping.new(u16.from_u8(w1074))).get()
+        let scaled = match st.checked_mul(10u16) {
+            Some(w) => w
+            None => return None
+        }
+        st = match scaled.checked_add(u16.from_u8(c - b'0')) {
+            Some(w) => w
+            None => return None
+        }
         i = i + core.num.Saturating.new(1usize)
     }
     if st < 100u16 {

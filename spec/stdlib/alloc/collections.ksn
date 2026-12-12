@@ -318,7 +318,10 @@ fn alloc.collections.BtreeMap.remove[K: core.cmp.Ord, V, A: alloc.alloc.Allocato
     } else {
         self.set_link(after, 3u32, before)
     }
-    let last = (core.num.Wrapping.new(self.nodes.len()) - core.num.Wrapping.new(1usize)).get()
+    let last = match self.nodes.len().checked_sub(1usize) {
+        Some(ck) => ck
+        None => return None
+    }
     let taken = self.nodes.swap_remove(i)
     if i != last {
         let l = self.edge(i, 0u32)
