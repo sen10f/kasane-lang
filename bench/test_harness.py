@@ -251,6 +251,18 @@ def main():
             check('rust: answers saved as .rs', bool(glob.glob(os.path.join(out7, '*', 'distinct-2.rs'))))
         else:
             print('skip rust: rustc not found')
+        # 8. --lang ksnr: 誤答 (.ksnr の外の形 = シャドーイング、E0070) のあと参照の .ksnr で pass。分類が結果に残る。
+        ref_ksnr = open(os.path.join(ROOT, 'bench', 'tasks', 'distinct', 'reference.ksnr'), encoding='utf-8').read()
+        SCENARIOS['distinct'] = [ok('```rust\nfn f(x: u32) -> u32 {\n    let x = x + 1;\n    let x = x + 1;\n    x\n}\n```'),
+                                 ok('```rust\n' + ref_ksnr + '```')]
+        Mock.counts.pop('distinct', None)
+        out8 = os.path.join(td, 'r8')
+        r, s = run(['--base', base, '--lang', 'ksnr', '--tasks', 'distinct', '--repairs', '1'], out8)
+        res = s['results'][0] if s else {}
+        check('ksnr: out-of-subset (E0070) then reference: pass at attempt 2, classes recorded',
+              res.get('final') == 'pass' and [x['ksnr_class'] for x in res['attempts']] == ['translate_E0070', 'pass']
+              and s['lang'] == 'ksnr' and (s['pass_at_1'], s['pass_at_n']) == (0, 1) and r.returncode == 0, r.stdout + r.stderr)
+        check('ksnr: answers saved as .ksnr', bool(glob.glob(os.path.join(out8, '*', 'distinct-2.ksnr'))))
     srv.shutdown()
     print('ALL HARNESS TESTS PASSED' if not failures else f'FAILED: {failures}')
     sys.exit(1 if failures else 0)
