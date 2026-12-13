@@ -55,6 +55,8 @@ def load(results_dir):
         tag = rest[:-len(model) - 1] if rest.endswith('-' + model) else rest
         if tag.startswith('rust-'):
             tag = tag[len('rust-'):]
+        elif tag.startswith('ksnr-'):
+            tag = tag[len('ksnr-'):]
         g = groups.setdefault((tag, d.get('lang', 'kasane'), model), {})
         for r in d['results']:
             if r['final'] == 'invalid' or not r.get('attempts'):

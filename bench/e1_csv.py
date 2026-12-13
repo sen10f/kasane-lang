@@ -36,6 +36,8 @@ def row(path, d):
     tag = rest[:-len(model) - 1] if rest.endswith('-' + model) else rest
     if tag.startswith('rust-'):
         tag = tag[len('rust-'):]
+    elif tag.startswith('ksnr-'):
+        tag = tag[len('ksnr-'):]
     first = [r['attempts'][0] for r in d['results'] if r.get('attempts')]
     codes = Counter(c for a in first for c in a.get('codes') or [])
     shadow = Counter(c for a in first for c in a.get('shadow') or [])

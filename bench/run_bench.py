@@ -55,6 +55,27 @@ std.string.String は String、core.iter.fold と core.iter.range は Iterator::
 宣言の名前と型はそのまま守る。"""
 
 
+INTRO_KSNR = """あなたは Rust の部分集合の入力言語 `.ksnr` でコードを書く。書いた `.ksnr` は評価側が Kasane の `.ksn` へ機械的に変換し、
+Kasane の検査 (効果・panic・借用) と試験にかける。ライブラリは Rust の std ではなく **Kasane の標準ライブラリ**で、型名 (Vec・String・HashMap・Box・Option・Result) と
+整数・bool・char・スライス・配列・タプル・参照は Rust と同じ書き方で書ける。
+出力は、`src/bench.ksnr` の完全な内容を ```rust コードブロック1つだけで返す。テストは書かない(評価側が追記する)。
+`mod` も `use crate::..` も要らない (モジュールは bench に決まる)。課題文の名前 (bench.X など) は X と読み替え、宣言の名前と型はそのまま守る。
+
+書けるもの: fn・struct (名前つきの欄)・enum (欄の無い要素と、型を並べた要素 `A(u32)`)・trait・impl・const・static、ジェネリクスと where 句、
+let・let mut・複合代入・if・if let・match・loop・while・while let・for x in a..b・for x in &v・break・continue・return・`?`・クロージャ・
+`assert_eq!`・`assert!`・`panic!("固定の文字列")`・`unreachable!`・`matches!`・`#[derive(Debug, Clone, PartialEq)]`。
+書けないもの (変換が E0070 で止まる): 一覧に無い属性とマクロ (`println!`・`format!`・`vec!` など)・型の別名 `type X = ..`・同じ名前の let の重ね (シャドーイング)・
+タプルの添字 `p.0` (パターンで取り出す)・タプル構造体と単位構造体 (欄に名前をつける)・欄つきの enum 要素 `A { x: u32 }` と判別値 `A = 1`・
+match のガード `if`・範囲パターン・`@`・`..`・スライスのパターン・`ref`・値つき break とラベル・async/await・関連型と関連定数・トレイトの既定メソッド・
+演算子の多重定義・戻り値の位置の `impl Trait`・参照や寿命を欄に持つ struct・ブロックコメント `/* */`・`pub(crate)`・`unsafe fn`・`static mut`・
+`<<` `>>` と狭める `as` (E0072。`checked_shl` や `u8::try_from` など Kasane の関数で書く)・Kasane の予約名 (`end`・`test`・`import`・`uses`・`panics`・`with`・`never`・`may`・`stack`・`layout`・`link`・`linear`・`derive`・`impls`・`capture`・`dyn`・`where`・`ref`・`as` など) の識別子。
+`uses` (効果の宣言) と整数の接尾辞 (`1u32`) と閉包の型は書かなくてよい (変換と推論が足す)。Kasane の検査は効果と panic を本体から求めるので、
+`+ - * /` が溢れで panic しうる関数は panic しうるものとして扱われる (`checked_add` などで Option を返す形にすれば panic しない)。
+上限を明示したいときだけ `#[panics(never)]` / `#[panics(may)]` と `#[uses(alloc)]` を fn に付ける (書いた上限より本体が広いと検査が止める)。
+ライブラリの呼び方は Kasane の署名に従う: 確保で失敗しうる操作は Result を返すので `v.push(x)?` のように `?` で受ける (戻り値の型に確保の失敗を足せないときは match で扱う)。
+添字の代わりに `a.get(i)` (Option<&T>)。Rust の std の API を推測で使わない。"""
+
+
 PROVIDERS = {
     'local': {'base': 'http://127.0.0.1:1234', 'model': 'gemma-4-12b-it', 'key_env': None, 'jobs': 1},
     'nim': {'base': 'https://integrate.api.nvidia.com', 'model': 'nvidia/nemotron-3.5-lightning-30b-a3b',
@@ -246,7 +267,7 @@ def make_pkg(td, fixture=None):
     return td
 
 
-def evaluate_full(code, tests, fixture=None):
+def evaluate_full(code, tests, fixture=None, sink=None):
     """コード + テストをパッケージにして採点する。(段階, 出力, コード一覧, 正規形か) を返す。
     段階: pass / check / test / infra (ksn がシグナルで落ち続けた: モデルの失敗ではない)。
     正規形か: モデルのコードを `ksn fmt` と `ksn fix` に通す前後でファイルが変わらなければ True。fmt が構文の誤りで
@@ -293,6 +314,8 @@ def evaluate_full(code, tests, fixture=None):
         # 正規形か = fmt と fix を当てる前後でファイルが変わらなかったか (道具の前の、モデルの答案そのものの質)。
         canonical = after == src
         src = after
+        if sink is not None:  # --lang ksnr: 診断の位置を .ksnr へ写すための、fmt・fix の後の .ksn
+            sink['ksn'] = src
         # 2. 整形・直しの後のコードを検査する。
         rc, out = run_ksn_retry(['check'], td)
         if rc < 0:
@@ -357,6 +380,59 @@ def evaluate_rust(code, tests):
         return 'pass', '', [], None
 
 
+_POS = re.compile(r'src/bench\.ksn:(\d+):(\d+)')
+_NORM = [(re.compile(r' uses \[[^\]]*\] panics \w+'), ''), (re.compile(r' capture \[[^\]]*\]'), ''),
+         (re.compile(r'\b(\d[\d_]*(?:\.\d+)?)(?:[iu](?:8|16|32|64|128|size)|f32|f64)\b'), r'\1'), (re.compile(r'\s+'), ' ')]
+
+
+def _norm_line(l):
+    for r, t in _NORM:
+        l = r.sub(t, l)
+    return l.strip()
+
+
+def map_to_ksnr(out, ksn_src, raw, smap):
+    """診断の `src/bench.ksn:L:C` を、行の字面 (uses・panics・接尾辞を除く) が生の正規形の 1 行にだけ一致するとき
+    `src/bench.ksnr:l:c` に書き換える (生の正規形 → .ksnr の対応は ksnr-translate --map)。一致しない位置はそのまま。"""
+    ks, rs = ksn_src.split('\n'), [_norm_line(x) for x in raw.split('\n')]
+
+    def sub(m):
+        i = int(m.group(1)) - 1
+        if not 0 <= i < len(ks):
+            return m.group(0)
+        hit = [j for j, x in enumerate(rs) if x and x == _norm_line(ks[i])]
+        if len(hit) != 1 or hit[0] >= len(smap):
+            return m.group(0)
+        return 'src/bench.ksnr:%d:%d' % smap[hit[0]]
+    return _POS.sub(sub, out)
+
+
+def evaluate_ksnr(code, tests, fixture=None):
+    """--lang ksnr: .ksnr の答案を `ksn ksnr-translate` で生の正規形へ写し (横の表の効果は見出しへ)、あとは evaluate_full の流れ
+    (fmt・fix・fmt・check・試験の追記・test) に渡す。evaluate_full と同じ 4 つ組と、失敗の分類 (ksnr_class) を返す。
+    分類: out_of_range (syn が読めない・E0071)、translate_E0070、translate_other (E0072・E0073)、ksn_check、test_fail、infra。"""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        src = os.path.join(tmp, 'bench.ksnr')
+        open(src, 'w', newline='\n', encoding='utf-8').write(code.rstrip(chr(10)) + chr(10))
+        rc, out = run_ksn_retry(['ksnr-translate', src, 'bench', '--apply-bounds', '--map'], tmp)
+        if rc < 0:
+            return 'infra', f'ksn ksnr-translate がシグナル {-rc} で落ちた', [], None, 'infra'
+        if rc != 0:
+            out = out.replace(src, 'src/bench.ksnr')
+            codes = re.findall(r'\b(E\d{4})\b', out)
+            cls = 'translate_E0070' if 'E0070' in codes else 'translate_other' if codes and 'E0071' not in codes else 'out_of_range'
+            return 'check', out.strip(), codes, None, cls
+    # 標準出力と標準エラーは混ざっている (run_ksn が連結する)。map・bound の行は stderr 側にあり、生の正規形はそれ以外。
+    smap = [tuple(map(int, m.groups())) for m in re.finditer(r'^map \d+ (\d+):(\d+)$', out, re.M)]
+    raw = '\n'.join(l for l in out.split('\n') if not re.match(r'^(map \d+ \d+:\d+|bound .*)$', l))
+    sink = {}
+    stage, o, codes, canonical = evaluate_full(raw, tests, fixture, sink)
+    cls = {'pass': 'pass', 'check': 'ksn_check', 'test': 'test_fail', 'infra': 'infra'}[stage]
+    if stage == 'check' and 'ksn' in sink:
+        o = map_to_ksnr(o, sink['ksn'], raw, smap)
+    return stage, o, codes, canonical, cls
+
+
 # 段 1b の規則ごとのチートシートの文 (手順書 stage1bc-steps.md の 2.4 の 1bM)。環境の KSN_1B に規則があれば、(切の文, 入の文) の
 # 切の文 (チートシート.md の今の文そのもの) を入の文に差し替えて渡す。規則の外の部分は切と入で同じ。KSN_1B が無ければ何も変えない。
 # 同じ段落の規則どうしは重ならない断片に分けてあるので、どの組み合わせでも差し替えられる。規則を既定にするコミットで、
@@ -412,11 +488,21 @@ def rust_tasks(tasks):
     return out
 
 
+def ksnr_tasks(tasks):
+    """rust_tasks と同じく bench/tasks/<id>/rust/ のある課題の decl を Rust 版 (decl.rs) にするが、tests は Kasane 版 (tests.ksn) のまま。"""
+    return [dict(t, decl=open(os.path.join(ROOT, 'bench', 'tasks', t['id'], 'rust', 'decl.rs'), encoding='utf-8').read().rstrip('\n'))
+            for t in tasks if os.path.isdir(os.path.join(ROOT, 'bench', 'tasks', t['id'], 'rust'))]
+
+
 def task_prompt(task):
     if LANG == 'rust':
         return (f"課題: {task['title']}\n\n{task['spec']}\n\n"
                 f"次の宣言(名前と型)で実装すること:\n```rust\n{task['decl']}\n```\n"
                 "試験は同じファイルに追記され、use super::*; で定義を参照する。")
+    if LANG == 'ksnr':
+        return (f"課題: {task['title']}\n\n{task['spec']}\n\n"
+                f"次の宣言(名前と型)で実装すること:\n```rust\n{task['decl']}\n```\n"
+                "関数は pub にしなくてよい(テストは評価側が追記する)。")
     return (f"課題: {task['title']}\n\n{task['spec']}\n\n"
             f"次の宣言(名前と型)で実装すること。ヘッダの uses / panics は自分で正しく決める:\n```\n{task['decl']}\n```\n"
             "関数は pub にしなくてよい(テストは同じファイルに追記される)。")
@@ -434,7 +520,7 @@ def run_dir(a):
 def dump_attempt(a, task_id, n, code, stage, out, canonical=None):
     nl = chr(10)
     d = run_dir(a)
-    ext = 'rs' if LANG == 'rust' else 'ksn'
+    ext = {'rust': 'rs', 'ksnr': 'ksnr'}.get(LANG, 'ksn')
     open(os.path.join(d, f'{task_id}-{n}.{ext}'), 'w', encoding='utf-8', newline=nl).write(code)
     note = f'// stage: {stage}{nl}// canonical: {canonical}{nl}' + ''.join(f'// {l}{nl}' for l in out.splitlines()[:20])
     open(os.path.join(d, f'{task_id}-{n}.log'), 'w', encoding='utf-8', newline=nl).write(note)
@@ -443,7 +529,8 @@ def dump_attempt(a, task_id, n, code, stage, out, canonical=None):
 def run_task(a, task, system, api_key, lock):
     msgs = [{'role': 'system', 'content': system}, {'role': 'user', 'content': task_prompt(task)}]
     rust = LANG == 'rust'
-    fence, file = ('rust', 'src/lib.rs') if rust else ('kasane', 'src/bench.ksn')
+    ksnr = LANG == 'ksnr'
+    fence, file = ('rust', 'src/lib.rs') if rust else ('rust', 'src/bench.ksnr') if ksnr else ('kasane', 'src/bench.ksn')
     attempts = []
     final = 'fail'
 
@@ -470,7 +557,11 @@ def run_task(a, task, system, api_key, lock):
             msgs.append({'role': 'assistant', 'content': content or '(empty)'})
             msgs.append({'role': 'user', 'content': f'```{fence} コードブロックで {file} の完全な内容を返してください。'})
             continue
-        stage, out, codes, canonical = evaluate_rust(code, task['tests']) if rust else evaluate_full(code, task['tests'], task.get('fixture'))
+        if ksnr:
+            stage, out, codes, canonical, cls = evaluate_ksnr(code, task['tests'], task.get('fixture'))
+            rec['ksnr_class'] = cls  # 失敗の分類 (pass のときは 'pass')
+        else:
+            stage, out, codes, canonical = evaluate_rust(code, task['tests']) if rust else evaluate_full(code, task['tests'], task.get('fixture'))
         rec.update(stage=stage, codes=codes, canonical=canonical, detail=out[:600], code=code)
         attempts.append(rec)
         dump_attempt(a, task['id'], k + 1, code, stage, out, canonical)
@@ -485,6 +576,10 @@ def run_task(a, task, system, api_key, lock):
         msgs.append({'role': 'assistant', 'content': f'```{fence}\n' + code + '```'})
         tool = ('rustc', 'rustc --test') if rust else ('ksn check', 'ksn test')
         what = f'{tool[0]} の診断' if stage == 'check' else f'{tool[1]} の結果(テストは評価側が追記したもの)'
+        if ksnr:
+            what = ('ksnr の変換の診断' if cls.startswith(('translate', 'out_of')) else
+                    'ksn check の診断 (変換後の .ksn の検査。位置は分かる範囲で .ksnr に写してある)' if stage == 'check' else
+                    'ksn test の結果(変換後の .ksn に評価側が試験を追記したもの)')
         msgs.append({'role': 'user', 'content': f'{what}:\n```\n{out[:1800]}\n```\n修正した {file} の完全な内容を返してください。'})
     # インフラの失敗 (API エラー / ksn の異常終了) で結論が出なかった課題は、モデルの失敗に数えず invalid とする。
     if final != 'pass' and any(x.get('stage') in ('api-error', 'infra') for x in attempts):
@@ -513,8 +608,8 @@ def main():
     ap.add_argument('--tag', default='')
     ap.add_argument('--no-tools', action='store_true', help='fmt / fix を当てずに採点する (道具の効き目の比較用)')
     ap.add_argument('--large', action='store_true', help='bench/tasks_large の大規模課題を対象にする')
-    ap.add_argument('--lang', default='kasane', choices=['kasane', 'rust'],
-                    help='rust は同じ課題を Rust で解かせる基準線 (bench/tasks/<id>/rust/ のある課題だけ。--docs は効かない)')
+    ap.add_argument('--lang', default='kasane', choices=['kasane', 'rust', 'ksnr'],
+                    help='rust は同じ課題を Rust で解かせる基準線 (bench/tasks/<id>/rust/ のある課題だけ。--docs は効かない)。ksnr は Rust の部分集合 .ksnr で書かせ、ksn ksnr-translate で .ksn に写して Kasane の検査と試験にかける (課題の decl は rust/decl.rs、試験は Kasane の tests.ksn)')
     a = ap.parse_args()
     global NO_TOOLS, LANG
     NO_TOOLS = a.no_tools
@@ -523,6 +618,10 @@ def main():
         if a.large:
             sys.exit('--lang rust は --large に対応していない')
         a.tag = 'rust' + ('-' + a.tag if a.tag else '')
+    if a.lang == 'ksnr' and a.large:
+        sys.exit('--lang ksnr は --large に対応していない')
+    if a.lang == 'ksnr':
+        a.tag = 'ksnr' + ('-' + a.tag if a.tag else '')
     sys.stdout.reconfigure(encoding='utf-8')
 
     # 大規模課題か通常課題かで TASKS を切り替える
@@ -532,6 +631,8 @@ def main():
         from tasks import TASKS  # noqa: E402
     if a.lang == 'rust':
         TASKS = rust_tasks(TASKS)
+    elif a.lang == 'ksnr':
+        TASKS = ksnr_tasks(TASKS)
 
     p = PROVIDERS[a.provider]
     a.base = (a.base or p['base']).rstrip('/')
@@ -552,7 +653,7 @@ def main():
         assert st == 'pass', f'example.ksn does not pass: {st}\n{out}'
 
     want = set(a.tasks.split(',')) if a.tasks else None
-    system = INTRO_RUST if a.lang == 'rust' else build_docs(a.docs, rules_1b())
+    system = INTRO_RUST if a.lang == 'rust' else INTRO_KSNR if a.lang == 'ksnr' else build_docs(a.docs, rules_1b())
     # 雛形のある課題 (FFI の課題) は --tasks で名指ししたときだけ回す。E1 の比べ合わせの分母 (26 課題) を変えないため (手順書の 0F2)。
     if want:
         tasks = [t for t in TASKS if t['id'] in want]
