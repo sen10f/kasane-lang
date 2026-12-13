@@ -114,6 +114,32 @@ def split_reasoning(msg):
     return content.strip(), reasoning
 
 
+class WallTimeout(Exception):
+    pass
+
+
+def _fetch_json(req, timeout):
+    """urlopen の timeout は読み取りが無音の間だけ効き、サーバが少しずつ送り続けると止まらない。
+    全体の壁時計で timeout 秒を超えたら WallTimeout (読んでいる子スレッドは捨てる)。"""
+    box = {}
+
+    def work():
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                box['r'] = json.load(resp)
+        except BaseException as e:  # noqa: BLE001 - 呼び出し側の例外処理にそのまま渡す
+            box['e'] = e
+
+    th = threading.Thread(target=work, daemon=True)
+    th.start()
+    th.join(timeout)
+    if th.is_alive():
+        raise WallTimeout
+    if 'e' in box:
+        raise box['e']
+    return box['r']
+
+
 def chat(base, model, messages, max_tokens, timeout, api_key=None, max_attempts=6, backoff=2.0, sleep=time.sleep):
     """chat/completions を呼ぶ。429 / 5xx / 接続エラーは指数バックオフ + ジッタ (Retry-After 優先) でリトライする。
     戻り値は dict (content, reasoning, usage, secs, finish, retries)。失敗は ApiError (鍵やヘッダは載せない)。"""
@@ -127,8 +153,7 @@ def chat(base, model, messages, max_tokens, timeout, api_key=None, max_attempts=
         t = time.time()
         wait = None
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                r = json.load(resp)
+            r = _fetch_json(req, timeout)
             choice = r['choices'][0]
             content, reasoning = split_reasoning(choice['message'])
             usage = r.get('usage') or {}
@@ -136,6 +161,8 @@ def chat(base, model, messages, max_tokens, timeout, api_key=None, max_attempts=
             return {'content': content, 'reasoning': reasoning, 'usage': usage, 'secs': time.time() - t,
                     'finish': choice.get('finish_reason'), 'retries': n,
                     'reasoning_tokens': details.get('reasoning_tokens') or usage.get('reasoning_tokens')}
+        except WallTimeout:
+            raise ApiError(f'全体の時間切れ ({timeout} 秒)', n) from None
         except urllib.error.HTTPError as e:
             last = f'HTTP {e.code}'
             if e.code not in RETRY_STATUS:
