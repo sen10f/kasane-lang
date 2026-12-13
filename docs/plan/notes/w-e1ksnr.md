@@ -17,3 +17,15 @@
 ## 注意
 
 - 予備の課題の指定で、tune の課題でない 3 題 (account・best_row・bit_runs。heldout) を混ぜた。その答案を見て INTRO_KSNR を直すことはしない (判定用の汚染を避ける)。
+
+## 予備 (tune、nemotron 1 回、26 題のうち回収できた分)
+
+- 経路は動いた。1 回目の答案 18 題の段: pass 12・check 14 件 (全試行の数)・test 3 件。失敗の例: E0070 (シャドーイング)、E0073 (`as` の元の型が決まらない)、E0072、E0002 (変換後の .ksn が文法に合わない = ksn_check に数える)、E1108 (`str.get`・`chars().nth` など Rust の std の API)、E2044・E2092・E2027 (Kasane の検査)、E9040 (`&` パターンが下ろせない = test_fail)。
+- 分類 5 種のうち out_of_range (syn の読み取り失敗・E0071) は予備では出なかった。
+- 予備の途中で止めた (測定の時間が長いため)。
+
+## 本測定の運び方
+
+- 比べる Rust (札 e1h-rs) の課題ごとの JSON は、前回の worktree (w/e1h) が消えていて残っていない (bench/results は gitignore)。
+  課題ごとの対応のある diff ができないので、同じ条件で Rust を取り直した (札 e1h-rs2、`--lang rust`、各 5 回)。Kasane (e1h-ksn) の課題ごとの結果も無いので、ksnr − ksn は結果.md の点推定と区間からの近似になる。
+- bench/e1ksnr_run.sh が 2 モデル × (ksnr・rust) の 4 本の連鎖を並列に回し (連鎖の中は 5 回を順に)、終わったら bench/ksnr_append.py で e1.csv に追記し、bench/results/e1ksnr-report.txt に ci・diff・分類を書く。
